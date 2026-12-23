@@ -1,0 +1,33 @@
+id: fn-probe-semicolon
+kind: compile
+title:
+  ko: 세미콜론 하나
+  en: One semicolon
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  fn plus_one(x: i32) -> i32 {
+      x + 1;
+  }
+
+  fn main() {
+      println!("{}", plus_one(5));
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 1
+explain:
+  ko: |-
+    원인은 2번째 줄의 세미콜론입니다. Rust에서는 함수 본문의 **마지막 expression**이 반환값인데, `x + 1;`은 세미콜론 때문에 값이 버려진 statement가 됩니다. 돌려줄 값이 없어졌습니다.
+
+    그런데 rustc가 에러로 지목하는 곳은 1번째 줄의 반환 타입 `i32`입니다. "`i32`를 돌려준다고 했는데 본문이 아무것도 돌려주지 않는다"는 약속 위반으로 보기 때문입니다. 2번째 줄에는 "이 세미콜론을 지우면 값이 반환된다"는 도움말이 붙습니다.
+
+    **에러가 표시된 줄과 고쳐야 할 줄이 다를 수 있습니다.** rustc의 메시지는 에러 위치만 보지 말고 아래에 붙는 도움말까지 읽어야 합니다.
+  en: |-
+    The cause is the semicolon on line 2. In Rust the **last expression** of a function body is the return value, and `x + 1;` is a statement whose value the semicolon threw away. Nothing is left to return.
+
+    Yet the place rustc reports is the return type `i32` on line 1, because it sees a broken promise: "you said this returns an `i32`, but the body returns nothing". Line 2 gets a help note saying that removing this semicolon returns the value.
+
+    **The line an error is reported on and the line to fix can differ.** With rustc, read past the error location to the help notes below it.

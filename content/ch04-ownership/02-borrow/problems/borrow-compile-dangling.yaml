@@ -1,0 +1,34 @@
+id: borrow-compile-dangling
+kind: compile
+title:
+  ko: 안쪽 scope의 값을 가리키기
+  en: Pointing at a value in an inner scope
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  fn main() {
+      let r;
+      {
+          let s = String::from("hi");
+          r = &s;
+      }
+      println!("{r}");
+  }
+expect:
+  compiles: false
+  error: E0597
+  line: 5
+explain:
+  ko: |-
+    `s`의 owner는 안쪽 scope이고, 6번째 줄의 닫는 중괄호에서 drop됩니다. `r`은 7번째 줄에서 쓰이므로 `s`보다 오래 삽니다. reference가 owner보다 오래 살 수 없다는 두 번째 규칙에 걸립니다.
+
+    rustc는 **빌리는 곳**(5번째 줄)을 에러 위치로 지목하고, 값이 drop되는 곳(6번째 줄)과 reference가 쓰이는 곳(7번째 줄)을 보조 정보로 보여줍니다. 에러 메시지의 세 위치를 함께 읽어야 원인이 보입니다.
+
+    7번째 줄을 지우면 컴파일됩니다. `r`이 `s`가 사라진 뒤에 쓰이지 않기 때문입니다.
+  en: |-
+    The inner scope owns `s`, and `s` is dropped at the closing brace on line 6. `r` is used on line 7, so it outlives `s`. This breaks the second rule: a reference cannot outlive the owner.
+
+    rustc reports **the borrow** (line 5) as the error location, and shows where the value is dropped (line 6) and where the reference is used (line 7) as supporting information. The cause is only visible when you read all three locations together.
+
+    Deleting line 7 makes it compile, because `r` is then never used after `s` is gone.

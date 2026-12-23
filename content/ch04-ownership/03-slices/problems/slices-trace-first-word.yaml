@@ -1,0 +1,64 @@
+id: slices-trace-first-word
+kind: trace
+title:
+  ko: slice를 돌려주는 함수
+  en: A function that returns a slice
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+notes:
+  ko: |-
+    - `s.as_bytes()`는 문자열을 byte 배열로 봅니다.
+    - `.iter().enumerate()`는 `(인덱스, 원소)` 쌍을 차례로 줍니다. `(i, &b)`는 원소를 byte 값 `b`로 꺼내는 패턴입니다.
+    - 함수의 마지막 줄 `s`는 세미콜론이 없으므로 반환값입니다.
+  en: |-
+    - `s.as_bytes()` views the string as an array of bytes.
+    - `.iter().enumerate()` yields `(index, element)` pairs. `(i, &b)` is a pattern that takes the element out as the byte value `b`.
+    - The last line of the function, `s`, has no semicolon, so it is the return value.
+code: |
+  fn first_word(s: &str) -> &str {
+      let bytes = s.as_bytes();
+      for (i, &b) in bytes.iter().enumerate() {
+          if b == b' ' {
+              return &s[..i];
+          }
+      }
+      s
+  }
+
+  fn main() {
+      let text = String::from("hello big world");
+      let word = first_word(&text);
+      let rest = &text[word.len() + 1..];
+      println!("[{word}] [{rest}] {}", first_word(rest).len());
+  }
+expect:
+  stdout: |
+    [hello] [big world] 3
+explain:
+  ko: |-
+    `first_word`는 첫 공백 직전까지의 slice를 돌려주고, 공백이 없으면 입력 전체를 돌려줍니다.
+
+    | 식 | 값 |
+    |---|---|
+    | `first_word(&text)` | `"hello"`. `text`의 0..5를 가리킨다 |
+    | `word.len() + 1` | `6`. 공백 다음 위치 |
+    | `&text[6..]` | `"big world"` |
+    | `first_word(rest)` | `"big"`. 길이 3 |
+
+    이 프로그램에서 문자열 데이터는 `text` 하나뿐입니다. `word`, `rest`, 마지막 `first_word(rest)`의 결과는 모두 **같은 버퍼의 서로 다른 구간**을 가리키고, 복사는 한 번도 일어나지 않습니다.
+
+    `first_word`의 매개변수가 `&str`이라서 `&text`(`&String`)와 `rest`(`&str`)를 모두 받을 수 있다는 점도 확인해 두세요.
+  en: |-
+    `first_word` returns the slice up to the first space, or the whole input when there is no space.
+
+    | Expression | Value |
+    |---|---|
+    | `first_word(&text)` | `"hello"`, pointing at 0..5 of `text` |
+    | `word.len() + 1` | `6`, the position after the space |
+    | `&text[6..]` | `"big world"` |
+    | `first_word(rest)` | `"big"`, length 3 |
+
+    The only string data in this program is `text`. `word`, `rest` and the result of the last `first_word(rest)` all point at **different ranges of the same buffer**, and nothing is ever copied.
+
+    Note also that because the parameter of `first_word` is `&str`, it accepts both `&text` (a `&String`) and `rest` (a `&str`).

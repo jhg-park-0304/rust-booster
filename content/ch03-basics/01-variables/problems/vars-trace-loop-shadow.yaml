@@ -1,0 +1,59 @@
+id: vars-trace-loop-shadow
+kind: trace
+title:
+  ko: loop 안에서 더하기
+  en: Adding up inside a loop
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+notes:
+  ko: |-
+    - `for n in [1, 2, 3] { ... }`는 `n`에 1, 2, 3을 차례로 넣으며 block을 세 번 실행합니다.
+  en: |-
+    - `for n in [1, 2, 3] { ... }` runs the block three times, with `n` set to 1, 2 and 3 in turn.
+code: |
+  fn main() {
+      let total = 0;
+      for n in [1, 2, 3] {
+          let total = total + n;
+          println!("{total}");
+      }
+      println!("{total}");
+  }
+expect:
+  stdout: |
+    1
+    2
+    3
+    0
+explain:
+  ko: |-
+    합계를 구하려는 코드처럼 보이지만 누적되지 않습니다.
+
+    4번째 줄의 `let total`은 loop block 안에서만 사는 **새 변수**입니다. 오른쪽의 `total`은 바깥의 0을 읽습니다. 반복이 끝날 때마다 안쪽 `total`은 사라지고, 다음 반복은 다시 0에서 시작합니다. 그래서 `0 + 1`, `0 + 2`, `0 + 3`이 출력되고, 바깥 `total`은 끝까지 0입니다.
+
+    의도대로 고치면 이렇습니다.
+
+    ```rust
+    let mut total = 0;
+    for n in [1, 2, 3] {
+        total += n;
+    }
+    ```
+
+    Python의 `total = total + n`을 그대로 옮기면서 `let`을 붙이면 이 버그가 됩니다. 컴파일도 되고 에러도 없습니다. 리뷰에서 **loop 안의 `let x = x ...`** 를 보면 멈춰야 하는 이유입니다.
+  en: |-
+    It looks like code that computes a sum, but nothing accumulates.
+
+    `let total` on line 4 is a **new variable** that lives only inside the loop block. The `total` on the right reads the outer 0. At the end of each iteration the inner `total` is gone, and the next iteration starts from 0 again. So it prints `0 + 1`, `0 + 2`, `0 + 3`, and the outer `total` is 0 to the end.
+
+    Written as intended:
+
+    ```rust
+    let mut total = 0;
+    for n in [1, 2, 3] {
+        total += n;
+    }
+    ```
+
+    Port Python's `total = total + n` and put `let` in front, and you get this bug. It compiles and reports nothing. That is why **`let x = x ...` inside a loop** is a place to stop in a review.

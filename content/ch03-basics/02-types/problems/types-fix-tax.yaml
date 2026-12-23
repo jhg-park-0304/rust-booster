@@ -1,0 +1,42 @@
+id: types-fix-tax
+kind: fix
+title:
+  ko: 정수와 소수의 곱
+  en: An integer times a float
+prompt:
+  ko: |-
+    이 코드는 컴파일되지 않습니다. 고쳐서 아래 내용이 출력되게 하세요.
+  en: |-
+    This code does not compile. Fix it so that it prints the output below.
+code: |
+  fn main() {
+      let price = 1200;
+      let rate = 0.25;
+      let tax = price * rate;
+      println!("tax {tax}");
+  }
+starter:
+  error: E0277
+expect:
+  stdout: |
+    tax 300
+solution: |
+  fn main() {
+      let price = 1200;
+      let rate = 0.25;
+      let tax = price as f64 * rate;
+      println!("tax {tax}");
+  }
+explain:
+  ko: |-
+    `price`는 정수이고 `rate`는 소수입니다. Rust는 둘을 알아서 맞춰 주지 않으므로 한쪽을 직접 바꿉니다. `price as f64 * rate`가 가장 작은 수정입니다. 2번째 줄을 `let price = 1200.0;`으로 바꿔도 됩니다.
+
+    `as`는 `*`보다 먼저 묶입니다. `price as f64 * rate`는 `(price as f64) * rate`입니다.
+
+    반대 방향인 `price * rate as i32`도 컴파일되지만 결과는 `tax 0`입니다. `0.25 as i32`가 0이기 때문입니다. **어느 쪽을 어느 타입으로 바꾸는가**는 컴파일 에러를 없애는 형식적인 선택이 아니라 계산 결과를 정하는 선택입니다.
+  en: |-
+    `price` is an integer and `rate` is a float. Rust does not reconcile them for you, so you convert one side yourself. `price as f64 * rate` is the smallest change. Changing line 2 to `let price = 1200.0;` works too.
+
+    `as` binds tighter than `*`. `price as f64 * rate` is `(price as f64) * rate`.
+
+    The other direction, `price * rate as i32`, compiles as well, but the result is `tax 0`, because `0.25 as i32` is 0. **Which side is converted to which type** is not a formality for silencing the compile error; it decides the result of the calculation.

@@ -1,0 +1,32 @@
+id: borrow-probe-push
+kind: compile
+title:
+  ko: 원소를 가리킨 채로 push
+  en: Pushing while pointing at an element
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  fn main() {
+      let mut v = vec![1, 2, 3];
+      let first = &v[0];
+      v.push(4);
+      println!("{first}");
+  }
+expect:
+  compiles: false
+  error: E0502
+  line: 4
+explain:
+  ko: |-
+    3번째 줄의 `first`는 `v`의 heap 버퍼 안쪽을 가리키는 읽기용 reference입니다. 이 reference는 마지막으로 쓰이는 5번째 줄까지 살아 있습니다.
+
+    4번째 줄의 `v.push(4)`는 `v`를 수정용으로 빌려야 합니다. 읽는 reference가 살아 있는 동안에는 수정용으로 빌릴 수 없으므로 rustc는 4번째 줄을 거부합니다.
+
+    이 규칙이 막는 것은 실제 버그입니다. `push`가 버퍼를 새 자리로 옮기면 `first`는 해제된 메모리를 가리키게 됩니다. Python에서는 리스트가 원소 객체를 따로 붙들고 있어서 같은 코드가 `1`을 출력합니다.
+  en: |-
+    `first` on line 3 is a reading reference into the heap buffer of `v`. It stays alive until its last use on line 5.
+
+    `v.push(4)` on line 4 needs to borrow `v` for modification. That is not allowed while a reading reference is alive, so rustc rejects line 4.
+
+    The rule prevents a real bug. If `push` moves the buffer to a new location, `first` would point at freed memory. In Python the list holds on to element objects separately, so the same code prints `1`.

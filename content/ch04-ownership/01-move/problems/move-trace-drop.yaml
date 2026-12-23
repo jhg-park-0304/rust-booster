@@ -1,0 +1,53 @@
+id: move-trace-drop
+kind: trace
+title:
+  ko: 값은 어디서 drop되는가
+  en: Where a value is dropped
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요. 네 줄이 출력됩니다.
+  en: Write exactly what this program prints. It prints four lines.
+notes:
+  ko: |-
+    - `struct Noisy(&'static str);`는 문자열 리터럴 하나를 담는 타입입니다. `n.0`으로 꺼냅니다.
+    - `impl Drop for Noisy`의 `drop` 함수는 `Noisy` 값이 **정리되는 순간** Rust가 자동으로 호출합니다.
+  en: |-
+    - `struct Noisy(&'static str);` is a type holding one string literal. `n.0` reads it.
+    - Rust calls the `drop` function in `impl Drop for Noisy` automatically, at **the moment a `Noisy` value is cleaned up**.
+code: |
+  struct Noisy(&'static str);
+
+  impl Drop for Noisy {
+      fn drop(&mut self) {
+          println!("drop {}", self.0);
+      }
+  }
+
+  fn consume(n: Noisy) {
+      println!("got {}", n.0);
+  }
+
+  fn main() {
+      let a = Noisy("a");
+      let _b = Noisy("b");
+      consume(a);
+      println!("end of main");
+  }
+expect:
+  stdout: |
+    got a
+    drop a
+    end of main
+    drop b
+explain:
+  ko: |-
+    `consume(a)`는 `a`의 ownership을 매개변수 `n`으로 move합니다. 이제 owner는 `n`이고, `n`의 scope는 `consume` 함수의 본문입니다. 그래서 `a`는 `main`이 끝날 때가 아니라 **`consume`이 끝날 때** drop됩니다.
+
+    `_b`는 move된 적이 없으므로 `main`의 닫는 중괄호에서 drop됩니다.
+
+    리뷰할 때 이것이 중요한 이유는 `Noisy` 자리에 파일 핸들이나 lock이 올 수 있기 때문입니다. 값을 함수에 넘기는 코드는 "이 자원이 그 함수 안에서 닫힌다"는 뜻이기도 합니다.
+  en: |-
+    `consume(a)` moves ownership of `a` into the parameter `n`. The owner is now `n`, and the scope of `n` is the body of `consume`. So `a` is dropped **when `consume` ends**, not when `main` ends.
+
+    `_b` was never moved, so it drops at the closing brace of `main`.
+
+    This matters in review because `Noisy` could be a file handle or a lock. Passing a value into a function also means "this resource is closed inside that function".

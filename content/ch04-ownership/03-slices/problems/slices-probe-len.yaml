@@ -1,0 +1,29 @@
+id: slices-probe-len
+kind: trace
+title:
+  ko: 문자열의 길이
+  en: The length of a string
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+code: |
+  fn main() {
+      let s = String::from("héllo");
+      println!("{}", s.len());
+  }
+expect:
+  stdout: |
+    6
+explain:
+  ko: |-
+    `len()`은 글자 수가 아니라 **byte 수**를 돌려줍니다. Rust의 문자열은 UTF-8이고, `é`는 UTF-8에서 2 byte입니다. `h`, `l`, `l`, `o`는 1 byte씩이므로 합계는 6입니다.
+
+    Python의 `len("héllo")`는 5입니다. 같은 이름의 함수가 다른 것을 셉니다.
+
+    글자 수가 필요하면 `s.chars().count()`를 씁니다. 이 차이는 `&s[a..b]` 같은 slicing에서 더 중요해집니다. 인덱스도 byte 단위이기 때문입니다.
+  en: |-
+    `len()` returns the number of **bytes**, not characters. Rust strings are UTF-8, and `é` takes 2 bytes in UTF-8. `h`, `l`, `l`, `o` take 1 byte each, so the total is 6.
+
+    Python's `len("héllo")` is 5. A function with the same name counts something different.
+
+    For a character count, use `s.chars().count()`. The difference matters even more for slicing such as `&s[a..b]`, because indexes are in bytes too.

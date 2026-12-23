@@ -1,0 +1,35 @@
+id: flow-trace-loop-break
+kind: trace
+title:
+  ko: 값을 돌려주는 loop
+  en: A loop that returns a value
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+code: |
+  fn main() {
+      let mut n = 1;
+      let found = loop {
+          n *= 3;
+          if n > 50 {
+              break n - 50;
+          }
+      };
+      println!("{n} {found}");
+  }
+expect:
+  stdout: |
+    81 31
+explain:
+  ko: |-
+    `n`은 반복마다 3배가 됩니다. 3, 9, 27, 81. 81에서 처음으로 50을 넘고, `break n - 50;`이 loop를 끝내면서 31을 loop의 값으로 돌려줍니다.
+
+    `found`에 들어가는 것은 `n`이 아니라 `break` 뒤에 적은 expression의 값입니다. `n` 자체는 81로 남아 있습니다.
+
+    `let found = loop { ... };`는 "조건을 만족할 때까지 반복하고 그 결과를 받는다"는 모양입니다. Python이라면 loop 바깥에 변수를 미리 만들어 두고 안에서 대입한 뒤 `break`했을 것입니다. Rust에서는 `found`를 `mut`로 만들 필요가 없습니다.
+  en: |-
+    `n` triples on every pass: 3, 9, 27, 81. At 81 it first exceeds 50, and `break n - 50;` ends the loop, returning 31 as the loop's value.
+
+    What goes into `found` is not `n` but the value of the expression after `break`. `n` itself stays at 81.
+
+    `let found = loop { ... };` has the shape "repeat until a condition holds, then take the result". In Python you would create a variable before the loop, assign to it inside and then `break`. In Rust `found` does not need to be `mut`.

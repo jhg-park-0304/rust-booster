@@ -1,0 +1,46 @@
+id: types-trace-tuple-array
+kind: trace
+title:
+  ko: tuple과 array 읽기
+  en: Reading tuples and arrays
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+code: |
+  fn main() {
+      let point = (3, -1.5, 'x');
+      let (a, b, _) = point;
+      let grid = [0; 4];
+      let days = ["mon", "tue", "wed"];
+      println!("{a} {b} {}", point.2);
+      println!("{} {} {}", grid.len(), days[1], days.len());
+  }
+expect:
+  stdout: |
+    3 -1.5 x
+    4 tue 3
+explain:
+  ko: |-
+    | 줄 | 읽는 법 |
+    |---|---|
+    | 2 | 정수, 소수, 글자 하나로 된 tuple |
+    | 3 | tuple을 풀어 `a`에 3, `b`에 -1.5를 넣는다. `_` 자리의 `'x'`는 버린다 |
+    | 4 | `[0; 4]`는 "0을 4개". `[0, 4]`가 아니다 |
+    | 6 | `point.2`는 세 번째 값. 0부터 센다 |
+    | 7 | `grid.len()`은 4, `days[1]`은 두 번째 원소 |
+
+    `[0; 4]`와 `[0, 4]`는 세미콜론 하나 차이로 길이가 4와 2로 갈립니다. 리뷰에서 눈으로 구분해야 하는 syntax입니다.
+
+    3번째 줄에서 tuple을 풀었지만 6번째 줄에서 `point`를 다시 쓸 수 있습니다. 정수, 소수, 글자는 값이 그대로 복사되는 타입이기 때문입니다. 4장에서 다시 나옵니다.
+  en: |-
+    | Line | How to read it |
+    |---|---|
+    | 2 | a tuple of an integer, a float and one character |
+    | 3 | takes the tuple apart: 3 into `a`, -1.5 into `b`. The `'x'` in the `_` position is discarded |
+    | 4 | `[0; 4]` is "four zeros". It is not `[0, 4]` |
+    | 6 | `point.2` is the third value. Counting starts at 0 |
+    | 7 | `grid.len()` is 4, and `days[1]` is the second element |
+
+    `[0; 4]` and `[0, 4]` differ by one semicolon and have lengths 4 and 2. This is syntax you have to tell apart by eye in a review.
+
+    Line 3 took the tuple apart, yet line 6 can use `point` again. Integers, floats and characters are types whose values are simply copied. Chapter 4 returns to this.

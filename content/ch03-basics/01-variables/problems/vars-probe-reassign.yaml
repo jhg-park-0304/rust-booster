@@ -1,0 +1,32 @@
+id: vars-probe-reassign
+kind: compile
+title:
+  ko: 값을 다시 대입하기
+  en: Assigning a second time
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  fn main() {
+      let x = 5;
+      println!("{x}");
+      x = 6;
+      println!("{x}");
+  }
+expect:
+  compiles: false
+  error: E0384
+  line: 4
+explain:
+  ko: |-
+    `let`으로 만든 변수는 immutable입니다. 4번째 줄은 이미 값이 있는 `x`에 다시 대입하려 하므로 거부됩니다. rustc의 메시지도 "cannot assign twice to immutable variable"입니다.
+
+    고치는 방법은 2번째 줄을 `let mut x = 5;`로 바꾸는 것입니다. rustc가 에러 아래에 같은 제안을 붙여 줍니다.
+
+    Python에서는 평범한 코드입니다. Rust가 이것을 막는 이유는 읽는 사람 때문입니다. `mut`가 없으면 "이 변수는 선언된 뒤로 바뀌지 않는다"는 것을 코드 전체를 읽지 않고도 알 수 있습니다.
+  en: |-
+    A variable made with `let` is immutable. Line 4 tries to assign again to `x`, which already has a value, so it is rejected. rustc says exactly that: "cannot assign twice to immutable variable".
+
+    The fix is to change line 2 to `let mut x = 5;`. rustc attaches the same suggestion under the error.
+
+    In Python this is ordinary code. Rust forbids it for the reader's sake: without `mut` you know the variable does not change after its declaration, without reading the rest of the code.

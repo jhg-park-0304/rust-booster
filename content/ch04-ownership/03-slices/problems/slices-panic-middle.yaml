@@ -1,0 +1,58 @@
+id: slices-panic-middle
+kind: panic
+title:
+  ko: 양 끝을 뺀 가운데
+  en: The middle without both ends
+prompt:
+  ko: |-
+    `middle`은 첫 원소와 마지막 원소를 뺀 나머지를 돌려줍니다. `INPUT` 자리에 아래 값을 넣었을 때 **panic하는 입력을 모두** 고르세요.
+  en: |-
+    `middle` returns everything except the first and last elements. Select **every input that panics** when substituted for `INPUT`.
+code: |
+  fn middle(v: &[i32]) -> &[i32] {
+      &v[1..v.len() - 1]
+  }
+
+  fn main() {
+      println!("{:?}", middle({{INPUT}}));
+  }
+cases:
+  - id: three
+    input: '&[1, 2, 3]'
+    panics: false
+  - id: two
+    input: '&[1, 2]'
+    panics: false
+  - id: one
+    input: '&[1]'
+    panics: true
+  - id: empty
+    input: '&[]'
+    panics: true
+explain:
+  ko: |-
+    길이별로 범위 `1..len - 1`을 계산해 보면 됩니다.
+
+    | 입력 | 범위 | 결과 |
+    |---|---|---|
+    | `[1, 2, 3]` | `1..2` | `[2]` |
+    | `[1, 2]` | `1..1` | `[]`. 시작과 끝이 같은 범위는 빈 slice이고 정상이다 |
+    | `[1]` | `1..0` | panic. 시작이 끝보다 크다 |
+    | `[]` | `1..(0 - 1)` | panic. `usize`인 `0 - 1`에서 먼저 overflow가 난다 |
+
+    마지막 두 경우는 panic하는 이유가 다릅니다. 빈 입력은 slicing에 도달하기도 전에 뺄셈에서 죽습니다. `len()`의 타입 `usize`는 음수가 될 수 없고, debug build는 overflow를 panic으로 처리합니다.
+
+    리뷰할 때는 `len() - 1`과 `[a..b]`를 각각 따로 의심해야 합니다. 길이가 2 미만인 입력을 어떻게 할지 정하는 것이 먼저입니다.
+  en: |-
+    Work out the range `1..len - 1` for each length.
+
+    | Input | Range | Result |
+    |---|---|---|
+    | `[1, 2, 3]` | `1..2` | `[2]` |
+    | `[1, 2]` | `1..1` | `[]`. A range whose start equals its end is an empty slice, which is fine |
+    | `[1]` | `1..0` | panic. The start is greater than the end |
+    | `[]` | `1..(0 - 1)` | panic. `0 - 1` on a `usize` overflows first |
+
+    The last two panic for different reasons. The empty input dies in the subtraction before slicing is even reached. `usize`, the type of `len()`, cannot be negative, and a debug build turns the overflow into a panic.
+
+    In review, suspect `len() - 1` and `[a..b]` separately. Deciding what to do with inputs shorter than 2 comes first.

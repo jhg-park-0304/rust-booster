@@ -1,0 +1,16 @@
+id: ch03-control
+title:
+  ko: 제어 흐름
+  en: Control flow
+book:
+  section: "3.5"
+  url: https://doc.rust-lang.org/book/ch03-05-control-flow.html
+probes:
+  - flow-probe-truthy
+problems:
+  - flow-trace-ranges
+  - flow-trace-loop-break
+  - flow-compile-if-types
+  - flow-compile-if-no-else
+  - flow-panic-sum-first
+  - flow-fix-countdown

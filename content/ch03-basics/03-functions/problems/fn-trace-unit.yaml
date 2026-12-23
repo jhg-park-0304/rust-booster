@@ -1,0 +1,39 @@
+id: fn-trace-unit
+kind: trace
+title:
+  ko: 반환 타입이 없는 함수의 결과
+  en: The result of a function with no return type
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+notes:
+  ko: |-
+    - `{result:?}`는 값을 debug 형식으로 출력합니다. `{result}`로는 출력할 수 없는 값도 출력할 수 있습니다.
+  en: |-
+    - `{result:?}` prints a value in debug format. It can print values that `{result}` cannot.
+code: |
+  fn log(n: i32) {
+      println!("log {n}");
+  }
+
+  fn main() {
+      let result = log(3);
+      println!("{result:?}");
+  }
+expect:
+  stdout: |
+    log 3
+    ()
+explain:
+  ko: |-
+    `log`의 시그니처에는 `->`가 없습니다. 이런 함수는 `()`를 돌려줍니다. unit이라고 부르는, "값이 없다"는 것을 나타내는 값입니다. Python의 `None`과 같은 자리에 있습니다.
+
+    6번째 줄에서 `log(3)`이 실행되어 `log 3`이 출력되고, `result`에는 `()`가 들어갑니다. 7번째 줄이 그것을 출력합니다.
+
+    `let result = log(3);` 같은 코드는 대개 실수입니다. 값을 돌려주는 줄 알고 받았지만 돌려받은 것이 없습니다. 이 프로그램은 `{:?}`로 출력해서 컴파일되지만, `result`로 계산을 하려 했다면 타입 에러가 났을 것입니다.
+  en: |-
+    The signature of `log` has no `->`. Such a function returns `()`, called unit: the value that stands for "no value". It sits where Python has `None`.
+
+    On line 6 `log(3)` runs and prints `log 3`, and `()` goes into `result`. Line 7 prints it.
+
+    Code like `let result = log(3);` is usually a mistake: it accepts a value that the function never returns. This program compiles because it prints with `{:?}`; had it tried to calculate with `result`, there would have been a type error.

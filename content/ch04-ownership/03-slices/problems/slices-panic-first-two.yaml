@@ -1,0 +1,53 @@
+id: slices-panic-first-two
+kind: panic
+title:
+  ko: 앞의 두 글자
+  en: The first two characters
+prompt:
+  ko: |-
+    `first_two`는 이름의 앞 두 글자를 돌려주려고 쓴 함수입니다. `INPUT` 자리에 아래 값을 넣었을 때 **panic하는 입력을 모두** 고르세요.
+  en: |-
+    `first_two` was written to return the first two characters of a name. Select **every input that panics** when substituted for `INPUT`.
+code: |
+  fn first_two(name: &str) -> &str {
+      &name[..2]
+  }
+
+  fn main() {
+      println!("[{}]", first_two({{INPUT}}));
+  }
+cases:
+  - id: ascii
+    input: '"ferris"'
+    panics: false
+  - id: short
+    input: '"a"'
+    panics: true
+  - id: accent-first
+    input: '"éa"'
+    panics: false
+  - id: accent-second
+    input: '"aé"'
+    panics: true
+  - id: hangul
+    input: '"한글"'
+    panics: true
+explain:
+  ko: |-
+    `&name[..2]`는 "앞 두 글자"가 아니라 **"앞 2 byte"**입니다. panic하는 경우는 두 가지입니다.
+
+    - **길이가 2 byte보다 짧다.** `"a"`는 1 byte입니다.
+    - **2번째 byte 경계가 글자 한가운데다.** `"aé"`는 `a`(1 byte) + `é`(2 byte)이므로 경계 2가 `é`의 중간입니다. `"한글"`은 글자당 3 byte라서 경계 2가 `한`의 중간입니다.
+
+    `"éa"`는 panic하지 않습니다. `é`가 정확히 2 byte라서 경계가 글자 사이에 놓입니다. 다만 결과는 `é` 한 글자이므로, 죽지는 않아도 "두 글자"라는 의도와는 다릅니다.
+
+    ASCII 입력으로만 테스트하면 이 함수는 완벽해 보입니다. 글자 단위로 자르려면 `name.chars().take(2)`처럼 `chars()`를 거쳐야 합니다.
+  en: |-
+    `&name[..2]` is not "the first two characters" but **"the first 2 bytes"**. It panics in two situations.
+
+    - **The string is shorter than 2 bytes.** `"a"` is 1 byte.
+    - **Byte boundary 2 falls inside a character.** `"aé"` is `a` (1 byte) + `é` (2 bytes), so boundary 2 is in the middle of `é`. `"한글"` uses 3 bytes per character, so boundary 2 is in the middle of `한`.
+
+    `"éa"` does not panic. `é` is exactly 2 bytes, so the boundary lands between characters. The result is the single character `é`, though, so while it survives, it does not do what "two characters" intended.
+
+    Tested only with ASCII input, this function looks perfect. To cut by character, go through `chars()`, as in `name.chars().take(2)`.

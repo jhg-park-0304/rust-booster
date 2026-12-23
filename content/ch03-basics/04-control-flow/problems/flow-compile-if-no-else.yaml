@@ -1,0 +1,31 @@
+id: flow-compile-if-no-else
+kind: compile
+title:
+  ko: else가 없는 if를 값으로 쓰기
+  en: An if without else used as a value
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  fn main() {
+      let score = 70;
+      let bonus = if score > 60 { 5 };
+      println!("{bonus}");
+  }
+expect:
+  compiles: false
+  error: E0317
+  line: 3
+explain:
+  ko: |-
+    `bonus`에 값을 넣으려면 `if`가 항상 값을 줘야 합니다. `score`가 60 이하일 때는 줄 값이 없으므로 컴파일되지 않습니다. E0317 "`if` may be missing an `else` clause"입니다.
+
+    "조건이 거짓이면 0"을 뜻했다면 `if score > 60 { 5 } else { 0 }`으로 씁니다.
+
+    값으로 쓰지 않는 `if`는 `else`가 없어도 됩니다. `if score > 60 { println!("bonus"); }`는 올바른 코드입니다. **`if`의 결과를 어딘가에 넣거나 돌려주는가**가 기준입니다.
+  en: |-
+    To put a value into `bonus`, the `if` has to give a value every time. When `score` is 60 or less there is none, so it does not compile. This is E0317, "`if` may be missing an `else` clause".
+
+    If "0 when the condition is false" was meant, write `if score > 60 { 5 } else { 0 }`.
+
+    An `if` that is not used as a value needs no `else`. `if score > 60 { println!("bonus"); }` is valid. The test is **whether the result of the `if` is stored or returned**.

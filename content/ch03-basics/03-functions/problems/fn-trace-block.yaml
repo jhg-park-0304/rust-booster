@@ -1,0 +1,33 @@
+id: fn-trace-block
+kind: trace
+title:
+  ko: 값을 가진 block
+  en: A block with a value
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+code: |
+  fn main() {
+      let x = 5;
+      let y = {
+          let x = x * 2;
+          x + 1
+      };
+      println!("{x} {y}");
+  }
+expect:
+  stdout: |
+    5 11
+explain:
+  ko: |-
+    3~6번째 줄의 `{ ... }`는 expression이고, 마지막 줄 `x + 1`이 그 값입니다. 세미콜론이 없다는 점을 보세요.
+
+    block 안에서 `x`는 shadowing으로 10이 되고, `x + 1`인 11이 block의 값이 되어 `y`에 들어갑니다. block이 끝나면 안쪽 `x`는 사라지고 바깥의 5가 다시 보입니다.
+
+    5번째 줄에 세미콜론을 붙여 `x + 1;`로 쓰면 block의 값이 `()`가 되고, `y`도 `()`가 됩니다. 그러면 7번째 줄에서 `()`를 출력할 수 없다는 에러가 납니다.
+  en: |-
+    The `{ ... }` on lines 3 to 6 is an expression, and its last line, `x + 1`, is its value. Notice that it has no semicolon.
+
+    Inside the block `x` is shadowed to 10, and `x + 1`, which is 11, becomes the value of the block and goes into `y`. When the block ends the inner `x` is gone and the outer 5 is visible again.
+
+    With a semicolon on line 5, `x + 1;`, the block's value becomes `()` and so does `y`. Line 7 then fails because `()` cannot be printed that way.

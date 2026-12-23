@@ -1,0 +1,34 @@
+id: vars-trace-shadow-type
+kind: trace
+title:
+  ko: 타입이 바뀌는 shadowing
+  en: Shadowing that changes the type
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+notes:
+  ko: |-
+    - `"   "`는 공백 세 칸으로 된 문자열입니다.
+    - `.len()`은 문자열의 길이를 byte 수로 돌려줍니다.
+  en: |-
+    - `"   "` is a string of three spaces.
+    - `.len()` returns the length of a string in bytes.
+code: |
+  fn main() {
+      let spaces = "   ";
+      let spaces = spaces.len();
+      let count = spaces * 2;
+      println!("{spaces} {count}");
+  }
+expect:
+  stdout: |
+    3 6
+explain:
+  ko: |-
+    3번째 줄의 `let spaces`는 새 변수입니다. 오른쪽의 `spaces`는 아직 2번째 줄의 문자열을 가리키고, 그 길이 3이 새 `spaces`의 값이 됩니다. 이 줄부터 `spaces`는 숫자입니다.
+
+    문자열이던 이름이 숫자가 되었지만 문제없이 컴파일됩니다. shadowing은 대입이 아니라 선언이기 때문입니다. `spaces_str`, `spaces_num`처럼 이름을 따로 짓지 않아도 되는 것이 shadowing의 쓸모입니다.
+  en: |-
+    `let spaces` on line 3 is a new variable. The `spaces` on the right still refers to the string from line 2, and its length, 3, becomes the value of the new `spaces`. From this line on `spaces` is a number.
+
+    A name that was a string became a number, and it compiles without complaint, because shadowing is a declaration and not an assignment. Not having to invent `spaces_str` and `spaces_num` is what shadowing is for.

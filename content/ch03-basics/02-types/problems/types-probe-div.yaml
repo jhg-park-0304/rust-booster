@@ -1,0 +1,44 @@
+id: types-probe-div
+kind: trace
+title:
+  ko: 나눗셈 세 번
+  en: Three divisions
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+code: |
+  fn main() {
+      println!("{}", 7 / 2);
+      println!("{}", -7 / 2);
+      println!("{}", 7.0 / 2.0);
+  }
+expect:
+  stdout: |
+    3
+    -3
+    3.5
+explain:
+  ko: |-
+    `7`과 `2`는 정수이고, 정수끼리 나눈 결과도 정수입니다. 소수 부분은 버려집니다.
+
+    | 식 | Rust | Python |
+    |---|---|---|
+    | `7 / 2` | `3` | `3.5` |
+    | `-7 / 2` | `-3` | `-3.5`, `//`로 쓰면 `-4` |
+    | `7.0 / 2.0` | `3.5` | `3.5` |
+
+    Rust는 0 쪽으로 버리고, Python의 `//`는 아래쪽으로 버립니다. 양수에서는 같지만 음수에서 1 차이가 납니다.
+
+    소수 결과가 필요하면 양쪽이 모두 소수여야 합니다. `7 / 2.0`처럼 섞어 쓰면 컴파일되지 않습니다.
+  en: |-
+    `7` and `2` are integers, and dividing integers gives an integer. The fraction is dropped.
+
+    | Expression | Rust | Python |
+    |---|---|---|
+    | `7 / 2` | `3` | `3.5` |
+    | `-7 / 2` | `-3` | `-3.5`, or `-4` written with `//` |
+    | `7.0 / 2.0` | `3.5` | `3.5` |
+
+    Rust rounds toward zero; Python's `//` rounds down. They agree for positive numbers and differ by 1 for negative ones.
+
+    For a fractional result both sides have to be floats. Mixing them, as in `7 / 2.0`, does not compile.

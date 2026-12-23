@@ -1,0 +1,15 @@
+id: ch04-slices
+title:
+  ko: Slice와 &str
+  en: Slices and &str
+book:
+  section: "4.3"
+  url: https://doc.rust-lang.org/book/ch04-03-slices.html
+probes:
+  - slices-probe-len
+problems:
+  - slices-trace-first-word
+  - slices-compile-clear
+  - slices-panic-first-two
+  - slices-panic-middle
+  - slices-fix-count-words

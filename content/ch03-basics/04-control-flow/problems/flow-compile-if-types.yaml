@@ -1,0 +1,31 @@
+id: flow-compile-if-types
+kind: compile
+title:
+  ko: 갈래마다 다른 타입
+  en: A different type in each branch
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  fn main() {
+      let ok = true;
+      let label = if ok { "yes" } else { 0 };
+      println!("{label}");
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 3
+explain:
+  ko: |-
+    `if`를 값으로 쓰면 두 갈래의 타입이 같아야 합니다. 여기서는 한쪽이 문자열이고 다른 쪽이 정수입니다. `label`의 타입은 컴파일할 때 하나로 정해져야 하는데 그럴 수 없습니다.
+
+    `ok`가 `true`라서 `else` 쪽은 실행되지 않는다는 점은 상관없습니다. 타입 검사는 실행되지 않는 갈래에도 똑같이 적용됩니다.
+
+    Python에서는 `label = "yes" if ok else 0`이 문제없이 실행됩니다. 그 뒤의 코드는 `label`이 문자열인지 숫자인지 매번 확인해야 합니다. Rust에서 "경우에 따라 다른 종류의 값"이 필요하면 enum을 쓰며, 6장에서 다룹니다.
+  en: |-
+    When `if` is used as a value, both branches must have the same type. Here one is a string and the other an integer. The type of `label` has to be settled as one type at compile time, and it cannot be.
+
+    It makes no difference that `ok` is `true` and the `else` side never runs. Type checking applies equally to branches that are not executed.
+
+    In Python `label = "yes" if ok else 0` runs without trouble, and every later line has to check whether `label` is a string or a number. When Rust needs "a different kind of value depending on the case", it uses an enum, covered in chapter 6.

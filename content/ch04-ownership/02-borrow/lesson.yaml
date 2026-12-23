@@ -1,0 +1,17 @@
+id: ch04-borrow
+title:
+  ko: Reference와 borrowing
+  en: References and borrowing
+book:
+  section: "4.2"
+  url: https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html
+probes:
+  - borrow-probe-push
+problems:
+  - borrow-trace-mut
+  - borrow-compile-nll
+  - borrow-compile-two-mut
+  - borrow-compile-dangling
+  - borrow-compile-shared-mut
+  - borrow-fix-shout
+  - borrow-fix-loop

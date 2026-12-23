@@ -1,0 +1,27 @@
+id: vars-compile-mut-type
+kind: compile
+title:
+  ko: mut 변수에 다른 타입 넣기
+  en: Another type into a mut variable
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  fn main() {
+      let mut spaces = "   ";
+      spaces = spaces.len();
+      println!("{spaces}");
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 3
+explain:
+  ko: |-
+    `mut`가 허락하는 것은 값의 변경이지 타입의 변경이 아닙니다. `spaces`의 타입은 2번째 줄에서 문자열(`&str`)로 정해졌고, 3번째 줄은 거기에 숫자(`usize`)를 넣으려 합니다. E0308 "mismatched types"는 "기대한 타입과 실제 타입이 다르다"는 뜻으로, Rust에서 가장 자주 보게 될 에러입니다.
+
+    3번째 줄을 `let spaces = spaces.len();`으로 바꾸면 컴파일됩니다. 그때는 대입이 아니라 새 변수의 선언이기 때문입니다. 그리고 2번째 줄의 `mut`는 필요 없어집니다.
+  en: |-
+    `mut` permits changing the value, not the type. The type of `spaces` was fixed as a string (`&str`) on line 2, and line 3 tries to put a number (`usize`) in it. E0308 "mismatched types" means "the expected type and the actual type differ", and it is the error you will meet most often in Rust.
+
+    Change line 3 to `let spaces = spaces.len();` and it compiles, because that is a declaration of a new variable and not an assignment. The `mut` on line 2 is then no longer needed.

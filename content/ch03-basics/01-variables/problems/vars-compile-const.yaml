@@ -1,0 +1,37 @@
+id: vars-compile-const
+kind: compile
+title:
+  ko: 변수로 const 만들기
+  en: A const made from a variable
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  fn main() {
+      let base = 10;
+      const LIMIT: u32 = base * 2;
+      println!("{LIMIT}");
+  }
+expect:
+  compiles: false
+  error: E0435
+  line: 3
+explain:
+  ko: |-
+    `const`에는 **컴파일할 때 계산할 수 있는 값**만 넣을 수 있습니다. `base`는 값이 10으로 고정되어 보이지만 `let`으로 만든 변수이고, 변수의 값은 실행 중에 정해지는 것으로 취급됩니다. 그래서 3번째 줄이 거부됩니다.
+
+    고치는 방법은 둘 중 하나입니다.
+
+    - 둘 다 상수로: `const BASE: u32 = 10;` `const LIMIT: u32 = BASE * 2;`
+    - 실행 중에 정해지는 값이라면: `let limit = base * 2;`
+
+    "바뀌지 않는 값"이라는 점은 같지만 `let`과 `const`는 다른 도구입니다. `let`은 실행 중에 한 번 정해지는 값이고, `const`는 컴파일된 프로그램에 박혀 있는 값입니다.
+  en: |-
+    A `const` accepts only **a value that can be computed at compile time**. `base` looks fixed at 10, but it is a variable made with `let`, and a variable's value is treated as decided at run time. So line 3 is rejected.
+
+    There are two ways to fix it.
+
+    - Make both constants: `const BASE: u32 = 10;` `const LIMIT: u32 = BASE * 2;`
+    - If the value is decided at run time: `let limit = base * 2;`
+
+    Both are "values that do not change", but `let` and `const` are different tools. A `let` is a value decided once at run time; a `const` is a value baked into the compiled program.

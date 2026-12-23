@@ -1,0 +1,90 @@
+id: lab-design-search
+kind: design
+title:
+  ko: 검색 결과의 타입
+  en: The type of a search result
+prompt:
+  ko: |-
+    텍스트 에디터에 검색 기능을 넣으려고 합니다.
+
+    - 문서는 수 MB짜리 `String` 하나이고, 에디터 상태를 담은 struct가 소유한다.
+    - 검색어와 일치하는 모든 위치를 화면에 하이라이트한다.
+    - 검색 결과는 에디터 상태에 함께 저장해 둔다. 사용자가 문서를 편집하면 결과를 버리고 다시 검색한다.
+
+    구현을 시작하기 전에 `find_all`의 시그니처를 정해야 합니다. 가장 적절한 것을 고르고 이유를 쓰세요. 고르지 않은 안이 왜 맞지 않는지도 함께 쓰면 좋습니다.
+  en: |-
+    You are adding search to a text editor.
+
+    - The document is a single `String` of several MB, owned by the struct that holds the editor state.
+    - Every position matching the query is highlighted on screen.
+    - The search result is stored in the editor state too. When the user edits the document, the result is thrown away and the search runs again.
+
+    Before implementing, the signature of `find_all` has to be decided. Pick the most suitable one and say why. It helps to also say why the ones you did not pick do not fit.
+notes:
+  ko: |-
+    - B의 `<'a>`와 `&'a str`는 "반환된 slice들이 `doc`을 빌리고 있다"는 표시입니다.
+    - `(usize, usize)`는 숫자 두 개의 묶음입니다. 여기서는 일치 구간의 시작과 끝 byte 위치입니다.
+  en: |-
+    - `<'a>` and `&'a str` in B mean "the returned slices borrow `doc`".
+    - `(usize, usize)` is a pair of numbers. Here it is the start and end byte position of a match.
+options:
+  - id: A
+    title:
+      ko: 일치한 텍스트의 사본
+      en: Copies of the matched text
+    code: |
+      fn find_all(doc: &str, query: &str) -> Vec<String>
+  - id: B
+    title:
+      ko: 문서 안을 가리키는 slice
+      en: Slices pointing into the document
+    code: |
+      fn find_all<'a>(doc: &'a str, query: &str) -> Vec<&'a str>
+  - id: C
+    title:
+      ko: byte 위치의 범위
+      en: Ranges of byte positions
+    code: |
+      fn find_all(doc: &str, query: &str) -> Vec<(usize, usize)>
+  - id: D
+    title:
+      ko: 문서와 검색어를 값으로 받기
+      en: Taking the document and query by value
+    code: |
+      fn find_all(doc: String, query: String) -> Vec<(usize, usize)>
+best: C
+rubric:
+  - id: needs-positions
+    point:
+      ko: 하이라이트에는 위치가 필요하다. A는 텍스트만 돌려주므로 어디에서 일치했는지를 잃는다. 게다가 일치할 때마다 `String`을 할당한다.
+      en: Highlighting needs positions. A returns only text, so where the match occurred is lost. It also allocates a `String` per match.
+  - id: borrow-blocks-storage
+    point:
+      ko: B의 결과는 `doc`을 빌린다. 결과를 저장해 둔 동안에는 문서를 수정할 수 없고, 문서와 그 문서를 빌린 결과를 같은 struct에 함께 담을 수도 없다. "결과를 에디터 상태에 저장한다"는 요구사항과 맞지 않는다.
+      en: B's result borrows `doc`. While the result is stored the document cannot be modified, and a struct cannot hold both the document and a result borrowing that document. That conflicts with "the result is stored in the editor state".
+  - id: stale-indexes
+    point:
+      ko: C는 아무것도 빌리지 않으므로 저장과 편집이 자유롭다. 대신 편집한 뒤에는 위치가 낡고, 컴파일러가 이를 잡아 주지 않는다. "편집하면 결과를 버린다"는 규칙을 코드로 지켜야 한다.
+      en: C borrows nothing, so storing and editing are unrestricted. In exchange, positions go stale after an edit and the compiler will not catch it. The rule "throw the result away on edit" has to be enforced in code.
+  - id: by-value
+    core: false
+    point:
+      ko: D는 수 MB짜리 문서의 ownership을 가져간다. 에디터가 문서를 잃거나 호출할 때마다 문서 전체를 복사해야 한다.
+      en: D takes ownership of a document of several MB. The editor either loses the document or copies all of it for every call.
+explain:
+  ko: |-
+    **C가 맞습니다.** 이 문제에서 가장 고르기 쉬운 오답은 B입니다. 앞 문제들에서 "복사하지 말고 slice를 돌려줘라"를 배웠기 때문입니다.
+
+    B는 결과를 바로 쓰고 버릴 때 좋은 설계입니다. 하지만 요구사항은 결과를 **저장**합니다. 저장된 slice는 문서를 계속 빌리고 있으므로 그동안 문서를 편집할 수 없습니다. 에디터에서 문서를 편집할 수 없다는 것은 받아들일 수 없는 제약입니다.
+
+    C는 reference 대신 **위치를 숫자로** 돌려줍니다. Rust에서 자주 쓰는 방법입니다. borrow가 끊어지므로 컴파일러의 제약이 사라지고, 그만큼 컴파일러의 보호도 사라집니다. 낡은 위치를 쓰지 않는 것은 이제 사람이 지켜야 하는 규칙입니다.
+
+    설계 문제의 답은 대개 이런 모양입니다. 어느 안이 "옳다"가 아니라, **어느 대가를 치를 것인가**를 요구사항에 비춰 고릅니다.
+  en: |-
+    **C is right.** The easiest wrong answer to pick here is B, because the earlier problems taught "do not copy, return a slice".
+
+    B is a good design when the result is used at once and discarded. But the requirements **store** the result. Stored slices keep borrowing the document, so the document cannot be edited meanwhile. An editor that cannot edit its document is not an acceptable constraint.
+
+    C returns **positions as numbers** instead of references. This is a common technique in Rust. Cutting the borrow removes the compiler's restriction, and with it the compiler's protection. Not using stale positions is now a rule that people have to keep.
+
+    Answers to design problems usually have this shape. It is not that one option is "right"; you choose **which price to pay**, judged against the requirements.

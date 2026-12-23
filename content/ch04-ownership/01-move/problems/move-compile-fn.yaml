@@ -1,0 +1,31 @@
+id: move-compile-fn
+kind: compile
+title:
+  ko: 같은 값으로 함수를 두 번 호출
+  en: Calling a function twice with the same value
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  fn print_len(s: String) {
+      println!("{}", s.len());
+  }
+
+  fn main() {
+      let name = String::from("ferris");
+      print_len(name);
+      print_len(name);
+  }
+expect:
+  compiles: false
+  error: E0382
+  line: 8
+explain:
+  ko: |-
+    `print_len`의 매개변수 타입은 `String`입니다. 값으로 받는다는 뜻이고, 호출하는 순간 인자의 ownership이 함수로 move됩니다. 7번째 줄에서 `name`은 이미 넘어갔으므로 8번째 줄에는 넘겨줄 값이 없습니다.
+
+    함수 본문은 길이를 읽기만 합니다. **읽기만 하는 함수가 값을 통째로 가져가는 시그니처**라는 점이 이 코드의 진짜 문제이고, 컴파일 에러는 그 증상입니다. 이런 함수는 호출하는 쪽에서 `.clone()`을 부르게 만듭니다.
+  en: |-
+    The parameter type of `print_len` is `String`. That means it takes the value, and at the call the argument's ownership moves into the function. On line 7 `name` has already been handed over, so line 8 has nothing left to pass.
+
+    The function body only reads the length. **A signature that takes the whole value for a function that only reads it** is the real problem here; the compile error is the symptom. Functions like this push their callers into calling `.clone()`.

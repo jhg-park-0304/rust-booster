@@ -1,0 +1,76 @@
+id: fn-fix-sign
+kind: fix
+title:
+  ko: 부호를 돌려주는 함수
+  en: A function that returns the sign
+prompt:
+  ko: |-
+    `sign`은 음수면 `-1`, 양수면 `1`, 0이면 `0`을 돌려줘야 합니다. 이 코드는 컴파일되지 않습니다. 고쳐서 아래 내용이 출력되게 하세요.
+  en: |-
+    `sign` should return `-1` for a negative number, `1` for a positive one and `0` for zero. This code does not compile. Fix it so that it prints the output below.
+code: |
+  fn sign(n: i32) -> i32 {
+      if n < 0 {
+          return -1;
+      }
+      if n > 0 {
+          return 1;
+      }
+  }
+
+  fn main() {
+      println!("{} {} {}", sign(-8), sign(0), sign(5));
+  }
+starter:
+  error: E0317
+expect:
+  stdout: |
+    -1 0 1
+solution: |
+  fn sign(n: i32) -> i32 {
+      if n < 0 {
+          return -1;
+      }
+      if n > 0 {
+          return 1;
+      }
+      0
+  }
+
+  fn main() {
+      println!("{} {} {}", sign(-8), sign(0), sign(5));
+  }
+require:
+  - pattern: 'fn sign\(n: i32\) -> i32'
+    message:
+      ko: "`sign`의 시그니처 `fn sign(n: i32) -> i32`는 그대로 두어야 합니다."
+      en: "The signature `fn sign(n: i32) -> i32` has to stay as it is."
+explain:
+  ko: |-
+    `n`이 0이면 두 `if`를 모두 지나치는데, 그 뒤에 돌려줄 값이 없습니다. 7번째 줄 다음에 `0`을 한 줄 넣으면 됩니다.
+
+    rustc의 메시지는 "`if`에 `else`가 없을 수 있다"입니다. 5~7번째 줄의 `if`가 함수의 마지막 expression이 되었고, 조건이 거짓일 때의 값이 없기 때문입니다. 메시지는 `else`를 말하지만 진짜 문제는 **값을 돌려주지 않는 경로가 하나 있다**는 것입니다.
+
+    같은 함수를 Python으로 쓰면 에러 없이 실행되고 `sign(0)`이 `None`을 돌려줍니다. 문제는 그 `None`을 숫자로 쓰는 다른 곳에서, 한참 뒤에 드러납니다. Rust는 이 종류의 버그를 컴파일할 때 전부 잡습니다.
+
+    `return` 없이 expression 하나로 쓸 수도 있습니다.
+
+    ```rust
+    fn sign(n: i32) -> i32 {
+        if n < 0 { -1 } else if n > 0 { 1 } else { 0 }
+    }
+    ```
+  en: |-
+    When `n` is 0 both `if`s are passed, and after them there is no value to return. Add one line, `0`, after line 7.
+
+    rustc's message is "`if` may be missing an `else` clause". The `if` on lines 5 to 7 became the function's last expression, and it has no value for when its condition is false. The message talks about `else`, but the real problem is that **one path returns no value**.
+
+    The same function in Python runs without an error and `sign(0)` returns `None`. The trouble shows up much later, somewhere else that uses that `None` as a number. Rust catches this whole class of bug at compile time.
+
+    It can also be written as a single expression with no `return`.
+
+    ```rust
+    fn sign(n: i32) -> i32 {
+        if n < 0 { -1 } else if n > 0 { 1 } else { 0 }
+    }
+    ```

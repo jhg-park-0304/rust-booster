@@ -1,0 +1,16 @@
+id: ch03-functions
+title:
+  ko: 함수와 expression
+  en: Functions and expressions
+book:
+  section: "3.3"
+  url: https://doc.rust-lang.org/book/ch03-03-how-functions-work.html
+probes:
+  - fn-probe-semicolon
+problems:
+  - fn-trace-block
+  - fn-trace-unit
+  - fn-compile-no-return-type
+  - fn-compile-clamp
+  - fn-compile-arg-type
+  - fn-fix-sign

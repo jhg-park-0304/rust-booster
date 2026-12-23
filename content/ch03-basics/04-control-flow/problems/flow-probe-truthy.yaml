@@ -1,0 +1,28 @@
+id: flow-probe-truthy
+kind: compile
+title:
+  ko: 숫자를 조건으로 쓰기
+  en: A number as a condition
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  fn main() {
+      let count = 3;
+      if count {
+          println!("has items");
+      }
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 3
+explain:
+  ko: |-
+    `if`의 조건은 `bool`이어야 합니다. `count`는 정수이고, Rust는 정수를 참이나 거짓으로 바꿔 주지 않습니다. 에러는 "`bool`을 기대했는데 정수가 왔다"는 E0308입니다.
+
+    `if count != 0 {` 또는 `if count > 0 {`으로 씁니다. 두 식은 `count`가 음수일 때 결과가 다릅니다. Python의 `if count:`는 `!= 0`과 같은데, 작성자가 실제로 뜻한 것은 `> 0`인 경우가 많습니다. Rust는 어느 쪽인지 코드에 적게 합니다.
+  en: |-
+    The condition of an `if` has to be a `bool`. `count` is an integer, and Rust does not turn an integer into true or false. The error is E0308: "expected `bool`, found integer".
+
+    Write `if count != 0 {` or `if count > 0 {`. The two differ when `count` is negative. Python's `if count:` equals `!= 0`, while the author often meant `> 0`. Rust makes the code say which.

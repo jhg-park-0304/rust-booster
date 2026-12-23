@@ -1,0 +1,27 @@
+id: move-probe-int
+kind: compile
+title:
+  ko: 같은 모양, 다른 타입
+  en: Same shape, different type
+prompt:
+  ko: 앞 문제에서 타입만 바꿨습니다. 이 코드는 컴파일될까요?
+  en: Only the type changed from the previous problem. Does this compile?
+code: |
+  fn main() {
+      let a = 5;
+      let b = a;
+      println!("{a} {b}");
+  }
+expect:
+  compiles: true
+  stdout: |
+    5 5
+explain:
+  ko: |-
+    `5`는 `i32`이고, `i32`는 `Copy` 타입입니다. `let b = a`는 값을 복사하고 `a`는 그대로 유효합니다.
+
+    앞 문제와 문법은 한 글자도 다르지 않습니다. 달라진 것은 타입뿐입니다. Rust 코드에서 대입이나 함수 호출을 읽을 때는 **"이 타입이 `Copy`인가"**를 먼저 확인해야 move인지 복사인지 알 수 있습니다.
+  en: |-
+    `5` is an `i32`, and `i32` is a `Copy` type. `let b = a` copies the value and `a` stays valid.
+
+    The syntax is identical to the previous problem, character for character. Only the type changed. When you read an assignment or a function call in Rust, check **"is this type `Copy`?"** first, because that decides whether it is a move or a copy.

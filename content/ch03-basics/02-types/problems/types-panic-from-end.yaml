@@ -1,0 +1,71 @@
+id: types-panic-from-end
+kind: panic
+title:
+  ko: 뒤에서 n번째
+  en: The nth from the end
+prompt:
+  ko: |-
+    `from_end(n)`은 뒤에서 `n`번째 값을 돌려주려고 쓴 함수입니다. `INPUT` 자리에 아래 값을 넣었을 때 **panic하는 입력을 모두** 고르세요.
+  en: |-
+    `from_end(n)` was written to return the `n`th value from the end. Select **every input that panics** when substituted for `INPUT`.
+notes:
+  ko: |-
+    - `fn from_end(n: usize) -> i32`는 `usize` 하나를 받아 `i32`를 돌려주는 함수입니다.
+    - 함수의 마지막 줄에 세미콜론 없이 쓴 식이 반환값입니다.
+  en: |-
+    - `fn from_end(n: usize) -> i32` is a function that takes one `usize` and returns an `i32`.
+    - The expression on the last line of a function, written without a semicolon, is the return value.
+code: |
+  fn from_end(n: usize) -> i32 {
+      let items = [10, 20, 30];
+      items[items.len() - n]
+  }
+
+  fn main() {
+      println!("{}", from_end({{INPUT}}));
+  }
+cases:
+  - id: one
+    input: "1"
+    panics: false
+  - id: three
+    input: "3"
+    panics: false
+  - id: zero
+    input: "0"
+    panics: true
+  - id: four
+    input: "4"
+    panics: true
+  - id: two
+    input: "2"
+    panics: false
+explain:
+  ko: |-
+    `items.len()`은 3입니다. `n`마다 인덱스를 계산해 보면 됩니다.
+
+    | `n` | `3 - n` | 결과 |
+    |---|---|---|
+    | 1 | 2 | `30` |
+    | 2 | 1 | `20` |
+    | 3 | 0 | `10` |
+    | 0 | 3 | panic. 인덱스 3은 범위 밖이다 |
+    | 4 | 0 아래 | panic. `usize`는 0 아래로 내려갈 수 없다 |
+
+    두 panic은 원인이 다릅니다. `0`은 **인덱스가 범위를 벗어난** 경우이고, `4`는 인덱싱하기도 전에 **뺄셈이 overflow**한 경우입니다. 메시지도 각각 "index out of bounds"와 "attempt to subtract with overflow"입니다.
+
+    Python이라면 `items[len(items) - 4]`는 `items[-1]`이 되어 마지막 원소를 돌려주었을 것입니다. Rust에서는 unsigned 타입의 뺄셈이 보이면 "왼쪽이 항상 더 큰가"를 확인합니다.
+  en: |-
+    `items.len()` is 3. Work out the index for each `n`.
+
+    | `n` | `3 - n` | Result |
+    |---|---|---|
+    | 1 | 2 | `30` |
+    | 2 | 1 | `20` |
+    | 3 | 0 | `10` |
+    | 0 | 3 | panic. Index 3 is out of range |
+    | 4 | below 0 | panic. A `usize` cannot go below 0 |
+
+    The two panics have different causes. `0` is **an index out of range**; `4` is **the subtraction overflowing** before any indexing happens. The messages differ too: "index out of bounds" and "attempt to subtract with overflow".
+
+    In Python `items[len(items) - 4]` would be `items[-1]` and return the last element. In Rust, when you see a subtraction on an unsigned type, check that the left side is always the larger one.

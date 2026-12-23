@@ -1,0 +1,53 @@
+id: borrow-fix-shout
+kind: fix
+title:
+  ko: clone 없이 고치기
+  en: Fixing it without clone
+prompt:
+  ko: |-
+    앞 단원에서 `.clone()`으로 고쳤던 코드입니다. 이번에는 복사 없이 아래 내용이 출력되게 하세요. `shout`의 시그니처를 바꿔도 됩니다.
+  en: |-
+    This is the code you fixed with `.clone()` in the previous lesson. This time make it print the output below without copying. You may change the signature of `shout`.
+code: |
+  fn shout(s: String) -> String {
+      s.to_uppercase()
+  }
+
+  fn main() {
+      let greeting = String::from("hello");
+      let loud = shout(greeting);
+      println!("{greeting} -> {loud}");
+  }
+starter:
+  error: E0382
+expect:
+  stdout: |
+    hello -> HELLO
+solution: |
+  fn shout(s: &String) -> String {
+      s.to_uppercase()
+  }
+
+  fn main() {
+      let greeting = String::from("hello");
+      let loud = shout(&greeting);
+      println!("{greeting} -> {loud}");
+  }
+forbid:
+  - pattern: '\.clone\(\)|\.to_string\(\)|\.to_owned\(\)'
+    message:
+      ko: "`.clone()`, `.to_string()`, `.to_owned()` 없이 풀어야 합니다."
+      en: "Solve it without `.clone()`, `.to_string()` or `.to_owned()`."
+explain:
+  ko: |-
+    `shout`는 문자열을 읽기만 합니다. 그러면 ownership을 가져갈 이유가 없습니다. 매개변수를 `&String`으로 바꾸고 `shout(&greeting)`으로 호출하면, `greeting`은 `main`이 계속 소유하고 heap 복사는 일어나지 않습니다.
+
+    반환 타입은 그대로 `String`입니다. `to_uppercase()`가 새 문자열을 만들어 내기 때문에, 그 값은 호출자가 소유해야 합니다.
+
+    정리하면 **입력은 빌리고, 새로 만든 출력은 소유해서 돌려준다**입니다. 다음 단원에서는 `&String`보다 나은 `&str`을 배웁니다. `&str`로 풀었다면 이미 한 걸음 앞서 있습니다.
+  en: |-
+    `shout` only reads the string, so it has no reason to take ownership. Change the parameter to `&String` and call `shout(&greeting)`: `main` keeps owning `greeting` and no heap copy happens.
+
+    The return type stays `String`. `to_uppercase()` creates a new string, and the caller has to own that value.
+
+    In short: **borrow the input, return newly created output as owned**. The next lesson introduces `&str`, which is better than `&String`. If you solved this with `&str`, you are already a step ahead.

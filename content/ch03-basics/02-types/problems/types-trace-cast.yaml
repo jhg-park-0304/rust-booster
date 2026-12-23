@@ -1,0 +1,51 @@
+id: types-trace-cast
+kind: trace
+title:
+  ko: as로 변환한 값
+  en: Values converted with as
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+code: |
+  fn main() {
+      let big: i32 = 300;
+      let debt: i32 = -1;
+      let ratio = 7 as f64 / 2.0;
+      println!("{}", big as u8);
+      println!("{}", debt as u8);
+      println!("{}", 3.99 as i32);
+      println!("{ratio}");
+  }
+expect:
+  stdout: |
+    44
+    255
+    3
+    3.5
+explain:
+  ko: |-
+    `as`는 실패하지 않습니다. 값이 대상 타입에 들어가지 않으면 에러 대신 다른 값이 나옵니다.
+
+    | 식 | 결과 | 이유 |
+    |---|---|---|
+    | `300 as u8` | `44` | `u8`은 255까지. 넘치는 256을 빼고 남은 값 |
+    | `-1 as u8` | `255` | `u8`에는 음수가 없다. 반대편 끝으로 돌아간다 |
+    | `3.99 as i32` | `3` | 소수 부분을 버린다. 반올림이 아니다 |
+    | `7 as f64 / 2.0` | `3.5` | 정수를 소수로 바꾼 뒤 나눈다 |
+
+    위의 두 줄이 리뷰에서 잡아야 하는 것입니다. 300이 44가 되어도 컴파일러는 warning을 내지 않고, 실행 중에도 panic하지 않습니다. 틀린 값이 조용히 다음 계산으로 넘어갑니다.
+
+    그래서 `as`가 보이면 "이 값이 대상 타입의 범위 안에 있다는 것을 무엇이 보장하는가"를 묻습니다. 보장이 없다면 버그입니다.
+  en: |-
+    `as` never fails. When the value does not fit the target type, you get a different value in place of an error.
+
+    | Expression | Result | Why |
+    |---|---|---|
+    | `300 as u8` | `44` | `u8` stops at 255. What is left after taking away 256 |
+    | `-1 as u8` | `255` | `u8` has no negatives. It wraps to the other end |
+    | `3.99 as i32` | `3` | the fraction is dropped. It is not rounded |
+    | `7 as f64 / 2.0` | `3.5` | the integer becomes a float, then the division happens |
+
+    The first two rows are what a review has to catch. When 300 becomes 44 the compiler gives no warning and the program does not panic. A wrong value quietly moves on to the next calculation.
+
+    So at every `as`, ask: "what guarantees that this value is inside the range of the target type?" If nothing does, it is a bug.

@@ -1,0 +1,17 @@
+id: ch04-move
+title:
+  ko: Ownership과 move
+  en: Ownership and moves
+book:
+  section: "4.1"
+  url: https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html
+probes:
+  - move-probe-string
+  - move-probe-int
+problems:
+  - move-trace-clone
+  - move-trace-drop
+  - move-compile-fn
+  - move-compile-reassign
+  - move-compile-branch
+  - move-fix-shout

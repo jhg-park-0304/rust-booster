@@ -1,0 +1,61 @@
+id: flow-fix-countdown
+kind: fix
+title:
+  ko: 카운트다운
+  en: Countdown
+prompt:
+  ko: |-
+    Python의 `while n:`을 그대로 옮긴 코드입니다. 컴파일되지 않습니다. 고쳐서 아래 내용이 출력되게 하세요.
+  en: |-
+    This code is a direct port of Python's `while n:`. It does not compile. Fix it so that it prints the output below.
+code: |
+  fn main() {
+      let mut n = 3;
+      while n {
+          println!("{n}");
+          n -= 1;
+      }
+      println!("liftoff");
+  }
+starter:
+  error: E0308
+expect:
+  stdout: |
+    3
+    2
+    1
+    liftoff
+solution: |
+  fn main() {
+      let mut n = 3;
+      while n > 0 {
+          println!("{n}");
+          n -= 1;
+      }
+      println!("liftoff");
+  }
+explain:
+  ko: |-
+    `while`의 조건도 `bool`이어야 합니다. `while n > 0 {` 또는 `while n != 0 {`으로 씁니다.
+
+    이 프로그램에서는 두 조건이 같은 결과를 냅니다. 하지만 `n`이 2씩 줄어들거나 음수에서 시작한다면 `n != 0`은 0을 건너뛰고 계속 돕니다. `n > 0`은 그런 경우에도 멈춥니다. **조건을 풀어 쓰게 되면서, 어느 쪽을 뜻하는지 결정해야 하는 것**입니다.
+
+    같은 일을 `for`로 쓰면 `n`을 직접 줄일 필요가 없고 `mut`도 사라집니다.
+
+    ```rust
+    for n in (1..=3).rev() {
+        println!("{n}");
+    }
+    ```
+  en: |-
+    The condition of a `while` has to be a `bool` too. Write `while n > 0 {` or `while n != 0 {`.
+
+    In this program both conditions give the same result. But if `n` went down by 2 or started negative, `n != 0` would step over zero and keep going, while `n > 0` still stops. **Having to spell the condition out means having to decide which one you mean.**
+
+    Written with `for`, the same job needs no manual decrement and no `mut`.
+
+    ```rust
+    for n in (1..=3).rev() {
+        println!("{n}");
+    }
+    ```

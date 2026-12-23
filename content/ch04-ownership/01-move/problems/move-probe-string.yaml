@@ -1,0 +1,31 @@
+id: move-probe-string
+kind: compile
+title:
+  ko: 대입한 뒤에 둘 다 쓰기
+  en: Using both names after an assignment
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  fn main() {
+      let a = String::from("hi");
+      let b = a;
+      println!("{a} {b}");
+  }
+expect:
+  compiles: false
+  error: E0382
+  line: 4
+explain:
+  ko: |-
+    3번째 줄 `let b = a`에서 `String`의 ownership이 `b`로 move됩니다. 4번째 줄은 `a`를 읽으려 하지만 `a`에는 더 이상 값이 없습니다.
+
+    rustc는 move가 일어난 곳이 아니라 **move된 값을 쓰려는 곳**을 에러 위치로 지목합니다. move 자체는 합법이기 때문입니다. move가 일어난 3번째 줄은 보조 정보로 함께 보여줍니다.
+
+    같은 모양의 Python 코드는 `hi hi`를 출력합니다.
+  en: |-
+    On line 3, `let b = a` moves ownership of the `String` to `b`. Line 4 tries to read `a`, but `a` no longer holds a value.
+
+    rustc reports the place where the **moved value is used**, not the place where the move happened, because the move itself is legal. Line 3, where the move happened, is shown as supporting information.
+
+    Python code with the same shape prints `hi hi`.

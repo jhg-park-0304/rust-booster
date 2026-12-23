@@ -1,0 +1,61 @@
+id: borrow-trace-mut
+kind: trace
+title:
+  ko: 빌려서 읽기와 빌려서 수정하기
+  en: Borrowing to read and borrowing to modify
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+notes:
+  ko: |-
+    - `v.iter_mut()`는 각 원소를 `&mut i32`로 하나씩 꺼냅니다.
+    - `{nums:?}`는 `Vec`을 `[1, 2, 3]` 형태로 출력합니다.
+  en: |-
+    - `v.iter_mut()` yields each element as a `&mut i32`.
+    - `{nums:?}` prints a `Vec` in the form `[1, 2, 3]`.
+code: |
+  fn add_one(v: &mut Vec<i32>) {
+      for x in v.iter_mut() {
+          *x += 1;
+      }
+  }
+
+  fn total(v: &Vec<i32>) -> i32 {
+      v.iter().sum()
+  }
+
+  fn main() {
+      let mut nums = vec![1, 2, 3];
+      add_one(&mut nums);
+      let t = total(&nums);
+      add_one(&mut nums);
+      println!("{t} {nums:?}");
+  }
+expect:
+  stdout: |
+    9 [3, 4, 5]
+explain:
+  ko: |-
+    호출부의 `&mut`와 `&`만 따라가도 답이 나옵니다.
+
+    | 줄 | 호출 | `nums` | `t` |
+    |---|---|---|---|
+    | 13 | `add_one(&mut nums)` 수정한다 | `[2, 3, 4]` | |
+    | 14 | `total(&nums)` 읽기만 한다 | `[2, 3, 4]` | `9` |
+    | 15 | `add_one(&mut nums)` 수정한다 | `[3, 4, 5]` | `9` |
+
+    `t`는 `i32`이고 `Copy`입니다. 14번째 줄에서 계산된 값이 복사되어 들어 있으므로 나중에 `nums`가 바뀌어도 변하지 않습니다.
+
+    어느 호출이 값을 바꾸는지가 호출부에 적혀 있다는 점이 핵심입니다. Python의 `add_one(nums)`와 `total(nums)`는 겉으로 구분되지 않습니다.
+  en: |-
+    Following the `&mut` and `&` at the call sites is enough to get the answer.
+
+    | Line | Call | `nums` | `t` |
+    |---|---|---|---|
+    | 13 | `add_one(&mut nums)` modifies | `[2, 3, 4]` | |
+    | 14 | `total(&nums)` only reads | `[2, 3, 4]` | `9` |
+    | 15 | `add_one(&mut nums)` modifies | `[3, 4, 5]` | `9` |
+
+    `t` is an `i32`, which is `Copy`. It holds a copy of the value computed on line 14, so later changes to `nums` do not affect it.
+
+    The point is that the call site states which calls change the value. In Python, `add_one(nums)` and `total(nums)` look the same.

@@ -1,0 +1,157 @@
+id: basics-lab-review-progress
+kind: review
+title:
+  ko: 다운로드 진행률
+  en: Download progress
+prompt:
+  ko: |-
+    AI가 작성한 함수입니다. 컴파일되고, 기존 테스트 두 개(0 byte 받았을 때 0, 전부 받았을 때 100)도 통과합니다. 이 함수의 요구사항은 다음과 같습니다.
+
+    - 다운로드가 얼마나 진행되었는지를 0부터 100까지의 정수로 돌려준다. 화면의 진행률 막대에 쓴다.
+    - `done`과 `total`은 byte 단위이고, 파일은 수십 GB까지 있다.
+    - 서버가 파일 크기를 알려 주지 않으면 `total`은 0이다. 이때는 0을 돌려준다.
+
+    리뷰 코멘트를 작성하세요. 문제마다 어느 줄인지, 왜 문제인지, 어떻게 고칠지를 씁니다.
+  en: |-
+    An AI wrote this function. It compiles and passes the two existing tests (0 when 0 bytes have arrived, 100 when everything has). The requirements are:
+
+    - Return how far the download has progressed as an integer from 0 to 100. It drives the progress bar on screen.
+    - `done` and `total` are in bytes, and files go up to tens of GB.
+    - When the server does not report the file size, `total` is 0. In that case return 0.
+
+    Write your review comments. For each problem say which line, why it is a problem, and how to fix it.
+notes:
+  ko: |-
+    - 1번째 줄의 `///`는 함수에 붙이는 문서 주석입니다.
+    - `u32`의 최댓값은 약 42억(4,294,967,295)입니다.
+  en: |-
+    - The `///` on line 1 is a documentation comment attached to the function.
+    - The largest `u32` is about 4.2 billion (4,294,967,295).
+code: |
+  /// Returns how much of the download is done, as a whole percent from 0 to 100.
+  fn progress(done: u32, total: u32) -> u8 {
+      let mut percent = done / total * 100;
+      if percent > 100 {
+          percent = 100;
+      }
+      return percent as u8;
+  }
+harness: |
+  fn main() {
+      println!("{} {} {}", progress(0, 500), progress(500, 500), progress(250, 500));
+  }
+expect:
+  stdout: |
+    0 100 0
+issues:
+  - id: division-first
+    severity: major
+    lines: [3]
+    title:
+      ko: 나눗셈이 곱셈보다 먼저다
+      en: The division comes before the multiplication
+    detail:
+      ko: "`done / total`은 정수 나눗셈이라 `done`이 `total`보다 작은 동안 계속 0이다. 그래서 진행률이 0에 머물다가 끝나는 순간 100이 된다. 절반을 받았을 때도 0이다. `done * 100 / total`로 곱셈을 먼저 한다."
+      en: "`done / total` is integer division, so it is 0 for as long as `done` is smaller than `total`. The progress sits at 0 and jumps to 100 at the very end. Half way through it is still 0. Multiply first: `done * 100 / total`."
+  - id: zero-total
+    severity: major
+    lines: [3]
+    title:
+      ko: total이 0이면 panic한다
+      en: Panics when total is 0
+    detail:
+      ko: 요구사항은 `total`이 0일 때 0을 돌려주라는 것인데, 이 코드는 0으로 나누어 panic한다. 나누기 전에 `if total == 0 { return 0; }`으로 먼저 처리한다.
+      en: The requirement says to return 0 when `total` is 0, but this code divides by zero and panics. Handle it before dividing with `if total == 0 { return 0; }`.
+  - id: u32-bytes
+    severity: major
+    lines: [2]
+    title:
+      ko: u32로는 수십 GB를 담을 수 없다
+      en: A u32 cannot hold tens of GB
+    detail:
+      ko: "`u32`의 최댓값은 약 42억이고, byte로는 약 4GB다. 수십 GB짜리 파일의 크기는 이 함수에 넘길 수조차 없다. 호출하는 쪽에서 `as u32`로 줄이면 조용히 다른 값이 된다. 매개변수를 `u64`로 바꾼다. 곱셈을 먼저 하도록 고치면 `done * 100`이 `u32`에서는 약 43MB부터 overflow하므로, 이 점에서도 `u64`가 필요하다."
+      en: "The largest `u32` is about 4.2 billion, which in bytes is about 4 GB. The size of a file of tens of GB cannot even be passed to this function, and a caller that shrinks it with `as u32` quietly gets another value. Change the parameters to `u64`. Once the multiplication comes first, `done * 100` overflows a `u32` from about 43 MB, which is one more reason for `u64`."
+  - id: needless-return
+    severity: nit
+    lines: [7]
+    title:
+      ko: 마지막 줄의 return
+      en: return on the last line
+    detail:
+      ko: 함수의 마지막 값은 `return` 없이 `percent as u8`로 쓰는 것이 관례다.
+      en: By convention the last value of a function is written without `return`, as `percent as u8`.
+  - id: mut-for-clamp
+    severity: nit
+    lines: [3, 4, 5, 6]
+    title:
+      ko: 상한을 두려고 mut를 쓴다
+      en: Uses mut just to apply a cap
+    detail:
+      ko: "`percent`가 `mut`인 이유는 100으로 자르기 위해서뿐이다. `if percent > 100 { 100 } else { percent }`처럼 expression으로 쓰면 `mut` 없이 된다."
+      en: "`percent` is `mut` only so that it can be capped at 100. Written as an expression, `if percent > 100 { 100 } else { percent }`, it needs no `mut`."
+decoys:
+  - id: cast-truncates
+    severity: major
+    lines: [7]
+    title:
+      ko: "percent as u8에서 값이 잘린다는 지적"
+      en: "The claim that percent as u8 truncates the value"
+    detail:
+      ko: 사실이 아니다. 4~6번째 줄에서 `percent`를 100 이하로 만든 뒤에 변환하므로 `u8`에 항상 들어간다. 다만 이 `as`가 안전한 이유가 바로 위의 세 줄에 있다는 점은 짚을 만하다. 그 줄들이 바뀌면 변환도 깨진다.
+      en: Not true. Lines 4 to 6 bring `percent` down to 100 or less before the conversion, so it always fits a `u8`. It is fair to point out that this `as` is safe only because of the three lines above it; change those and the conversion breaks.
+  - id: clamp-is-dead-code
+    severity: minor
+    lines: [4, 5, 6]
+    title:
+      ko: "percent > 100은 절대 참이 될 수 없다는 지적"
+      en: "The claim that percent > 100 can never be true"
+    detail:
+      ko: 사실이 아니다. `done`이 `total`보다 클 수 있다. 서버가 알려 준 크기보다 더 많이 받은 경우다. `progress(1000, 500)`은 200이 되고 이 줄에서 100으로 잘린다.
+      en: Not true. `done` can be larger than `total`, when more arrives than the size the server reported. `progress(1000, 500)` gives 200 and these lines cap it at 100.
+improved:
+  code: |
+    /// Returns how much of the download is done, as a whole percent from 0 to 100.
+    fn progress(done: u64, total: u64) -> u8 {
+        if total == 0 {
+            return 0;
+        }
+        let percent = done * 100 / total;
+        if percent > 100 { 100 } else { percent as u8 }
+    }
+  expect:
+    stdout: |
+      0 100 50
+  note:
+    ko: |-
+      세 가지가 바뀌었습니다.
+
+      - `u64`로 받습니다. 수십 GB를 담을 수 있고, `done * 100`도 넘치지 않습니다.
+      - `total`이 0인 경우를 나누기 전에 처리합니다.
+      - 곱셈을 먼저 합니다. 절반을 받으면 50이 나옵니다.
+
+      `percent as u8`은 `percent`가 100 이하인 갈래에만 있습니다. `as`가 안전한 이유가 같은 줄에 보입니다.
+
+      기존 테스트 두 개는 고치기 전에도 통과했습니다. 0과 100은 정수 나눗셈으로도 맞게 나오는 유일한 두 값이기 때문입니다. **양 끝만 확인하는 테스트는 가운데가 전부 틀려도 통과합니다.**
+    en: |-
+      Three things changed.
+
+      - It takes `u64`. That holds tens of GB, and `done * 100` does not overflow either.
+      - The case of `total` being 0 is handled before the division.
+      - The multiplication comes first. Half way through it gives 50.
+
+      `percent as u8` appears only in the branch where `percent` is 100 or less. The reason the `as` is safe is visible on the same line.
+
+      The two existing tests passed before the fix as well, because 0 and 100 are the only two values integer division gets right. **Tests that check only the two ends pass even when everything in between is wrong.**
+explain:
+  ko: |-
+    이 함수는 **한 줄에 major가 두 개** 있습니다. 3번째 줄의 `done / total * 100`은 진행 중에는 항상 0을 돌려주고, `total`이 0이면 panic합니다. 둘 다 요구사항에 그대로 적혀 있는 경우입니다.
+
+    세 번째 major는 코드가 아니라 **시그니처**에 있습니다. "수십 GB"라는 요구사항과 `u32`를 나란히 놓으면 보입니다. 본문을 아무리 잘 써도 고칠 수 없는 문제입니다.
+
+    틀리기 쉬운 지적도 두 개 있습니다. 7번째 줄의 `as u8`은 위험해 보이지만 바로 위에서 100으로 잘랐으므로 안전합니다. 4번째 줄의 `percent > 100`은 불필요해 보이지만 `done`이 `total`을 넘으면 참이 됩니다. **위험해 보이는 것과 실제로 위험한 것은 다릅니다.** 값을 넣어 따라가 보기 전에는 쓰지 않습니다.
+  en: |-
+    This function has **two majors on one line**. `done / total * 100` on line 3 returns 0 for the whole time the download is in progress, and it panics when `total` is 0. Both are cases written out in the requirements.
+
+    The third major is not in the code but in the **signature**. Put the requirement "tens of GB" next to `u32` and it shows. No amount of care in the body can fix it.
+
+    There are also two findings that are easy to get wrong. The `as u8` on line 7 looks dangerous, but the value was capped at 100 just above, so it is safe. The `percent > 100` on line 4 looks unnecessary, but it is true whenever `done` exceeds `total`. **What looks dangerous and what is dangerous are different things.** Do not write it down before tracing a value through.

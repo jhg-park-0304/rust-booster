@@ -1,0 +1,33 @@
+id: move-compile-branch
+kind: compile
+title:
+  ko: 한쪽 분기에서만 move
+  en: A move in one branch only
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  fn main() {
+      let s = String::from("rust");
+      if s.len() > 3 {
+          drop(s);
+      }
+      println!("{s}");
+  }
+expect:
+  compiles: false
+  error: E0382
+  line: 6
+explain:
+  ko: |-
+    `drop(s)`는 평범한 함수 호출이고, `s`의 ownership을 가져갑니다. 이 move는 `if` 안에서만 일어나므로 6번째 줄에 도달했을 때 `s`는 **move됐을 수도 있고 아닐 수도 있습니다.**
+
+    컴파일러는 조건의 값을 계산해 보지 않습니다. 어느 한 경로에서라도 move됐다면 그 뒤로는 쓸 수 없다고 판정합니다. 조건이 항상 거짓이어도 결과는 같습니다.
+
+    코드를 읽을 때도 같은 방식으로 봅니다. 분기, 반복문, early return 중 하나라도 값을 가져가면 그 뒤에서는 값이 없다고 생각해야 합니다.
+  en: |-
+    `drop(s)` is an ordinary function call, and it takes ownership of `s`. The move happens only inside the `if`, so when line 6 is reached `s` **may or may not have been moved.**
+
+    The compiler does not evaluate the condition. If the value is moved on any path, it is unusable afterwards. The result is the same even when the condition is always false.
+
+    Read code the same way. If any branch, loop or early return takes the value, treat it as gone from that point on.

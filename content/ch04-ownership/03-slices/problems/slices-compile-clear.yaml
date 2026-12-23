@@ -1,0 +1,36 @@
+id: slices-compile-clear
+kind: compile
+title:
+  ko: slice를 든 채로 원본 비우기
+  en: Clearing the original while holding a slice
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  fn first_word(s: &str) -> &str {
+      s.split(' ').next().unwrap_or("")
+  }
+
+  fn main() {
+      let mut text = String::from("hello world");
+      let word = first_word(&text);
+      text.clear();
+      println!("{word}");
+  }
+expect:
+  compiles: false
+  error: E0502
+  line: 8
+explain:
+  ko: |-
+    `word`는 `text`의 버퍼를 가리키는 slice입니다. 함수를 거쳐 돌아왔지만 여전히 `text`를 빌리고 있고, 9번째 줄까지 살아 있습니다.
+
+    8번째 줄의 `text.clear()`는 `text`를 수정용으로 빌려야 합니다. 읽는 reference가 살아 있는 동안에는 불가능하므로 8번째 줄이 에러입니다.
+
+    C에서 같은 코드를 쓰면 컴파일되고, `word`는 지워진 버퍼를 가리킵니다. Rust에서는 **함수가 돌려준 slice가 어느 인자를 빌리고 있는지**를 컴파일러가 시그니처에서 읽어 냅니다. `fn first_word(s: &str) -> &str`는 "반환값은 `s`를 빌린다"로 읽습니다.
+  en: |-
+    `word` is a slice pointing into the buffer of `text`. It came back through a function, but it still borrows `text`, and it stays alive until line 9.
+
+    `text.clear()` on line 8 needs to borrow `text` for modification. That is impossible while a reading reference is alive, so line 8 is the error.
+
+    The same code in C compiles, and `word` ends up pointing at a cleared buffer. In Rust, the compiler reads **which argument a returned slice borrows from** out of the signature. Read `fn first_word(s: &str) -> &str` as "the return value borrows `s`".

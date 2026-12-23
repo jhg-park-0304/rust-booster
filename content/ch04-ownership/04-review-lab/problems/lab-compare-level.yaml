@@ -1,0 +1,88 @@
+id: lab-compare-level
+kind: compare
+title:
+  ko: 로그 level 뽑기
+  en: Extracting the log level
+prompt:
+  ko: |-
+    로그 분석기의 가장 바쁜 구간입니다. 수천만 개의 라인마다 `level`을 호출해 첫 단어를 꺼내고, 호출한 뒤에도 원본 라인은 계속 씁니다.
+
+    두 구현은 같은 결과를 출력합니다. 이 요구사항에 맞는 쪽을 고르고 이유를 쓰세요.
+  en: |-
+    This is the hottest path of a log analyzer. It calls `level` on each of tens of millions of lines to get the first word, and it keeps using the original line after the call.
+
+    Both implementations print the same result. Pick the one that fits these requirements and say why.
+variants:
+  - id: A
+    code: |
+      fn level(line: String) -> String {
+          line.split(' ').next().unwrap_or("").to_string()
+      }
+
+      fn main() {
+          let lines = vec![
+              String::from("ERROR disk full"),
+              String::from("INFO started"),
+              String::from("ERROR timeout"),
+          ];
+          let mut errors = 0;
+          for line in &lines {
+              if level(line.clone()) == "ERROR" {
+                  errors += 1;
+              }
+          }
+          println!("{errors} errors in {} lines", lines.len());
+      }
+  - id: B
+    code: |
+      fn level(line: &str) -> &str {
+          line.split(' ').next().unwrap_or("")
+      }
+
+      fn main() {
+          let lines = vec![
+              String::from("ERROR disk full"),
+              String::from("INFO started"),
+              String::from("ERROR timeout"),
+          ];
+          let mut errors = 0;
+          for line in &lines {
+              if level(line) == "ERROR" {
+                  errors += 1;
+              }
+          }
+          println!("{errors} errors in {} lines", lines.len());
+      }
+expect:
+  stdout: |
+    2 errors in 3 lines
+best: B
+rubric:
+  - id: ownership
+    point:
+      ko: A의 `level`은 읽기만 하면서 `String`을 값으로 받는다. 원본 라인을 계속 써야 하는 호출자는 라인마다 `line.clone()`을 해야 한다.
+      en: A's `level` only reads, yet takes a `String` by value. A caller that still needs the original line has to `line.clone()` on every line.
+  - id: allocation
+    point:
+      ko: A는 호출마다 heap 할당이 두 번 일어난다. 인자를 만드는 `clone`과 결과를 만드는 `to_string()`이다. B는 `line` 안을 가리키는 slice를 돌려주므로 할당이 없다. 수천만 번 호출되는 구간에서는 이 차이가 실행 시간을 좌우한다.
+      en: A makes two heap allocations per call, the `clone` for the argument and the `to_string()` for the result. B returns a slice pointing into `line`, so it allocates nothing. On a path called tens of millions of times, this difference dominates the run time.
+  - id: borrow-cost
+    core: false
+    point:
+      ko: B의 반환값은 `line`을 빌리므로 `line`보다 오래 둘 수 없다. 여기서는 바로 비교하고 버리므로 제약이 되지 않는다.
+      en: B's return value borrows `line`, so it cannot be kept longer than `line`. Here it is compared and discarded at once, so that is no constraint.
+explain:
+  ko: |-
+    **B가 맞습니다.** 판단의 근거는 "B가 더 Rust답다"가 아니라 요구사항에 있는 두 문장입니다.
+
+    - *수천만 번 호출된다.* 호출당 비용이 곧 전체 비용입니다.
+    - *호출한 뒤에도 원본을 쓴다.* 값을 가져가는 시그니처는 호출자에게 복사를 강요합니다.
+
+    A의 비용은 `level` 함수 안이 아니라 **호출부의 `line.clone()`**에서 드러납니다. 함수만 떼어서 보면 놓치기 쉽습니다. 시그니처를 리뷰할 때는 호출하는 코드가 어떤 모양이 되는지를 함께 봐야 합니다.
+  en: |-
+    **B is right.** The basis is not "B is more Rust-like" but two sentences in the requirements.
+
+    - *It is called tens of millions of times.* The cost per call is the total cost.
+    - *The original is used after the call.* A signature that takes the value forces the caller to copy.
+
+    A's cost shows up not inside `level` but in **`line.clone()` at the call site**. Looking at the function alone makes it easy to miss. When reviewing a signature, look at what the calling code turns into as well.

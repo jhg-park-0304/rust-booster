@@ -1,0 +1,153 @@
+id: lab-review-remove
+kind: review
+title:
+  ko: prefix로 시작하는 항목 지우기
+  en: Removing items that start with a prefix
+prompt:
+  ko: |-
+    AI가 작성한 함수입니다. 컴파일되고 기존 테스트도 통과합니다. 이 함수의 요구사항은 다음과 같습니다.
+
+    - `items`에서 `prefix`로 시작하는 항목을 모두 지우고, 지운 개수를 돌려준다.
+    - `items`에는 항목이 수십만 개 들어 있을 수 있고, 같은 문자열이 여러 번 나올 수 있다.
+    - 호출자는 같은 `prefix`로 여러 목록을 차례로 정리한다.
+
+    리뷰 코멘트를 작성하세요. 문제마다 어느 줄인지, 왜 문제인지, 어떻게 고칠지를 씁니다.
+  en: |-
+    An AI wrote this function. It compiles and passes the existing tests. The requirements are:
+
+    - Remove every item in `items` that starts with `prefix`, and return how many were removed.
+    - `items` may hold hundreds of thousands of entries, and the same string can appear more than once.
+    - The caller cleans several lists in turn with the same `prefix`.
+
+    Write your review comments. For each problem say which line, why it is a problem, and how to fix it.
+notes:
+  ko: |-
+    - `.position(|x| x == item)`은 조건에 맞는 첫 원소의 인덱스를 `Option`으로 돌려줍니다. 앞에서부터 하나씩 비교합니다.
+    - `.unwrap()`은 `Option`에서 값을 꺼내고, 값이 없으면 panic합니다.
+    - `items.remove(index)`는 원소 하나를 지우고 그 뒤의 원소를 모두 한 칸씩 당깁니다.
+  en: |-
+    - `.position(|x| x == item)` returns the index of the first matching element as an `Option`. It compares from the front, one by one.
+    - `.unwrap()` takes the value out of an `Option` and panics when there is none.
+    - `items.remove(index)` removes one element and shifts every element after it down by one.
+code: |
+  /// Removes every item that starts with `prefix` and returns how many were removed.
+  fn remove_prefixed(items: &mut Vec<String>, prefix: String) -> usize {
+      let snapshot = items.clone();
+      let mut removed = 0;
+      for item in snapshot.iter() {
+          if item.starts_with(&prefix) {
+              let index = items.iter().position(|x| x == item).unwrap();
+              items.remove(index);
+              removed += 1;
+          }
+      }
+      removed
+  }
+harness: |
+  fn main() {
+      let mut items = vec![
+          String::from("tmp-a"),
+          String::from("keep"),
+          String::from("tmp-a"),
+          String::from("tmp-b"),
+      ];
+      let removed = remove_prefixed(&mut items, String::from("tmp-"));
+      println!("{removed} {items:?}");
+  }
+expect:
+  stdout: |
+    3 ["keep"]
+issues:
+  - id: clone-to-dodge-borrow
+    severity: major
+    lines: [3]
+    title:
+      ko: borrow 에러를 피하려고 목록 전체를 복사한다
+      en: Copies the whole list to get around a borrow error
+    detail:
+      ko: "`items`를 순회하면서 `items.remove`를 부를 수 없으니 `items.clone()`으로 사본을 만들어 그쪽을 순회한다. 수십만 개의 `String`을 전부 heap 복사한다. `items.retain(...)`을 쓰면 사본 없이 제자리에서 지울 수 있다."
+      en: "Since `items.remove` cannot be called while iterating `items`, it makes a copy with `items.clone()` and iterates that. Hundreds of thousands of `String`s are heap-copied. `items.retain(...)` removes in place with no copy."
+  - id: quadratic
+    severity: major
+    lines: [7, 8]
+    title:
+      ko: 지울 때마다 목록을 두 번 훑는다
+      en: Scans the list twice for every removal
+    detail:
+      ko: "`position`이 앞에서부터 찾고, `remove`가 뒤의 원소를 모두 당긴다. 지울 항목이 많으면 전체가 O(n²)이 된다. 수십만 개에서는 수백억 번의 연산이다. `retain`은 한 번 훑고 끝난다."
+      en: "`position` searches from the front and `remove` shifts everything after it. With many removals the whole thing is O(n²). At hundreds of thousands of items that is tens of billions of operations. `retain` makes a single pass."
+  - id: prefix-by-value
+    severity: minor
+    lines: [2]
+    title:
+      ko: prefix를 String으로 받는다
+      en: Takes prefix as a String
+    detail:
+      ko: 읽기만 하는 값이다. 같은 prefix로 여러 목록을 정리하는 호출자는 호출할 때마다 `clone()`을 해야 한다. `&str`로 바꾼다.
+      en: It is only read. A caller cleaning several lists with the same prefix has to `clone()` for every call. Change it to `&str`.
+decoys:
+  - id: unwrap-panics
+    severity: major
+    lines: [7]
+    title:
+      ko: 중복 항목이 있으면 unwrap이 panic한다는 지적
+      en: The claim that unwrap panics when there are duplicates
+    detail:
+      ko: 사실이 아니다. `snapshot`의 항목 하나마다 `items`에서 같은 문자열을 하나씩만 지우므로, 찾을 때는 항상 하나 이상 남아 있다. 다만 왜 안전한지가 코드에 드러나지 않는다는 지적은 타당하다. `retain`으로 바꾸면 `unwrap` 자체가 사라진다.
+      en: Not true. For each entry of `snapshot` exactly one equal string is removed from `items`, so at least one is always left to find. Saying that the code does not show why it is safe is fair, though. Switching to `retain` removes the `unwrap` altogether.
+  - id: slice-param
+    severity: minor
+    lines: [2]
+    title:
+      ko: "&mut Vec<String>을 &mut [String]으로 바꾸라는 지적"
+      en: "The suggestion to change &mut Vec<String> to &mut [String]"
+    detail:
+      ko: 여기서는 맞지 않는다. 항목을 지우면 길이가 바뀌는데, slice는 길이를 바꿀 수 없다. "`&Vec<T>` 대신 `&[T]`"는 읽기 전용일 때의 규칙이다.
+      en: It does not apply here. Removing items changes the length, and a slice cannot change its length. "`&[T]` instead of `&Vec<T>`" is a rule for read-only access.
+improved:
+  code: |
+    /// Removes every item that starts with `prefix` and returns how many were removed.
+    fn remove_prefixed(items: &mut Vec<String>, prefix: &str) -> usize {
+        let before = items.len();
+        items.retain(|item| !item.starts_with(prefix));
+        before - items.len()
+    }
+  harness: |
+    fn main() {
+        let mut items = vec![
+            String::from("tmp-a"),
+            String::from("keep"),
+            String::from("tmp-a"),
+            String::from("tmp-b"),
+        ];
+        let removed = remove_prefixed(&mut items, "tmp-");
+        println!("{removed} {items:?}");
+    }
+  note:
+    ko: |-
+      `retain`은 조건이 참인 원소만 남기고 나머지를 제자리에서 지웁니다. 한 번 훑고, 사본을 만들지 않고, `unwrap`도 없습니다.
+
+      "순회하면서 수정"이 필요해 보일 때 Rust에는 대개 그 일을 하는 메서드가 이미 있습니다. `retain`, `drain`, `dedup`, `iter_mut` 같은 것들입니다. AI가 쓴 코드에서 컬렉션 전체를 `clone()`하고 순회하는 모양이 보이면 이런 메서드를 먼저 떠올리세요.
+    en: |-
+      `retain` keeps the elements for which the condition is true and removes the rest in place. One pass, no copy, and no `unwrap`.
+
+      When "mutating while iterating" looks necessary, Rust usually already has a method for the job: `retain`, `drain`, `dedup`, `iter_mut` and so on. When AI-written code clones a whole collection and iterates the copy, think of these methods first.
+explain:
+  ko: |-
+    이 코드는 **borrow checker와 싸운 흔적**입니다. 순회하면서 지우려다 컴파일 에러를 만났고, 에러가 사라질 때까지 `clone()`과 `position`을 더한 모양입니다. 결과는 맞지만 비용이 요구사항("수십만 개")을 넘습니다.
+
+    3번째 줄의 `clone()`과 7~8번째 줄의 O(n²)은 원인이 같습니다. 그래서 고칠 때도 줄 단위로 손보는 것이 아니라 접근 자체를 `retain`으로 바꿉니다.
+
+    틀리기 쉬운 지적이 두 가지 있습니다.
+
+    - `unwrap`은 panic하지 않습니다. 중복이 있어도 마찬가지입니다.
+    - `&mut Vec<String>`은 그대로 두어야 합니다. 길이를 바꾸는 함수이기 때문입니다.
+  en: |-
+    This code is **the trace of a fight with the borrow checker**. It tried to remove while iterating, hit a compile error, and gained `clone()` and `position` until the error went away. The result is correct, but the cost exceeds the requirement ("hundreds of thousands").
+
+    The `clone()` on line 3 and the O(n²) on lines 7 and 8 have the same cause. So the fix is not line-by-line patching but replacing the approach with `retain`.
+
+    Two findings are easy to get wrong.
+
+    - The `unwrap` does not panic, duplicates or not.
+    - `&mut Vec<String>` has to stay, because the function changes the length.

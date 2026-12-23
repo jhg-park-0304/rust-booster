@@ -1,0 +1,32 @@
+id: move-compile-reassign
+kind: compile
+title:
+  ko: move된 변수에 다시 대입
+  en: Assigning to a moved variable
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  fn main() {
+      let mut s = String::from("a");
+      let t = s;
+      s = String::from("b");
+      println!("{s} {t}");
+  }
+expect:
+  compiles: true
+  stdout: |
+    b a
+explain:
+  ko: |-
+    move는 변수를 없애지 않습니다. **값이 비어 있는 상태**로 만들 뿐입니다. 금지되는 것은 비어 있는 변수를 읽는 일이고, 새 값을 넣는 것은 괜찮습니다.
+
+    3번째 줄에서 `s`가 비고, 4번째 줄에서 `s`가 새 `String`의 owner가 됩니다. 5번째 줄에서 `s`와 `t`는 서로 다른 값을 소유합니다.
+
+    "move 뒤에 그 변수가 또 나온다"만 보고 에러라고 판단하면 틀립니다. 읽는지, 쓰는지를 봐야 합니다.
+  en: |-
+    A move does not remove the variable. It only leaves it **without a value**. What is forbidden is reading an empty variable; putting a new value in is fine.
+
+    On line 3 `s` becomes empty, and on line 4 `s` becomes the owner of a new `String`. On line 5 `s` and `t` own different values.
+
+    Judging "the variable appears again after a move" as an error is wrong. Check whether it is being read or written.

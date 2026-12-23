@@ -1,0 +1,13 @@
+id: ch03-review-lab
+title:
+  ko: 리뷰 실습
+  en: Review lab
+kind: lab
+book:
+  section: "3"
+  url: https://doc.rust-lang.org/book/ch03-00-common-programming-concepts.html
+problems:
+  - basics-lab-compare-timeout
+  - basics-lab-compare-average
+  - basics-lab-review-progress
+  - basics-lab-design-balance

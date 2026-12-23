@@ -1,0 +1,14 @@
+id: ch03
+number: 3
+title:
+  ko: 기본 개념
+  en: Common Programming Concepts
+summary:
+  ko: 변수, 타입, 함수, 제어 흐름. 다른 언어와 모양은 같지만 규칙이 다른 곳에서 컴파일러가 무엇을 막고, 무엇이 실행 중에 panic하는지 읽어낸다.
+  en: Variables, types, functions and control flow. They look like other languages, so read where the rules differ, what the compiler rejects and what panics at run time.
+lessons:
+  - 01-variables
+  - 02-types
+  - 03-functions
+  - 04-control-flow
+  - 05-review-lab

@@ -1,0 +1,38 @@
+id: borrow-compile-nll
+kind: compile
+title:
+  ko: 읽는 reference 뒤에 쓰는 reference
+  en: A writing reference after reading references
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  fn main() {
+      let mut s = String::from("a");
+      let r1 = &s;
+      let r2 = &s;
+      println!("{r1} {r2}");
+      let r3 = &mut s;
+      r3.push('b');
+      println!("{r3}");
+  }
+expect:
+  compiles: true
+  stdout: |
+    a a
+    ab
+explain:
+  ko: |-
+    `r1`, `r2`, `r3`가 모두 같은 scope에 있지만 문제없습니다. borrow는 scope 끝까지가 아니라 **마지막으로 쓰인 곳까지** 살아 있기 때문입니다.
+
+    - `r1`과 `r2`는 5번째 줄에서 마지막으로 쓰입니다. 읽는 reference 두 개가 동시에 있는 것은 허용됩니다.
+    - 6번째 줄에 왔을 때 살아 있는 reference는 없습니다. 그래서 `&mut s`를 만들 수 있습니다.
+
+    8번째 줄을 `println!("{r1}")`로 바꾸면 `r1`이 8번째 줄까지 살아 있게 되고, 6번째 줄이 에러가 됩니다. 에러 여부는 변수가 선언된 위치가 아니라 **쓰이는 위치**가 결정합니다.
+  en: |-
+    `r1`, `r2` and `r3` are all in the same scope, and that is fine. A borrow lasts **until its last use**, not until the end of the scope.
+
+    - `r1` and `r2` are last used on line 5. Two reading references at once are allowed.
+    - On reaching line 6, no reference is alive. So `&mut s` can be created.
+
+    Change line 8 to `println!("{r1}")` and `r1` stays alive until line 8, which makes line 6 an error. Whether there is an error is decided by **where references are used**, not where they are declared.

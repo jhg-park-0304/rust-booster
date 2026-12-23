@@ -1,0 +1,88 @@
+id: basics-lab-compare-timeout
+kind: compare
+title:
+  ko: 초를 밀리초로
+  en: Seconds to milliseconds
+prompt:
+  ko: |-
+    설정 파일의 timeout은 초 단위이고, 네트워크 API는 밀리초를 받습니다. 요구사항은 다음과 같습니다.
+
+    - timeout은 최대 60초로 제한한다.
+    - 한 번 계산한 timeout은 재시도하는 동안 바뀌면 안 된다.
+    - 이 팀은 초와 밀리초를 헷갈려서 생긴 장애를 겪은 적이 있다.
+
+    두 구현은 같은 결과를 출력합니다. 이 요구사항에 맞는 쪽을 고르고 이유를 쓰세요.
+  en: |-
+    The timeout in the config file is in seconds, and the network API takes milliseconds. The requirements are:
+
+    - The timeout is capped at 60 seconds.
+    - Once computed, the timeout must not change during the retries.
+    - This team has had an outage caused by confusing seconds with milliseconds.
+
+    Both implementations print the same result. Pick the one that fits these requirements and say why.
+variants:
+  - id: A
+    code: |
+      fn main() {
+          let mut timeout = 90;
+          timeout = timeout * 1000;
+          if timeout > 60_000 {
+              timeout = 60_000;
+          }
+          for attempt in 1..=3 {
+              println!("attempt {attempt}: wait up to {timeout} ms");
+          }
+      }
+  - id: B
+    code: |
+      fn main() {
+          let timeout_s = 90;
+          let timeout_ms = timeout_s * 1000;
+          let timeout_ms = if timeout_ms > 60_000 { 60_000 } else { timeout_ms };
+          for attempt in 1..=3 {
+              println!("attempt {attempt}: wait up to {timeout_ms} ms");
+          }
+      }
+expect:
+  stdout: |
+    attempt 1: wait up to 60000 ms
+    attempt 2: wait up to 60000 ms
+    attempt 3: wait up to 60000 ms
+best: B
+rubric:
+  - id: unit-in-name
+    point:
+      ko: A의 `timeout`은 2번째 줄에서는 초이고 3번째 줄부터는 밀리초다. 이름은 그대로인데 단위가 바뀌므로, 읽는 사람은 지금 몇 번째 줄인지로 단위를 알아내야 한다. B는 `timeout_s`와 `timeout_ms`로 이름에 단위가 있다. 초와 밀리초를 헷갈린 적이 있는 팀의 요구사항에 맞는다.
+      en: A's `timeout` is seconds on line 2 and milliseconds from line 3 on. The name stays while the unit changes, so the reader has to work out the unit from which line they are on. B carries the unit in the names `timeout_s` and `timeout_ms`, which fits a team that has confused seconds and milliseconds before.
+  - id: stays-mutable
+    point:
+      ko: A의 `timeout`은 계산이 끝난 뒤에도 `mut`로 남는다. 재시도 loop 안에서 누가 `timeout`에 대입해도 컴파일된다. B의 `timeout_ms`는 immutable이므로 그런 줄은 컴파일 에러가 된다. "재시도하는 동안 바뀌면 안 된다"를 컴파일러가 지켜 준다.
+      en: A's `timeout` stays `mut` after the calculation is finished. An assignment to `timeout` inside the retry loop would compile. B's `timeout_ms` is immutable, so such a line is a compile error. The compiler enforces "must not change during the retries".
+  - id: mut-is-not-the-problem
+    core: false
+    point:
+      ko: "`mut` 자체가 나쁜 것은 아니다. 실제로 계속 바뀌는 값에는 `mut`가 맞다. 문제는 계산 단계에서만 바뀌면 되는 값이 그 뒤에도 바뀔 수 있는 상태로 남는다는 점이다."
+      en: "`mut` is not bad in itself. It is right for a value that really keeps changing. The problem is that a value which only needs to change during its calculation is left changeable afterwards."
+explain:
+  ko: |-
+    **B가 맞습니다.** 두 코드는 같은 일을 하지만, 요구사항 두 가지를 B만 코드로 지킵니다.
+
+    | 요구사항 | A | B |
+    |---|---|---|
+    | 초와 밀리초를 헷갈리지 않는다 | 이름 하나가 단위를 바꾼다 | 이름에 단위가 있다 |
+    | 재시도 중에 바뀌지 않는다 | `mut`라서 바뀔 수 있다 | immutable. 바꾸면 컴파일 에러 |
+
+    B의 4번째 줄은 shadowing입니다. 같은 단위의 같은 값을 다듬는 단계이므로 이름을 그대로 써도 읽는 사람이 속지 않습니다. A에서 문제가 되는 것은 이름을 다시 쓴 것 자체가 아니라, **단위가 바뀌는데 이름이 그대로**라는 점입니다.
+
+    "더 짧다", "더 Rust답다"는 이유가 되지 못합니다. 리뷰에서 통하는 이유는 요구사항과 연결되는 것뿐입니다.
+  en: |-
+    **B is right.** The two do the same job, but only B enforces two of the requirements in code.
+
+    | Requirement | A | B |
+    |---|---|---|
+    | No confusing seconds with milliseconds | one name changes its unit | the unit is in the name |
+    | No change during the retries | `mut`, so it can change | immutable. Changing it is a compile error |
+
+    Line 4 of B is shadowing. It refines the same value in the same unit, so reusing the name does not mislead the reader. What is wrong in A is not the reuse of a name as such but that **the unit changes while the name stays**.
+
+    "It is shorter" and "it is more Rust-like" are not reasons. The only reasons that hold up in a review are the ones tied to the requirements.

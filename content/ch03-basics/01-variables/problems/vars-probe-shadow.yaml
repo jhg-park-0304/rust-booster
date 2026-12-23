@@ -1,0 +1,45 @@
+id: vars-probe-shadow
+kind: trace
+title:
+  ko: 같은 이름을 세 번 선언하기
+  en: Declaring the same name three times
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+code: |
+  fn main() {
+      let x = 5;
+      let x = x + 1;
+      {
+          let x = x * 2;
+          println!("inner {x}");
+      }
+      println!("outer {x}");
+  }
+expect:
+  stdout: |
+    inner 12
+    outer 6
+explain:
+  ko: |-
+    `let x`가 나올 때마다 **새 변수**가 생깁니다. 이것을 shadowing이라고 합니다.
+
+    | 줄 | 보이는 `x` |
+    |---|---|
+    | 2 | 5 |
+    | 3 | 6. 2번째 줄의 `x`를 읽어 새 `x`를 만든다 |
+    | 5 | 12. 안쪽 block에서만 보이는 또 다른 `x` |
+    | 8 | 6. 안쪽 block이 끝나면서 12짜리 `x`는 사라졌다 |
+
+    어느 변수도 수정된 적이 없습니다. 그래서 `mut`가 없어도 컴파일됩니다. 8번째 줄이 12가 아니라 6이라는 점이 mutation과 다른 부분입니다.
+  en: |-
+    Every `let x` creates a **new variable**. This is called shadowing.
+
+    | Line | The `x` in view |
+    |---|---|
+    | 2 | 5 |
+    | 3 | 6. Reads the `x` of line 2 and makes a new `x` |
+    | 5 | 12. Yet another `x`, visible only inside the inner block |
+    | 8 | 6. The `x` holding 12 ended with the inner block |
+
+    No variable was ever modified, which is why this compiles without `mut`. Line 8 printing 6 and not 12 is where it differs from mutation.

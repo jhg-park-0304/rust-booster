@@ -1,0 +1,14 @@
+id: ch04-review-lab
+title:
+  ko: 리뷰 실습
+  en: Review lab
+kind: lab
+book:
+  section: "4"
+  url: https://doc.rust-lang.org/book/ch04-00-understanding-ownership.html
+problems:
+  - lab-compare-level
+  - lab-compare-config
+  - lab-review-longest
+  - lab-review-remove
+  - lab-design-search

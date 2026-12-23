@@ -1,0 +1,159 @@
+id: lab-review-longest
+kind: review
+title:
+  ko: 가장 긴 단어
+  en: The longest word
+prompt:
+  ko: |-
+    AI가 작성한 함수입니다. 컴파일되고 기존 테스트도 통과합니다. 이 함수의 요구사항은 다음과 같습니다.
+
+    - 문장에서 가장 긴 단어를 돌려준다. 길이가 같으면 먼저 나온 단어를 돌려준다.
+    - 로그 파이프라인에서 라인마다 호출된다. 호출한 뒤에도 원본 라인은 계속 쓴다.
+    - 입력에는 한글과 영어가 섞여 있다.
+
+    리뷰 코멘트를 작성하세요. 문제마다 어느 줄인지, 왜 문제인지, 어떻게 고칠지를 씁니다.
+  en: |-
+    An AI wrote this function. It compiles and passes the existing tests. The requirements are:
+
+    - Return the longest word in a sentence. On a tie, return the word that came first.
+    - It is called for every line of a log pipeline. The original line is still used after the call.
+    - Input mixes Korean and English.
+
+    Write your review comments. For each problem say which line, why it is a problem, and how to fix it.
+notes:
+  ko: |-
+    - `.map(|w| w.to_string())`은 각 원소 `w`에 `to_string()`을 적용합니다. `|w| ...`는 이름 없는 함수입니다.
+    - `.collect()`는 결과를 모아 왼쪽에 적힌 타입(`Vec<String>`)으로 만듭니다.
+  en: |-
+    - `.map(|w| w.to_string())` applies `to_string()` to each element `w`. `|w| ...` is an anonymous function.
+    - `.collect()` gathers the results into the type written on the left (`Vec<String>`).
+code: |
+  fn longest_word(text: String) -> String {
+      let words: Vec<String> = text.split(' ').map(|w| w.to_string()).collect();
+      let mut longest = words[0].clone();
+      for w in words.iter() {
+          if w.len() > longest.len() {
+              longest = w.clone();
+          }
+      }
+      longest
+  }
+harness: |
+  fn main() {
+      let line = String::from("the quick brown fox");
+      println!("[{}]", longest_word(line.clone()));
+      println!("[{}]", longest_word(String::from("")));
+      println!("[{}]", longest_word(String::from("ab cd")));
+      println!("{line}");
+  }
+expect:
+  stdout: |
+    [quick]
+    []
+    [ab]
+    the quick brown fox
+issues:
+  - id: takes-ownership
+    severity: major
+    lines: [1]
+    title:
+      ko: 읽기만 하는데 String을 값으로 받는다
+      en: Takes a String by value although it only reads
+    detail:
+      ko: 원본 라인을 계속 써야 하는 호출자는 라인마다 `clone()`을 해야 한다. 매개변수를 `&str`로 바꾼다.
+      en: A caller that still needs the original line has to `clone()` on every line. Change the parameter to `&str`.
+  - id: allocations
+    severity: major
+    lines: [2, 3, 6]
+    title:
+      ko: 단어마다 String을 할당하고 다시 복사한다
+      en: Allocates a String per word and copies again
+    detail:
+      ko: 단어 수만큼 `to_string()` 할당이 일어나고, `Vec` 할당과 `clone()`이 더해진다. 단어는 `text` 안의 slice로 충분하다. `&str`을 받아 `&str`을 돌려주면 할당이 0번이 된다. 라인마다 호출되는 함수이므로 major다.
+      en: There is one `to_string()` allocation per word, plus the `Vec` allocation and the `clone()` calls. Slices into `text` are enough for the words. Taking `&str` and returning `&str` brings it down to zero allocations. As it runs per line, this is major.
+  - id: byte-length
+    severity: major
+    lines: [5]
+    title:
+      ko: len()은 글자 수가 아니라 byte 수다
+      en: len() counts bytes, not characters
+    detail:
+      ko: 입력에 한글이 섞여 있다. `"가나다"`는 9 byte라서 8글자인 `"abcdefgh"`보다 길다고 판정된다. `chars().count()`로 비교해야 요구사항과 맞는다.
+      en: Input mixes Korean and English. `"가나다"` is 9 bytes, so it is judged longer than the 8-character `"abcdefgh"`. Comparing with `chars().count()` matches the requirement.
+  - id: split-on-space
+    severity: minor
+    lines: [2]
+    title:
+      ko: split(' ')은 연속된 공백과 탭을 처리하지 못한다
+      en: split(' ') mishandles repeated spaces and tabs
+    detail:
+      ko: 공백이 연속되면 빈 문자열이 단어로 섞이고, 탭이나 줄바꿈은 구분자로 보지 않는다. `split_whitespace()`가 의도에 맞다.
+      en: Repeated spaces produce empty strings as words, and tabs or newlines are not treated as separators. `split_whitespace()` matches the intent.
+  - id: iter-style
+    severity: nit
+    lines: [4]
+    title:
+      ko: words.iter() 대신 &words
+      en: "&words instead of words.iter()"
+    detail:
+      ko: "`for w in &words`가 같은 뜻이고 더 흔한 표기다."
+      en: "`for w in &words` means the same and is the more common spelling."
+decoys:
+  - id: empty-input-panic
+    severity: major
+    lines: [3]
+    title:
+      ko: 빈 입력에서 words[0]이 panic한다는 지적
+      en: The claim that words[0] panics on empty input
+    detail:
+      ko: 사실이 아니다. `"".split(' ')`은 빈 문자열 하나를 돌려주므로 `words`에는 항상 원소가 하나 이상 있다. 다만 `split_whitespace()`로 바꾸는 순간 빈 입력에서 panic하게 되므로 "깨지기 쉽다"는 지적은 타당하다.
+      en: Not true. `"".split(' ')` yields one empty string, so `words` always has at least one element. It does become a panic on empty input the moment it is changed to `split_whitespace()`, so calling it "fragile" is fair.
+improved:
+  code: |
+    fn longest_word(text: &str) -> &str {
+        let mut longest = "";
+        for word in text.split_whitespace() {
+            if word.chars().count() > longest.chars().count() {
+                longest = word;
+            }
+        }
+        longest
+    }
+  harness: |
+    fn main() {
+        let line = String::from("the quick brown fox");
+        println!("[{}]", longest_word(&line));
+        println!("[{}]", longest_word(""));
+        println!("[{}]", longest_word("ab cd"));
+        println!("{line}");
+    }
+  note:
+    ko: |-
+      할당이 없고, 호출자는 원본을 잃지 않으며, 글자 수로 비교합니다.
+
+      `text.split_whitespace().max_by_key(|w| w.chars().count())`로 한 줄에 쓰고 싶어질 수 있습니다. 하지만 `max_by_key`는 길이가 같을 때 **마지막** 원소를 돌려줍니다. "먼저 나온 단어"라는 요구사항과 달라지므로 여기서는 쓸 수 없습니다. 더 짧은 코드가 같은 동작을 하는지는 따로 확인해야 합니다.
+    en: |-
+      It allocates nothing, the caller keeps the original, and it compares by character count.
+
+      It is tempting to write `text.split_whitespace().max_by_key(|w| w.chars().count())` on one line. But `max_by_key` returns the **last** element on a tie. That differs from the requirement of "the word that came first", so it cannot be used here. Whether shorter code behaves the same has to be checked separately.
+explain:
+  ko: |-
+    이 함수에서 major 세 가지는 모두 **요구사항 문장 하나씩**에 대응합니다.
+
+    - "호출한 뒤에도 원본을 쓴다" → `text: String`
+    - "라인마다 호출된다" → 단어마다 할당
+    - "한글이 섞여 있다" → `len()`
+
+    요구사항이 없었다면 셋 다 "취향"으로 남았을 것입니다. 리뷰의 근거는 코드가 아니라 요구사항에서 나옵니다.
+
+    `words[0]`은 가장 눈에 띄는 줄이지만 panic하지 않습니다. 눈에 띄는 것과 틀린 것은 다릅니다.
+  en: |-
+    The three major findings each correspond to **one sentence of the requirements**.
+
+    - "The original is used after the call" → `text: String`
+    - "Called for every line" → an allocation per word
+    - "Mixes Korean and English" → `len()`
+
+    Without the requirements, all three would have been matters of taste. The basis of a review comes from the requirements, not from the code.
+
+    `words[0]` is the line that stands out most, but it does not panic. Standing out and being wrong are different things.

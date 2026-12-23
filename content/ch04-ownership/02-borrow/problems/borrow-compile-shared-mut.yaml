@@ -1,0 +1,45 @@
+id: borrow-compile-shared-mut
+kind: compile
+title:
+  ko: 읽기용으로 빌려서 수정하기
+  en: Modifying through a reading reference
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  fn add_bang(s: &String) {
+      s.push('!');
+  }
+
+  fn main() {
+      let mut msg = String::from("hi");
+      add_bang(&msg);
+      println!("{msg}");
+  }
+expect:
+  compiles: false
+  error: E0596
+  line: 2
+explain:
+  ko: |-
+    `add_bang`은 `&String`, 즉 읽기용 reference를 받습니다. `push`는 문자열을 수정하므로 `&mut String`이 필요합니다. 그래서 2번째 줄이 에러입니다.
+
+    `msg`가 `let mut`으로 선언되어 있어도 소용없습니다. 수정 가능 여부는 **어떻게 빌렸는가**가 결정합니다. 고치려면 두 곳을 함께 바꿔야 합니다.
+
+    ```rust
+    fn add_bang(s: &mut String) { s.push('!'); }
+    add_bang(&mut msg);
+    ```
+
+    반대로 읽으면, 시그니처가 `&String`인 함수는 인자를 바꾸지 않는다는 보장이 됩니다.
+  en: |-
+    `add_bang` takes `&String`, a reading reference. `push` modifies the string, so it needs `&mut String`. That makes line 2 the error.
+
+    It does not help that `msg` is declared with `let mut`. Whether mutation is allowed is decided by **how the value was borrowed**. The fix needs changes in two places.
+
+    ```rust
+    fn add_bang(s: &mut String) { s.push('!'); }
+    add_bang(&mut msg);
+    ```
+
+    Read the other way round: a function whose signature says `&String` is guaranteed not to change its argument.

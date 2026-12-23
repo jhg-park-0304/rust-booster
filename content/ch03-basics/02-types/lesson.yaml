@@ -1,0 +1,16 @@
+id: ch03-types
+title:
+  ko: 데이터 타입
+  en: Data types
+book:
+  section: "3.2"
+  url: https://doc.rust-lang.org/book/ch03-02-data-types.html
+probes:
+  - types-probe-div
+problems:
+  - types-trace-tuple-array
+  - types-compile-index
+  - types-trace-cast
+  - types-panic-from-end
+  - types-panic-percent
+  - types-fix-tax

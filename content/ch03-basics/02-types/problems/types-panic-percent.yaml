@@ -1,0 +1,74 @@
+id: types-panic-percent
+kind: panic
+title:
+  ko: 진행률 계산
+  en: Computing a percentage
+prompt:
+  ko: |-
+    `percent(done, total)`은 진행률을 0부터 100까지의 정수로 돌려주려고 쓴 함수입니다. `INPUT` 자리에 아래 값을 넣었을 때 **panic하는 입력을 모두** 고르세요.
+  en: |-
+    `percent(done, total)` was written to return progress as an integer from 0 to 100. Select **every input that panics** when substituted for `INPUT`.
+notes:
+  ko: |-
+    - `fn percent(done: u8, total: u8) -> u8`는 `u8` 두 개를 받아 `u8`을 돌려주는 함수입니다. `u8`의 범위는 0부터 255까지입니다.
+    - 이 문제의 프로그램은 debug build로 실행합니다.
+  en: |-
+    - `fn percent(done: u8, total: u8) -> u8` is a function that takes two `u8` and returns a `u8`. A `u8` ranges from 0 to 255.
+    - The program in this problem runs as a debug build.
+code: |
+  fn percent(done: u8, total: u8) -> u8 {
+      done * 100 / total
+  }
+
+  fn main() {
+      println!("{}", percent({{INPUT}}));
+  }
+cases:
+  - id: half
+    input: "1, 2"
+    panics: false
+  - id: two-of-four
+    input: "2, 4"
+    panics: false
+  - id: three-of-four
+    input: "3, 4"
+    panics: true
+  - id: two-of-three
+    input: "2, 3"
+    panics: false
+  - id: zero-of-zero
+    input: "0, 0"
+    panics: true
+explain:
+  ko: |-
+    결과는 항상 100 이하이므로 `u8`에 들어갑니다. 문제는 **중간 값**입니다. `done * 100`도 `u8`로 계산되고, 255를 넘으면 overflow입니다.
+
+    | 입력 | `done * 100` | 결과 |
+    |---|---|---|
+    | `1, 2` | 100 | `50` |
+    | `2, 4` | 200 | `50` |
+    | `2, 3` | 200 | `66` |
+    | `3, 4` | 300 | panic. 255를 넘는다 |
+    | `0, 0` | 0 | panic. 0으로 나눈다 |
+
+    `done`이 2 이하일 때만 동작하는 함수입니다. 작은 값으로 만든 테스트는 모두 통과합니다.
+
+    release build에서는 더 나쁩니다. `3, 4`가 panic하지 않고 `11`을 돌려줍니다. 300이 `u8`에서 44로 돌아가고, 44를 4로 나눈 값입니다. 0으로 나누는 쪽은 어느 build에서나 panic합니다.
+
+    고치려면 넓은 타입에서 계산하고 마지막에 좁힙니다. `(done as u32 * 100 / total as u32) as u8` 그리고 `total`이 0인 경우를 따로 처리합니다. 결과 타입만 보지 말고 **계산 도중의 값이 얼마까지 커지는가**를 봐야 합니다.
+  en: |-
+    The result is always 100 or less, so it fits a `u8`. The trouble is the **intermediate value**. `done * 100` is computed as a `u8` too, and going past 255 is an overflow.
+
+    | Input | `done * 100` | Result |
+    |---|---|---|
+    | `1, 2` | 100 | `50` |
+    | `2, 4` | 200 | `50` |
+    | `2, 3` | 200 | `66` |
+    | `3, 4` | 300 | panic. It is past 255 |
+    | `0, 0` | 0 | panic. It divides by zero |
+
+    This function works only while `done` is 2 or less. Tests written with small values all pass.
+
+    A release build is worse. `3, 4` does not panic and returns `11`: 300 wraps to 44 in a `u8`, and 44 divided by 4 is 11. Division by zero panics in every build.
+
+    The fix is to compute in a wider type and narrow at the end, `(done as u32 * 100 / total as u32) as u8`, and to handle `total` being 0 separately. Do not look only at the result type; look at **how large the value gets in the middle of the calculation**.

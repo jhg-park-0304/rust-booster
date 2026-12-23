@@ -1,0 +1,51 @@
+id: borrow-fix-loop
+kind: fix
+title:
+  ko: 순회한 뒤에도 Vec 쓰기
+  en: Using a Vec after iterating over it
+prompt:
+  ko: |-
+    이 코드는 컴파일되지 않습니다. 복사 없이 아래 내용이 출력되게 고치세요.
+  en: |-
+    This code does not compile. Fix it, without copying, so that it prints the output below.
+code: |
+  fn main() {
+      let names = vec![String::from("ann"), String::from("bo")];
+      for name in names {
+          println!("hi {name}");
+      }
+      println!("{} names", names.len());
+  }
+starter:
+  error: E0382
+expect:
+  stdout: |
+    hi ann
+    hi bo
+    2 names
+solution: |
+  fn main() {
+      let names = vec![String::from("ann"), String::from("bo")];
+      for name in &names {
+          println!("hi {name}");
+      }
+      println!("{} names", names.len());
+  }
+forbid:
+  - pattern: '\.clone\(\)|\.to_vec\(\)|\.to_owned\(\)'
+    message:
+      ko: "`.clone()`, `.to_vec()`, `.to_owned()` 없이 풀어야 합니다."
+      en: "Solve it without `.clone()`, `.to_vec()` or `.to_owned()`."
+explain:
+  ko: |-
+    `for name in names`는 `names`를 **소비합니다.** `Vec`의 ownership이 반복문으로 move되고, 원소가 하나씩 `name`으로 넘어옵니다. 반복문이 끝나면 `names`에는 값이 없습니다.
+
+    `for name in &names`로 바꾸면 `Vec`을 빌려서 순회합니다. `name`의 타입은 `String`이 아니라 `&String`이 되고, `names`는 그대로 남습니다. `names.iter()`도 같은 뜻입니다.
+
+    AI가 쓴 코드에서 이 에러를 `for name in names.clone()`으로 "고친" 경우를 자주 봅니다. 컴파일은 되지만 문자열 전부를 복사합니다. `&` 한 글자면 되는 자리입니다.
+  en: |-
+    `for name in names` **consumes** `names`. Ownership of the `Vec` moves into the loop, and the elements are handed to `name` one by one. After the loop, `names` has no value.
+
+    Changing it to `for name in &names` iterates by borrowing the `Vec`. The type of `name` becomes `&String` instead of `String`, and `names` remains. `names.iter()` means the same.
+
+    AI-written code often "fixes" this error with `for name in names.clone()`. It compiles, but it copies every string. A single `&` was all it needed.

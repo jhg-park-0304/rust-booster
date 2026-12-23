@@ -1,0 +1,64 @@
+id: slices-fix-count-words
+kind: fix
+title:
+  ko: String과 리터럴을 모두 받기
+  en: Accepting both a String and a literal
+prompt:
+  ko: |-
+    이 코드는 컴파일되지 않습니다. `main`은 건드리지 말고 `count_words`만 고쳐서 아래 내용이 출력되게 하세요.
+  en: |-
+    This code does not compile. Leave `main` alone and change only `count_words` so that it prints the output below.
+code: |
+  fn count_words(text: &String) -> usize {
+      text.split_whitespace().count()
+  }
+
+  fn main() {
+      let owned = String::from("one two three");
+      println!("{}", count_words(&owned));
+      println!("{}", count_words("four five"));
+  }
+starter:
+  error: E0308
+expect:
+  stdout: |
+    3
+    2
+solution: |
+  fn count_words(text: &str) -> usize {
+      text.split_whitespace().count()
+  }
+
+  fn main() {
+      let owned = String::from("one two three");
+      println!("{}", count_words(&owned));
+      println!("{}", count_words("four five"));
+  }
+require:
+  - pattern: 'count_words\(&owned\)'
+    message:
+      ko: "`main`의 `count_words(&owned)` 호출은 그대로 두어야 합니다."
+      en: "The call `count_words(&owned)` in `main` has to stay as it is."
+  - pattern: 'count_words\("four five"\)'
+    message:
+      ko: "`main`의 `count_words(\"four five\")` 호출은 그대로 두어야 합니다."
+      en: "The call `count_words(\"four five\")` in `main` has to stay as it is."
+explain:
+  ko: |-
+    매개변수를 `&str`로 바꾸면 끝납니다.
+
+    - `&owned`는 `&String`이지만 `&str`로 자동 변환됩니다.
+    - `"four five"`는 처음부터 `&str`입니다.
+
+    `&String`을 받는 함수는 `String`을 가진 호출자만 쓸 수 있습니다. 리터럴이나 다른 문자열의 일부를 넘기려면 호출자가 `String`을 새로 할당해야 합니다. `&str`은 둘 다 받으면서 함수 본문은 한 글자도 바뀌지 않습니다.
+
+    그래서 읽기 전용 문자열 매개변수는 `&str`, 읽기 전용 목록은 `&[T]`가 기본입니다. 리뷰에서 `&String`이나 `&Vec<T>` 매개변수를 보면 바로 지적할 수 있는 항목입니다.
+  en: |-
+    Changing the parameter to `&str` is all it takes.
+
+    - `&owned` is a `&String`, but it converts to `&str` automatically.
+    - `"four five"` is a `&str` to begin with.
+
+    A function taking `&String` can only be used by callers that have a `String`. To pass a literal or part of another string, the caller would have to allocate a new `String`. `&str` accepts both, and the function body does not change by a single character.
+
+    That is why `&str` is the default for read-only string parameters and `&[T]` for read-only lists. A `&String` or `&Vec<T>` parameter is something you can flag in review on sight.

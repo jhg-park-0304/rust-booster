@@ -1,0 +1,89 @@
+id: basics-lab-compare-average
+kind: compare
+title:
+  ko: 센서 평균
+  en: Sensor average
+prompt:
+  ko: |-
+    온도 센서의 측정값으로 평균을 냅니다. 지금은 센서가 4개이지만, 설치 장소마다 센서 수가 다르고 이 코드는 다른 장소에도 그대로 쓰일 예정입니다.
+
+    두 구현은 같은 결과를 출력합니다. 이 요구사항에 맞는 쪽을 고르고 이유를 쓰세요.
+  en: |-
+    The code averages the readings of temperature sensors. There are 4 sensors today, but the number differs from site to site and this code is going to be reused at other sites.
+
+    Both implementations print the same result. Pick the one that fits these requirements and say why.
+notes:
+  ko: |-
+    - `for t in temps`는 인덱스 없이 array의 값을 하나씩 `t`에 넣습니다.
+    - `temps.len() as i32`는 길이(`usize`)를 `i32`로 바꿉니다. `sum`이 `i32`이기 때문입니다.
+  en: |-
+    - `for t in temps` puts each value of the array into `t`, with no index.
+    - `temps.len() as i32` converts the length (a `usize`) to `i32`, because `sum` is an `i32`.
+variants:
+  - id: A
+    code: |
+      fn main() {
+          let temps = [21, 19, 24, 20];
+          let mut sum = 0;
+          for i in 0..4 {
+              sum += temps[i];
+          }
+          println!("average {}", sum / 4);
+      }
+  - id: B
+    code: |
+      fn main() {
+          let temps = [21, 19, 24, 20];
+          let mut sum = 0;
+          for t in temps {
+              sum += t;
+          }
+          println!("average {}", sum / temps.len() as i32);
+      }
+expect:
+  stdout: |
+    average 21
+best: B
+rubric:
+  - id: hardcoded-length
+    point:
+      ko: A는 길이 4를 loop의 range와 나누는 수, 두 곳에 직접 적었다. 센서가 5개가 되면 다섯 번째 값이 에러 없이 무시되어 틀린 평균이 나오고, 3개가 되면 인덱스 3에서 실행 중에 panic한다. 센서 수가 장소마다 다르다는 요구사항과 맞지 않는다.
+      en: A writes the length 4 by hand in two places, the loop range and the divisor. With 5 sensors the fifth reading is ignored without any error and the average is wrong; with 3 it panics at run time on index 3. That does not fit the requirement that the number of sensors varies by site.
+  - id: derived-from-data
+    point:
+      ko: B는 값을 직접 순회하고 `temps.len()`으로 나눈다. 길이가 바뀌어도 고칠 곳이 없다. 인덱스를 쓰지 않으므로 범위를 벗어날 일도 없다.
+      en: B iterates over the values themselves and divides by `temps.len()`. Nothing needs changing when the length changes. With no index, nothing can go out of range.
+  - id: truncation-in-both
+    core: false
+    point:
+      ko: 두 구현 모두 정수 나눗셈이라 평균의 소수 부분이 버려진다. 소수가 필요하면 둘 다 고쳐야 하므로, 어느 쪽을 고를지의 근거는 아니다.
+      en: Both use integer division, so the fraction of the average is dropped. If a fraction is needed both have to change, so it is no ground for choosing between them.
+explain:
+  ko: |-
+    **B가 맞습니다.** A는 지금의 데이터에서만 맞는 코드입니다.
+
+    | 센서 수 | A | B |
+    |---|---|---|
+    | 4 | 맞다 | 맞다 |
+    | 5 | 다섯 번째 값을 무시한다. 에러 없음 | 맞다 |
+    | 3 | 인덱스 3에서 panic | 맞다 |
+
+    5개일 때가 더 나쁩니다. panic은 눈에 띄지만, 틀린 평균은 아무도 모르는 채로 쓰입니다.
+
+    A의 `4`는 "`temps`의 길이"라는 뜻인데 코드에는 그 연결이 없습니다. 이런 숫자를 magic number라고 합니다. AI가 쓴 코드에서 `for i in 0..N`과 `a[i]`가 함께 보이면, `N`이 `a.len()`에서 온 것인지 사람이 직접 센 숫자인지 확인하세요.
+
+    두 구현 모두 평균을 정수로 버린다는 점은 사실입니다. 다만 둘 다 해당하므로 선택의 근거가 되지 못합니다. 리뷰 코멘트로는 남길 만합니다.
+  en: |-
+    **B is right.** A is correct only for today's data.
+
+    | Sensors | A | B |
+    |---|---|---|
+    | 4 | correct | correct |
+    | 5 | ignores the fifth reading. No error | correct |
+    | 3 | panics on index 3 | correct |
+
+    The 5-sensor case is the worse one. A panic gets noticed; a wrong average is used without anyone knowing.
+
+    The `4` in A means "the length of `temps`", but nothing in the code says so. A number like that is called a magic number. When AI-written code has `for i in 0..N` together with `a[i]`, check whether `N` came from `a.len()` or was counted by hand.
+
+    It is true that both truncate the average to an integer. Since it applies to both, it is not a ground for choosing. It is worth leaving as a review comment.

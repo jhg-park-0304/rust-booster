@@ -1,0 +1,34 @@
+id: borrow-compile-two-mut
+kind: compile
+title:
+  ko: 쓰는 reference 두 개
+  en: Two writing references
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  fn main() {
+      let mut s = String::from("a");
+      let r1 = &mut s;
+      let r2 = &mut s;
+      r1.push('b');
+      r2.push('c');
+      println!("{s}");
+  }
+expect:
+  compiles: false
+  error: E0499
+  line: 4
+explain:
+  ko: |-
+    `r1`은 3번째 줄에서 만들어져 5번째 줄까지 쓰입니다. 그 사이인 4번째 줄에서 두 번째 `&mut s`를 만들려 하므로 rustc는 4번째 줄을 거부합니다. `&mut`는 한 시점에 하나만 있을 수 있습니다.
+
+    5번째 줄과 6번째 줄의 순서를 바꿔도 에러입니다. 반면 5번째 줄을 3번째 줄 바로 아래로 옮기면 컴파일됩니다. `r1`을 다 쓴 뒤에 `r2`를 만들기 때문입니다.
+
+    `&mut`를 "독점 reference"라고 읽으면 정확합니다. 독점이 보장되므로 `&mut`를 받은 함수는 다른 누구도 같은 값을 동시에 보고 있지 않다고 믿을 수 있습니다.
+  en: |-
+    `r1` is created on line 3 and used through line 5. Line 4, in between, tries to create a second `&mut s`, so rustc rejects line 4. Only one `&mut` can exist at a time.
+
+    Swapping lines 5 and 6 is still an error. Moving line 5 to directly under line 3, however, compiles, because `r2` is then created after `r1` is finished.
+
+    Reading `&mut` as "exclusive reference" is accurate. Because exclusivity is guaranteed, a function given a `&mut` can trust that nobody else is looking at the same value.

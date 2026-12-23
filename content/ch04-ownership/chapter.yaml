@@ -1,0 +1,13 @@
+id: ch04
+number: 4
+title:
+  ko: Ownership 이해하기
+  en: Understanding Ownership
+summary:
+  ko: 값의 owner는 하나뿐이다. 이 규칙 하나로 move, borrow, slice에서 컴파일러가 무엇을 막는지 읽어낸다.
+  en: Every value has exactly one owner. From that single rule, read what the compiler rejects around moves, borrows and slices.
+lessons:
+  - 01-move
+  - 02-borrow
+  - 03-slices
+  - 04-review-lab

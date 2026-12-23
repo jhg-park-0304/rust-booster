@@ -1,0 +1,50 @@
+id: flow-trace-ranges
+kind: trace
+title:
+  ko: range 세 가지
+  en: Three ranges
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+code: |
+  fn main() {
+      let mut a = 0;
+      for i in 1..4 {
+          a += i;
+      }
+      let mut b = 0;
+      for i in 1..=4 {
+          b += i;
+      }
+      println!("{a} {b}");
+      for i in (0..3).rev() {
+          println!("{i}");
+      }
+  }
+expect:
+  stdout: |
+    6 10
+    2
+    1
+    0
+explain:
+  ko: |-
+    | range | 나오는 값 | 여기서의 결과 |
+    |---|---|---|
+    | `1..4` | 1, 2, 3 | `a`는 6 |
+    | `1..=4` | 1, 2, 3, 4 | `b`는 10 |
+    | `(0..3).rev()` | 2, 1, 0 | 한 줄씩 출력 |
+
+    `..`은 끝을 포함하지 않고 `..=`은 포함합니다. `(0..3).rev()`는 `0..3`이 만드는 0, 1, 2를 거꾸로 돌리는 것이므로 3부터가 아니라 2부터 시작합니다.
+
+    `3..0`이라고 쓰면 거꾸로 세는 것이 아니라 **빈 range**가 됩니다. 에러도 panic도 없이 loop가 한 번도 돌지 않습니다.
+  en: |-
+    | Range | Values | Result here |
+    |---|---|---|
+    | `1..4` | 1, 2, 3 | `a` is 6 |
+    | `1..=4` | 1, 2, 3, 4 | `b` is 10 |
+    | `(0..3).rev()` | 2, 1, 0 | printed one per line |
+
+    `..` excludes the end and `..=` includes it. `(0..3).rev()` reverses the 0, 1, 2 that `0..3` produces, so it starts at 2 and not at 3.
+
+    Writing `3..0` does not count backwards; it is an **empty range**. With no error and no panic, the loop simply never runs.

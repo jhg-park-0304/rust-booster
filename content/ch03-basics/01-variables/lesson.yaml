@@ -1,0 +1,17 @@
+id: ch03-variables
+title:
+  ko: 변수와 mutability
+  en: Variables and mutability
+book:
+  section: "3.1"
+  url: https://doc.rust-lang.org/book/ch03-01-variables-and-mutability.html
+probes:
+  - vars-probe-reassign
+  - vars-probe-shadow
+problems:
+  - vars-trace-shadow-type
+  - vars-trace-loop-shadow
+  - vars-compile-mut-type
+  - vars-compile-shadow-ok
+  - vars-compile-const
+  - vars-fix-counter
