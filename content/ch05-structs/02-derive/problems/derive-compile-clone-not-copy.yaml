@@ -1,0 +1,56 @@
+id: derive-compile-clone-not-copy
+kind: compile
+title:
+  ko: Clone을 derive한 struct
+  en: A struct that derives Clone
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  #[derive(Debug, Clone)]
+  struct User {
+      name: String,
+      age: u32,
+  }
+
+  fn main() {
+      let a = User {
+          name: String::from("ferris"),
+          age: 3,
+      };
+      let b = a;
+      println!("{a:?} {b:?}");
+  }
+expect:
+  compiles: false
+  error: E0382
+  line: 13
+explain:
+  ko: |-
+    `derive(Clone)`은 `.clone()` method를 만들어 줄 뿐, **대입의 뜻을 바꾸지 않습니다.** 12번째 줄의 `let b = a;`는 여전히 move이고, 13번째 줄에서 `a`를 쓸 수 없습니다.
+
+    | derive | 생기는 것 | `let b = a;` |
+    |---|---|---|
+    | 없음 | | move |
+    | `Clone` | `a.clone()`을 호출할 수 있다 | move |
+    | `Clone, Copy` | 대입과 함수 호출이 복사가 된다 | 복사 |
+
+    사본이 필요하면 `let b = a.clone();`이라고 직접 씁니다. rustc도 이것을 제안합니다.
+
+    그러면 1번째 줄에 `Copy`를 추가하면 될까요. 안 됩니다. `User`에는 `String` field가 있고, `Copy`는 **모든 field가 `Copy`일 때만** derive할 수 있습니다. `String`을 대입할 때마다 heap을 몰래 복사하지 않겠다는 4장의 원칙이 struct에도 그대로 적용됩니다.
+
+    비용이 드는 복사는 `.clone()`이라는 글자로 코드에 남습니다. 리뷰어는 그 글자를 찾아서 필요한지 물으면 됩니다.
+  en: |-
+    `derive(Clone)` only generates a `.clone()` method; it **does not change what assignment means.** `let b = a;` on line 12 is still a move, and `a` cannot be used on line 13.
+
+    | derive | What you get | `let b = a;` |
+    |---|---|---|
+    | none | | move |
+    | `Clone` | `a.clone()` can be called | move |
+    | `Clone, Copy` | assignment and function calls copy | copy |
+
+    When a copy is needed, write `let b = a.clone();` explicitly. rustc suggests the same.
+
+    Would adding `Copy` on line 1 work, then? No. `User` has a `String` field, and `Copy` can be derived **only when every field is `Copy`**. The chapter 4 principle that assigning a `String` never copies the heap behind your back carries over to structs.
+
+    A copy that costs something stays in the code as the text `.clone()`. A reviewer can look for that text and ask whether it is needed.

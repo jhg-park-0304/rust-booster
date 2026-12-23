@@ -1,0 +1,17 @@
+id: ch05-methods
+title:
+  ko: method와 self
+  en: Methods and self
+book:
+  section: "5.3"
+  url: https://doc.rust-lang.org/book/ch05-03-method-syntax.html
+probes:
+  - method-probe-self-twice
+problems:
+  - method-trace-counter
+  - method-compile-mut-binding
+  - method-compile-assoc
+  - method-compile-builder
+  - method-compile-borrow-across
+  - method-panic-average
+  - method-fix-deposit

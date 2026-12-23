@@ -1,0 +1,56 @@
+id: struct-compile-ref-field
+kind: compile
+title:
+  ko: "&str을 field로"
+  en: "A &str as a field"
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  struct User {
+      name: &str,
+      active: bool,
+  }
+
+  fn main() {
+      let user = User {
+          name: "ferris",
+          active: true,
+      };
+      println!("{} {}", user.name, user.active);
+  }
+expect:
+  compiles: false
+  error: E0106
+  line: 2
+explain:
+  ko: |-
+    에러는 struct를 쓰는 곳이 아니라 **정의**인 2번째 줄에서 납니다. 메시지는 "missing lifetime specifier"입니다.
+
+    `&str`은 다른 곳에 있는 문자열을 빌려 보는 타입입니다. struct가 reference를 field로 가지면, 그 struct는 빌려 온 데이터보다 오래 살아서는 안 됩니다. 컴파일러가 이것을 검사하려면 "이 reference가 얼마나 오래 유효한가"를 타입에 적어 줘야 하는데, 그 표기가 lifetime이고 10장에서 다룹니다.
+
+    그 전까지는 field에 **값을 소유하는 타입**을 씁니다.
+
+    ```rust
+    struct User {
+        name: String,
+        active: bool,
+    }
+    ```
+
+    field가 모두 값을 소유하면 그 struct는 혼자서 완결됩니다. 함수에서 돌려줄 수 있고, `Vec`에 넣을 수 있고, 만든 곳의 변수가 사라져도 유효합니다. reference를 가진 struct는 빌려 온 원본이 살아 있는 동안에만 쓸 수 있습니다. AI가 쓴 코드에 lifetime이 붙은 struct가 보이면, 정말 빌려야 하는 이유가 있는지부터 묻습니다.
+  en: |-
+    The error is not where the struct is used but in its **definition**, on line 2. The message is "missing lifetime specifier".
+
+    `&str` is a type that borrows a string living somewhere else. When a struct holds a reference as a field, the struct must not outlive the data it borrows. For the compiler to check that, the type has to state how long the reference stays valid. That notation is a lifetime, covered in chapter 10.
+
+    Until then, give fields **types that own their value**.
+
+    ```rust
+    struct User {
+        name: String,
+        active: bool,
+    }
+    ```
+
+    A struct whose fields all own their values is self-contained. It can be returned from a function, put in a `Vec`, and stays valid after the variables where it was built are gone. A struct holding a reference is usable only while the original it borrows from is alive. When AI-written code shows a struct with lifetimes on it, first ask whether there is a real reason to borrow.

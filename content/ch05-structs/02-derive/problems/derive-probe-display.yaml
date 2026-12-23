@@ -1,0 +1,59 @@
+id: derive-probe-display
+kind: compile
+title:
+  ko: struct 출력하기
+  en: Printing a struct
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  struct Rectangle {
+      width: u32,
+      height: u32,
+  }
+
+  fn main() {
+      let rect = Rectangle { width: 30, height: 50 };
+      println!("{rect}");
+  }
+expect:
+  compiles: false
+  error: E0277
+  line: 8
+explain:
+  ko: |-
+    새로 만든 struct는 **자기를 출력하는 방법을 모릅니다.** `{}`로 출력하려면 그 타입이 `Display`라는 기능을 구현하고 있어야 하는데, `u32`나 `String`은 표준 라이브러리가 구현해 두었지만 `Rectangle`은 방금 만든 타입입니다.
+
+    rustc는 8번째 줄을 지목하고 `{:?}`를 써 보라는 note를 붙입니다. 그런데 `{rect:?}`로만 바꿔도 여전히 컴파일되지 않습니다. `{:?}`는 `Debug`라는 다른 기능을 요구하고, 그것도 `Rectangle`에는 없기 때문입니다.
+
+    해결은 struct 정의 위에 한 줄을 붙이는 것입니다.
+
+    ```rust
+    #[derive(Debug)]
+    struct Rectangle {
+        width: u32,
+        height: u32,
+    }
+    ```
+
+    `derive`는 컴파일러에게 "이 기능의 구현을 field를 보고 만들어 달라"고 요청합니다. `Debug`는 이렇게 만들 수 있지만 `Display`는 만들 수 없습니다. 사용자에게 보여 줄 모양은 타입마다 달라서 사람이 직접 써야 합니다.
+
+    Python에서는 어떤 객체든 `print`할 수 있습니다. Rust의 struct는 출력, 비교, 복사 중 **요청한 것만** 할 수 있습니다.
+  en: |-
+    A freshly defined struct **does not know how to print itself.** Printing with `{}` requires the type to implement a capability called `Display`. The standard library implements it for `u32` and `String`, but `Rectangle` is a type that was just made.
+
+    rustc reports line 8 and adds a note suggesting `{:?}`. Yet changing it to `{rect:?}` alone still does not compile, because `{:?}` requires another capability, `Debug`, and `Rectangle` lacks that too.
+
+    The fix is one line above the struct definition.
+
+    ```rust
+    #[derive(Debug)]
+    struct Rectangle {
+        width: u32,
+        height: u32,
+    }
+    ```
+
+    `derive` asks the compiler to generate the implementation of a capability by looking at the fields. `Debug` can be generated this way and `Display` cannot. What to show a user differs for every type, so a person has to write it.
+
+    In Python any object can be passed to `print`. A Rust struct can be printed, compared or copied **only where you asked for it**.

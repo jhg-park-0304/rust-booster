@@ -1,0 +1,55 @@
+id: derive-trace-copy
+kind: trace
+title:
+  ko: Copy를 derive한 struct
+  en: A struct that derives Copy
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+code: |
+  #[derive(Debug, Clone, Copy)]
+  struct Point {
+      x: i32,
+      y: i32,
+  }
+
+  fn shift(mut p: Point) -> Point {
+      p.x += 10;
+      p
+  }
+
+  fn main() {
+      let a = Point { x: 1, y: 2 };
+      let b = shift(a);
+      println!("{a:?}");
+      println!("{b:?}");
+      println!("{}", a.y + b.y);
+  }
+expect:
+  stdout: |
+    Point { x: 1, y: 2 }
+    Point { x: 11, y: 2 }
+    4
+explain:
+  ko: |-
+    `Point`는 `Copy`를 derive했습니다. 그래서 14번째 줄의 `shift(a)`는 `a`를 move하지 않고 **복사**해서 넘깁니다. `shift`가 바꾼 것은 사본이고, `a`는 그대로 `x: 1`입니다.
+
+    `Copy`가 없었다면 14번째 줄에서 `a`가 move되고, 15번째 줄이 컴파일 에러가 됩니다. `Copy`는 `i32`가 원래 하던 방식을 struct에도 허락하는 표시입니다.
+
+    리뷰에서 볼 것이 두 가지 있습니다.
+
+    - **수정이 사본에 일어난다.** `Copy` 타입을 값으로 받는 함수에서 field를 바꿔도 호출한 쪽은 바뀌지 않습니다. 컴파일러는 아무 말도 하지 않습니다. 원본을 바꾸려는 의도였다면 `&mut Point`를 받아야 합니다.
+    - **`Copy`는 작고 단순한 값에만 붙인다.** 좌표나 색상처럼 숫자 몇 개로 된 struct가 대상입니다. `String`이나 `Vec`을 field로 가진 struct에는 붙일 수 없습니다.
+
+    7번째 줄의 `mut p`는 매개변수 `p`를 함수 안에서 바꿀 수 있게 합니다. 호출하는 쪽에는 영향을 주지 않습니다.
+  en: |-
+    `Point` derives `Copy`. So `shift(a)` on line 14 does not move `a`; it passes a **copy**. What `shift` changed is the copy, and `a` still has `x: 1`.
+
+    Without `Copy`, `a` would be moved on line 14 and line 15 would be a compile error. `Copy` is a marker that grants a struct the behaviour `i32` always had.
+
+    There are two things to watch for in a review.
+
+    - **The change happens to a copy.** When a function takes a `Copy` type by value and changes a field, the caller's value does not change, and the compiler says nothing. If the intent was to change the original, the function should take `&mut Point`.
+    - **`Copy` belongs only on small, plain values.** Structs made of a few numbers, such as coordinates or colours, are the target. A struct with a `String` or a `Vec` field cannot have it.
+
+    `mut p` on line 7 lets the parameter `p` be changed inside the function. It has no effect on the caller.

@@ -1,0 +1,17 @@
+id: ch05-derive
+title:
+  ko: struct 넘기기와 derive
+  en: Passing structs and derive
+book:
+  section: "5.2"
+  url: https://doc.rust-lang.org/book/ch05-02-example-structs.html
+probes:
+  - derive-probe-display
+problems:
+  - derive-trace-debug
+  - derive-compile-dbg-move
+  - derive-compile-ref-mutate
+  - derive-trace-copy
+  - derive-compile-clone-not-copy
+  - derive-compile-disjoint
+  - derive-fix-area

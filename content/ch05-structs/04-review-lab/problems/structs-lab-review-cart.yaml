@@ -1,0 +1,242 @@
+id: structs-lab-review-cart
+kind: review
+title:
+  ko: 장바구니
+  en: A shopping cart
+prompt:
+  ko: |-
+    AI가 작성한 코드입니다. 컴파일되고, 기존 테스트 두 개(물건 두 가지를 담은 뒤 합계가 700, 하나를 지운 뒤 물건 수가 1)도 통과합니다. 요구사항은 다음과 같습니다.
+
+    - 장바구니 화면은 물건 수와 합계를 여러 번 다시 읽어서 표시한다.
+    - 합계는 항상 지금 담겨 있는 물건과 일치해야 한다.
+    - 없는 위치를 지우라는 요청이 와도 서버가 죽으면 안 된다. 그런 요청은 무시한다.
+    - 가격은 cent 단위다. 물건 하나의 가격은 최대 1,000,000 cent, 수량은 최대 99, 한 장바구니에는 최대 20가지가 담긴다.
+
+    리뷰 코멘트를 작성하세요. 문제마다 어느 줄인지, 왜 문제인지, 어떻게 고칠지를 씁니다.
+  en: |-
+    An AI wrote this code. It compiles and passes the two existing tests (the total is 700 after adding two kinds of item, and the item count is 1 after removing one). The requirements are:
+
+    - The cart page reads the item count and the total again and again to display them.
+    - The total must always match the items currently in the cart.
+    - A request to remove a position that does not exist must not crash the server. Such a request is ignored.
+    - Prices are in cents. One item costs at most 1,000,000 cents, a quantity is at most 99, and a cart holds at most 20 kinds of item.
+
+    Write your review comments. For each problem say which line, why it is a problem, and how to fix it.
+notes:
+  ko: |-
+    - `Vec::new()`는 빈 `Vec`을 만듭니다. `items.push(x)`는 끝에 `x`를 추가합니다.
+    - `items.remove(index)`는 그 위치의 원소 하나를 지웁니다. `index`가 범위 안에 있어야 한다는 점은 `items[index]`와 같습니다.
+    - `u32`의 최댓값은 4,294,967,295입니다.
+  en: |-
+    - `Vec::new()` builds an empty `Vec`. `items.push(x)` appends `x` at the end.
+    - `items.remove(index)` removes the one element at that position. Like `items[index]`, it needs `index` to be in range.
+    - The largest `u32` is 4,294,967,295.
+code: |
+  struct Cart {
+      items: Vec<(String, u32, u32)>,
+      total: u32,
+  }
+
+  impl Cart {
+      fn new() -> Cart {
+          Cart { items: Vec::new(), total: 0 }
+      }
+
+      fn add(&mut self, name: &str, price: u32, quantity: u32) {
+          self.items.push((name.to_string(), price, quantity));
+          self.total += price * quantity;
+      }
+
+      fn remove(&mut self, index: usize) {
+          self.items.remove(index);
+      }
+
+      fn item_count(self) -> usize {
+          self.items.len()
+      }
+  }
+harness: |
+  fn main() {
+      let mut cart = Cart::new();
+      cart.add("pen", 150, 2);
+      cart.add("notebook", 400, 1);
+      println!("{}", cart.total);
+      cart.remove(1);
+      println!("{}", cart.item_count());
+  }
+expect:
+  stdout: |
+    700
+    1
+issues:
+  - id: stale-total
+    severity: major
+    lines: [3, 17]
+    title:
+      ko: remove 뒤에 total이 맞지 않는다
+      en: total is wrong after remove
+    detail:
+      ko: "`add`는 `total`을 늘리지만 `remove`는 줄이지 않는다. 물건을 지운 뒤에도 합계에 그 물건이 남아 있어서 \"합계는 항상 담긴 물건과 일치해야 한다\"를 어긴다. `remove`에서 빼 주는 것으로 고칠 수도 있지만, 근본 원인은 `items`에서 계산할 수 있는 값을 `total` field에 따로 저장한 것이다. `total` field를 없애고 `fn total(&self) -> u32`에서 `items`를 순회해 계산하면 어긋날 수가 없다."
+      en: "`add` increases `total` but `remove` does not decrease it. After an item is removed it is still in the total, which breaks \"the total must always match the items in the cart\". Subtracting in `remove` would fix it, but the root cause is storing in a `total` field a value that can be computed from `items`. Drop the `total` field and compute it in `fn total(&self) -> u32` by looping over `items`, and the two can never disagree."
+  - id: remove-panics
+    severity: major
+    lines: [17]
+    title:
+      ko: 없는 위치를 지우면 panic한다
+      en: Removing a missing position panics
+    detail:
+      ko: "`Vec`의 `remove`는 `index`가 범위를 벗어나면 panic한다. 요구사항은 그런 요청을 무시하라는 것이다. `if index < self.items.len() { ... }`로 먼저 확인한다."
+      en: "`remove` on a `Vec` panics when `index` is out of range. The requirement is to ignore such a request. Check first with `if index < self.items.len() { ... }`."
+  - id: count-consumes-cart
+    severity: major
+    lines: [20]
+    title:
+      ko: item_count가 장바구니를 가져간다
+      en: item_count takes the cart
+    detail:
+      ko: "`item_count(self)`는 `self`를 값으로 받으므로, 한 번 호출하면 `cart`가 move되어 더 쓸 수 없다. 물건 수를 여러 번 다시 읽어야 한다는 요구사항과 맞지 않고, 물건 수를 읽은 뒤에는 합계도 읽을 수 없다. 길이를 읽기만 하므로 `&self`로 바꾼다."
+      en: "`item_count(self)` takes `self` by value, so one call moves `cart` and it cannot be used again. That contradicts the requirement to read the count repeatedly, and after reading the count the total cannot be read either. It only reads a length, so change it to `&self`."
+  - id: tuple-items
+    severity: minor
+    lines: [2, 12]
+    title:
+      ko: 물건이 tuple이다
+      en: An item is a tuple
+    detail:
+      ko: "`(String, u32, u32)`에서 두 번째와 세 번째가 가격과 수량이라는 것은 12번째 줄을 봐야 알 수 있다. 둘 다 `u32`라서 순서를 바꿔 넣거나 읽어도 컴파일된다. `struct Item { name: String, price_cents: u32, quantity: u32 }`로 이름을 붙인다. 이름에 단위도 넣을 수 있다."
+      en: "In `(String, u32, u32)`, that the second and third are price and quantity is known only from line 12. Both are `u32`, so writing or reading them in the wrong order compiles. Give them names with `struct Item { name: String, price_cents: u32, quantity: u32 }`. The name can carry the unit as well."
+  - id: self-type-name
+    severity: nit
+    lines: [7, 8]
+    title:
+      ko: Self 대신 Cart를 썼다
+      en: Cart written where Self would do
+    detail:
+      ko: "`impl` 안에서는 타입 이름을 반복하지 않고 `Self`를 쓰는 것이 관례다. 타입 이름을 바꿀 때 고칠 곳이 줄어든다."
+      en: "Inside an `impl` the convention is to write `Self` and not repeat the type name. It leaves fewer places to edit when the type is renamed."
+decoys:
+  - id: u32-overflow
+    severity: major
+    lines: [13]
+    title:
+      ko: "price * quantity나 total이 u32를 넘는다는 지적"
+      en: "The claim that price * quantity or total overflows a u32"
+    detail:
+      ko: "요구사항의 상한 안에서는 일어나지 않는다. 물건 한 가지의 최대 금액은 1,000,000 × 99 = 99,000,000 cent이고, 20가지를 모두 더해도 1,980,000,000 cent다. `u32`의 최댓값 약 42억보다 작다. 다만 이 계산은 상한이 지켜질 때만 성립하므로, 그 상한을 어디에서 검사하는지 질문하는 것은 좋은 코멘트다."
+      en: "Within the limits in the requirements it does not happen. The largest amount for one kind of item is 1,000,000 × 99 = 99,000,000 cents, and all 20 kinds together come to 1,980,000,000 cents. That is below the largest `u32`, about 4.2 billion. The arithmetic holds only while the limits are respected, though, so asking where those limits are checked is a good comment."
+  - id: to-string-is-waste
+    severity: minor
+    lines: [12]
+    title:
+      ko: "name.to_string()은 불필요한 복사이므로 &str을 저장하라는 지적"
+      en: "The claim that name.to_string() is a needless copy and a &str should be stored"
+    detail:
+      ko: "사실이 아니다. 장바구니는 `add`를 호출한 쪽의 문자열이 사라진 뒤에도 물건 이름을 가지고 있어야 하므로 이름을 소유해야 한다. `&str`을 저장하면 `Cart`에 lifetime이 필요해지고, 장바구니가 호출한 쪽의 문자열보다 오래 살 수 없게 된다. 이 `to_string()`은 필요한 복사다."
+      en: "Not true. The cart has to keep the item names after the strings of whoever called `add` are gone, so it must own them. Storing a `&str` would require a lifetime on `Cart` and would stop the cart from outliving the caller's strings. This `to_string()` is a copy that is needed."
+improved:
+  code: |
+    struct Item {
+        name: String,
+        price_cents: u32,
+        quantity: u32,
+    }
+
+    struct Cart {
+        items: Vec<Item>,
+    }
+
+    impl Cart {
+        fn new() -> Self {
+            Self { items: Vec::new() }
+        }
+
+        fn add(&mut self, name: &str, price_cents: u32, quantity: u32) {
+            self.items.push(Item {
+                name: name.to_string(),
+                price_cents,
+                quantity,
+            });
+        }
+
+        fn remove(&mut self, index: usize) {
+            if index < self.items.len() {
+                self.items.remove(index);
+            }
+        }
+
+        fn item_count(&self) -> usize {
+            self.items.len()
+        }
+
+        fn total_cents(&self) -> u32 {
+            let mut total = 0;
+            for item in &self.items {
+                total += item.price_cents * item.quantity;
+            }
+            total
+        }
+    }
+  harness: |
+    fn main() {
+        let mut cart = Cart::new();
+        cart.add("pen", 150, 2);
+        cart.add("notebook", 400, 1);
+        println!("{}", cart.total_cents());
+        cart.remove(1);
+        cart.remove(5);
+        println!("{} {}", cart.item_count(), cart.total_cents());
+        println!("{}", cart.items[0].name);
+    }
+  expect:
+    stdout: |
+      700
+      1 300
+      pen
+  note:
+    ko: |-
+      네 가지가 바뀌었습니다.
+
+      - `total` field가 없어지고 `total_cents(&self)`가 `items`에서 계산합니다. 저장된 합계가 없으므로 어긋날 수 없습니다. `remove`는 합계를 신경 쓸 필요가 없습니다.
+      - `remove`가 범위를 먼저 확인합니다. `cart.remove(5)`는 아무 일도 하지 않습니다.
+      - `item_count`가 `&self`를 받습니다. 물건 수와 합계를 한 줄에서 함께 읽을 수 있습니다.
+      - 물건이 `Item` struct입니다. `price_cents`와 `quantity`를 바꿔 쓸 수 없습니다.
+
+      합계를 매번 다시 계산하는 비용은 물건이 최대 20가지이므로 무시할 수 있습니다. 물건이 수십만 개이고 합계를 초당 수천 번 읽는다면 저장해 두는 쪽이 맞을 수 있습니다. 그때는 `items`를 바꾸는 **모든** method가 합계를 함께 고쳐야 하고, 그것을 확인하는 테스트가 필요합니다.
+    en: |-
+      Four things changed.
+
+      - The `total` field is gone and `total_cents(&self)` computes it from `items`. With no stored total, nothing can disagree, and `remove` need not think about the total at all.
+      - `remove` checks the range first. `cart.remove(5)` does nothing.
+      - `item_count` takes `&self`. The count and the total can be read together on one line.
+      - An item is an `Item` struct. `price_cents` and `quantity` cannot be mixed up.
+
+      The cost of recomputing the total each time is negligible with at most 20 kinds of item. With hundreds of thousands of items and a total read thousands of times a second, storing it could be right. Then **every** method that changes `items` has to update the total too, and tests are needed to check that.
+explain:
+  ko: |-
+    major 세 개가 각각 다른 곳에서 나옵니다.
+
+    | 문제 | 어디서 보이는가 |
+    |---|---|
+    | 지운 뒤 합계가 틀리다 | **struct 정의.** `total`은 `items`에서 계산할 수 있는 값인데 따로 저장되어 있다 |
+    | 물건 수를 읽으면 장바구니가 사라진다 | **시그니처.** `item_count(self)` |
+    | 없는 위치를 지우면 panic한다 | **본문.** `remove(index)` |
+
+    앞의 두 개는 본문을 읽기 전에 찾을 수 있습니다. struct를 리뷰할 때는 field 목록에서 "다른 field로 계산할 수 있는 값이 저장되어 있는가"를 먼저 보고, method 목록에서 첫 매개변수를 훑습니다. 같은 사실을 두 곳에 저장하면, 한쪽만 고치는 코드가 언젠가 생깁니다.
+
+    기존 테스트가 통과한 이유도 봐 둘 만합니다. 합계는 지우기 **전에** 확인했고, 물건 수는 **한 번만** 읽었습니다. 요구사항에 있는 "지운 뒤의 합계", "여러 번 읽기", "없는 위치"는 어느 테스트에도 없습니다.
+
+    틀리기 쉬운 지적 두 개는 모두 "위험해 보이는 것"입니다. 13번째 줄의 곱셈은 overflow처럼 보이지만 요구사항의 숫자를 넣어 계산하면 `u32` 안에 들어옵니다. `to_string()`은 낭비처럼 보이지만 장바구니가 이름을 소유해야 하므로 필요합니다.
+  en: |-
+    The three majors each show up in a different place.
+
+    | Problem | Where it shows |
+    |---|---|
+    | The total is wrong after a removal | **the struct definition.** `total` can be computed from `items`, yet it is stored separately |
+    | Reading the item count destroys the cart | **the signature.** `item_count(self)` |
+    | Removing a missing position panics | **the body.** `remove(index)` |
+
+    The first two can be found before reading any body. When reviewing a struct, first scan the field list for a stored value that could be computed from other fields, then scan the first parameter of each method. Store the same fact in two places and sooner or later some code updates only one of them.
+
+    It is also worth seeing why the existing tests passed. The total was checked **before** the removal, and the item count was read **only once**. "The total after a removal", "reading repeatedly" and "a missing position" are all in the requirements and in none of the tests.
+
+    The two findings that are easy to get wrong are both things that look dangerous. The multiplication on line 13 looks like an overflow, but working it through with the numbers in the requirements keeps it inside a `u32`. The `to_string()` looks wasteful, but the cart has to own the names, so it is needed.

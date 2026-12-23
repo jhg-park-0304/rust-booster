@@ -1,0 +1,51 @@
+id: struct-trace-update
+kind: trace
+title:
+  ko: 일부만 바꾼 설정
+  en: A config with a few changes
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+code: |
+  struct Config {
+      host: String,
+      port: u16,
+      verbose: bool,
+  }
+
+  fn main() {
+      let port = 8080;
+      let base = Config {
+          host: String::from("localhost"),
+          port,
+          verbose: false,
+      };
+      let debug = Config {
+          port: base.port + 1,
+          verbose: true,
+          ..base
+      };
+      println!("{} {} {}", debug.host, debug.port, debug.verbose);
+      println!("{} {}", base.port, base.verbose);
+  }
+expect:
+  stdout: |
+    localhost 8081 true
+    8080 false
+explain:
+  ko: |-
+    - 11번째 줄의 `port,`는 `port: port`를 줄여 쓴 것입니다. 변수와 field의 이름이 같을 때 씁니다. `base.port`는 8080입니다.
+    - `debug`는 `port`와 `verbose`를 직접 적었고, 나머지인 `host`만 `..base`로 가져옵니다. 그래서 `localhost 8081 true`입니다.
+    - `base.port`와 `base.verbose`는 `debug`를 만든 뒤에도 그대로입니다. 직접 적은 field는 `base`에서 가져가지 않기 때문입니다.
+
+    이 프로그램이 출력하지 **않는** 것에 주목하세요. `base.host`입니다. `host`는 `String`이므로 `..base`가 `debug`로 move했습니다. 20번째 줄에 `base.host`를 넣으면 컴파일 에러가 됩니다.
+
+    `..base`는 "나머지를 복사한다"가 아니라 **"나머지 field를 하나씩 대입한다"**입니다. `Copy` 타입은 복사되고, 아닌 타입은 move됩니다.
+  en: |-
+    - `port,` on line 11 is short for `port: port`. It is used when a variable and a field share a name. `base.port` is 8080.
+    - `debug` writes out `port` and `verbose`, and takes only the remaining field, `host`, through `..base`. Hence `localhost 8081 true`.
+    - `base.port` and `base.verbose` are unchanged after `debug` is built, because fields written out explicitly are not taken from `base`.
+
+    Notice what this program does **not** print: `base.host`. `host` is a `String`, so `..base` moved it into `debug`. Putting `base.host` on line 20 would be a compile error.
+
+    `..base` does not mean "copy the rest". It means **"assign each remaining field"**. `Copy` types are copied and the others are moved.

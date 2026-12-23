@@ -1,0 +1,69 @@
+id: method-compile-borrow-across
+kind: compile
+title:
+  ko: 첫 메시지를 꺼낸 뒤 비우기
+  en: Clearing after taking the first message
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+notes:
+  ko: |-
+    - `messages.clear()`는 `Vec`의 내용을 모두 지웁니다.
+  en: |-
+    - `messages.clear()` removes everything in the `Vec`.
+code: |
+  struct Inbox {
+      messages: Vec<String>,
+  }
+
+  impl Inbox {
+      fn first(&self) -> &String {
+          &self.messages[0]
+      }
+
+      fn clear(&mut self) {
+          self.messages.clear();
+      }
+  }
+
+  fn main() {
+      let mut inbox = Inbox {
+          messages: vec![String::from("hello")],
+      };
+      let first = inbox.first();
+      inbox.clear();
+      println!("{first}");
+  }
+expect:
+  compiles: false
+  error: E0502
+  line: 20
+explain:
+  ko: |-
+    4장의 규칙이 method 호출에 가려져 있을 뿐입니다. 19~21번째 줄을 `&`가 보이게 풀어 쓰면 이렇습니다.
+
+    ```rust
+    let first = Inbox::first(&inbox);       // inbox를 읽기용으로 빌린다
+    Inbox::clear(&mut inbox);               // inbox를 수정용으로 빌린다
+    println!("{first}");                    // 읽기용 borrow가 아직 쓰인다
+    ```
+
+    `first`가 돌려준 `&String`은 `inbox` 안의 문자열을 가리킵니다. 그 reference가 살아 있는 동안 `inbox`는 계속 빌려진 상태이고, `clear`가 요구하는 `&mut`와 겹칩니다. rustc는 20번째 줄을 지목합니다.
+
+    이 코드가 컴파일되었다면 21번째 줄은 이미 지워진 문자열을 읽었을 것입니다. Python에서 같은 순서로 쓰면 에러 없이 실행됩니다. 꺼내 둔 객체를 refcount가 살려 두기 때문이지만, 받은 편지함은 이미 비어 있어서 화면에 보이는 것과 실제 상태가 어긋납니다.
+
+    **reference를 돌려주는 method는 그 reference가 쓰이는 동안 `self`를 붙잡아 둡니다.** `-> &...`인 method의 결과를 변수에 담아 두는 코드가 보이면, 그 변수가 마지막으로 쓰이는 줄까지 `&mut self` method를 호출하지 않는지 확인합니다. 고치려면 순서를 바꿔 먼저 출력하거나, `inbox.first().clone()`으로 사본을 받습니다.
+  en: |-
+    This is a chapter 4 rule, merely hidden behind method calls. Lines 19 to 21, written out so that the `&` shows, look like this.
+
+    ```rust
+    let first = Inbox::first(&inbox);       // borrows inbox for reading
+    Inbox::clear(&mut inbox);               // borrows inbox for changing
+    println!("{first}");                    // the read borrow is still in use
+    ```
+
+    The `&String` returned by `first` points at a string inside `inbox`. For as long as that reference is alive, `inbox` stays borrowed, and that overlaps with the `&mut` that `clear` requires. rustc reports line 20.
+
+    Had this compiled, line 21 would have read a string that was already erased. The same sequence in Python runs without an error. The refcount keeps the object you took out alive, but the inbox is already empty, so what is on screen no longer matches the real state.
+
+    **A method that returns a reference holds on to `self` for as long as that reference is used.** When code stores the result of a `-> &...` method in a variable, check that no `&mut self` method is called before the last line that uses the variable. To fix this one, reorder so that the print comes first, or take a copy with `inbox.first().clone()`.

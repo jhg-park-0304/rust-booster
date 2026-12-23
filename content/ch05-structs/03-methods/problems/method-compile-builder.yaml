@@ -1,0 +1,64 @@
+id: method-compile-builder
+kind: compile
+title:
+  ko: mut self를 받는 method
+  en: A method that takes mut self
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  struct Request {
+      url: String,
+      retries: u32,
+  }
+
+  impl Request {
+      fn new(url: &str) -> Self {
+          Self { url: String::from(url), retries: 0 }
+      }
+
+      fn with_retries(mut self, n: u32) -> Self {
+          self.retries = n;
+          self
+      }
+  }
+
+  fn main() {
+      let request = Request::new("example.com").with_retries(3);
+      println!("{} {}", request.url, request.retries);
+  }
+expect:
+  compiles: true
+  stdout: |
+    example.com 3
+explain:
+  ko: |-
+    컴파일되고 `example.com 3`을 출력합니다. 걸릴 만한 곳이 두 군데 있습니다.
+
+    **18번째 줄의 `request`는 `let mut`가 아닌데 `retries`가 바뀌었습니다.** `with_retries`는 `&mut self`가 아니라 `mut self`를 받습니다. 값을 **가져가서**, 자기 것이 된 값을 고치고, 다시 돌려줍니다. 호출한 쪽의 변수를 고치는 것이 아니므로 호출한 쪽에 `mut`가 필요 없습니다. `request`에는 이미 다 만들어진 값이 들어갑니다.
+
+    **`Request::new(...)`가 만든 값은 변수에 담기지 않고 바로 `with_retries`로 넘어갑니다.** `self`를 받는 method는 이렇게 이어서 호출할 수 있습니다.
+
+    | 시그니처 | 뜻 |
+    |---|---|
+    | `fn f(&mut self)` | 호출한 쪽의 값을 그 자리에서 고친다. 호출한 쪽이 `let mut`이어야 한다 |
+    | `fn f(mut self) -> Self` | 값을 받아서 고친 뒤 돌려준다. 호출한 쪽은 결과를 새로 받는다 |
+
+    11번째 줄의 `mut`는 매개변수 `self`를 함수 안에서 바꿀 수 있게 할 뿐이고, 시그니처의 뜻은 `self`와 같습니다. 호출하는 쪽에서 보면 둘 다 "가져간다"입니다.
+
+    이렇게 설정을 이어 붙여 값을 완성하는 방식을 builder pattern이라고 부릅니다. 완성된 뒤에는 immutable로 둘 수 있다는 점이 장점입니다.
+  en: |-
+    It compiles and prints `example.com 3`. Two places might give you pause.
+
+    **`request` on line 18 is not `let mut`, yet `retries` changed.** `with_retries` takes `mut self`, not `&mut self`. It **takes** the value, changes what is now its own, and hands it back. It is not changing the caller's variable, so the caller needs no `mut`. What goes into `request` is a value that is already complete.
+
+    **The value built by `Request::new(...)` is never stored in a variable; it goes straight into `with_retries`.** Methods that take `self` can be chained like this.
+
+    | Signature | Meaning |
+    |---|---|
+    | `fn f(&mut self)` | changes the caller's value in place. The caller must have `let mut` |
+    | `fn f(mut self) -> Self` | receives the value, changes it and returns it. The caller receives the result anew |
+
+    The `mut` on line 11 only lets the parameter `self` be changed inside the function; the meaning of the signature is the same as `self`. Seen from the caller, both mean "takes it".
+
+    Completing a value by chaining settings like this is called the builder pattern. Its advantage is that the finished value can stay immutable.

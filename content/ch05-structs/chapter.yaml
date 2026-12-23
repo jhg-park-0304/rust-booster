@@ -1,0 +1,13 @@
+id: ch05
+number: 5
+title:
+  ko: Struct로 데이터 묶기
+  en: Using Structs to Structure Related Data
+summary:
+  ko: 관련된 값을 struct로 묶고 method를 붙인다. field의 ownership, derive가 만들어 주는 것, method의 `self`가 호출하는 쪽에 무엇을 약속하는지 읽어낸다.
+  en: Group related values in a struct and attach methods to it. Read who owns each field, what derive gives you, and what a method's `self` promises to its caller.
+lessons:
+  - 01-structs
+  - 02-derive
+  - 03-methods
+  - 04-review-lab

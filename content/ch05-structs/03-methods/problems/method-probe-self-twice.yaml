@@ -1,0 +1,66 @@
+id: method-probe-self-twice
+kind: compile
+title:
+  ko: 같은 method를 두 번
+  en: The same method twice
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+notes:
+  ko: |-
+    - `impl Ticket { ... }` 안에 쓴 함수는 `Ticket`의 method입니다. `ticket.redeem()`처럼 호출합니다.
+    - method의 첫 매개변수 `self`는 호출된 값 자신입니다. `ticket.redeem()`에서는 `ticket`이 `self`가 됩니다.
+  en: |-
+    - A function written inside `impl Ticket { ... }` is a method of `Ticket`. It is called as `ticket.redeem()`.
+    - The first parameter of a method, `self`, is the value the method is called on. In `ticket.redeem()`, `ticket` becomes `self`.
+code: |
+  struct Ticket {
+      code: String,
+  }
+
+  impl Ticket {
+      fn redeem(self) -> String {
+          self.code
+      }
+  }
+
+  fn main() {
+      let ticket = Ticket {
+          code: String::from("A-17"),
+      };
+      println!("{}", ticket.redeem());
+      println!("{}", ticket.redeem());
+  }
+expect:
+  compiles: false
+  error: E0382
+  line: 16
+explain:
+  ko: |-
+    6번째 줄의 `self`에는 `&`가 없습니다. `fn f(t: Ticket)`이 인자를 가져가는 것과 똑같이, 이 method는 **호출된 값의 ownership을 가져갑니다.** 15번째 줄에서 `ticket`이 move되었으므로 16번째 줄에서는 쓸 수 없습니다.
+
+    method의 첫 매개변수는 세 가지 중 하나입니다.
+
+    | 첫 매개변수 | 뜻 | 호출한 뒤 |
+    |---|---|---|
+    | `&self` | 빌려서 읽는다 | 계속 쓸 수 있다 |
+    | `&mut self` | 빌려서 바꾼다 | 계속 쓸 수 있다 |
+    | `self` | 가져간다 | 더 쓸 수 없다 |
+
+    호출하는 줄은 세 경우 모두 `ticket.redeem()`으로 똑같이 생겼습니다. **`.` 앞의 값이 빌려지는지 사라지는지는 호출하는 줄에 보이지 않습니다.** method의 정의를 봐야 합니다. rustc도 에러 메시지에서 6번째 줄의 `self`를 가리키며 "receiver의 ownership을 가져간다"고 알려 줍니다.
+
+    이 예에서 `self`는 실수가 아닐 수 있습니다. "표는 한 번만 쓸 수 있다"는 규칙을 컴파일러가 지키게 한 설계입니다.
+  en: |-
+    The `self` on line 6 has no `&`. Just as `fn f(t: Ticket)` takes its argument, this method **takes ownership of the value it is called on.** `ticket` is moved on line 15, so line 16 cannot use it.
+
+    The first parameter of a method is one of three.
+
+    | First parameter | Meaning | After the call |
+    |---|---|---|
+    | `&self` | borrows to read | still usable |
+    | `&mut self` | borrows to change | still usable |
+    | `self` | takes it | no longer usable |
+
+    The calling line looks the same in all three cases: `ticket.redeem()`. **Whether the value before the `.` is borrowed or gone does not show on the calling line.** You have to look at the method's definition. rustc's error message does the same, pointing at `self` on line 6 and saying the method takes ownership of the receiver.
+
+    The `self` in this example may not be a mistake. It is a design that makes the compiler enforce the rule "a ticket can be used only once".

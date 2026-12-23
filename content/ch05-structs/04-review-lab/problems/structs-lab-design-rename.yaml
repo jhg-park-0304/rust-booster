@@ -1,0 +1,118 @@
+id: structs-lab-design-rename
+kind: design
+title:
+  ko: 이름을 바꾸는 method의 시그니처
+  en: The signature of a method that renames
+prompt:
+  ko: |-
+    `User`에 표시 이름을 바꾸는 method를 추가하려 합니다.
+
+    ```rust
+    struct User {
+        id: u64,
+        name: String,
+    }
+    ```
+
+    - 사용자는 `Vec<User>`에 들어 있다. `users[0].rename(...)`처럼 그 자리에서 이름을 바꾸고, 바꾼 뒤에도 계속 쓴다.
+    - 새 이름은 요청을 처리하면서 새로 만든 `String`이다. 이름을 바꾼 뒤 호출하는 쪽은 그 문자열을 다시 쓰지 않는다.
+    - 사용자 수가 많으므로 불필요한 문자열 복사는 피한다.
+
+    가장 적절한 시그니처를 고르고 이유를 쓰세요. 고르지 않은 안이 왜 맞지 않는지도 함께 쓰면 좋습니다.
+  en: |-
+    A method that changes the display name is to be added to `User`.
+
+    ```rust
+    struct User {
+        id: u64,
+        name: String,
+    }
+    ```
+
+    - Users live in a `Vec<User>`. A name is changed in place, as in `users[0].rename(...)`, and the user keeps being used afterwards.
+    - The new name is a `String` freshly built while handling the request. After the rename the caller does not use that string again.
+    - There are many users, so needless string copies should be avoided.
+
+    Pick the most suitable signature and say why. It helps to also say why the ones you did not pick do not fit.
+options:
+  - id: A
+    title:
+      ko: 가져가서 새 User를 돌려준다
+      en: Take it and return a new User
+    code: |
+      fn rename(self, name: String) -> User
+  - id: B
+    title:
+      ko: 수정용으로 빌리고, 이름은 String으로 받는다
+      en: Borrow to change, take the name as a String
+    code: |
+      fn rename(&mut self, name: String)
+  - id: C
+    title:
+      ko: 읽기용으로 빌리고, 이름은 String으로 받는다
+      en: Borrow to read, take the name as a String
+    code: |
+      fn rename(&self, name: String)
+  - id: D
+    title:
+      ko: 수정용으로 빌리고, 이름은 &str로 받는다
+      en: Borrow to change, take the name as a &str
+    code: |
+      fn rename(&mut self, name: &str)
+best: B
+rubric:
+  - id: needs-mut-self
+    point:
+      ko: "`name` field를 바꾸는 method이므로 `&mut self`가 필요하다. C의 `&self`로는 본문의 `self.name = name;`이 컴파일되지 않는다."
+      en: "The method changes the `name` field, so it needs `&mut self`. With C's `&self`, `self.name = name;` in the body does not compile."
+  - id: must-not-consume
+    point:
+      ko: "A는 `User`를 통째로 가져갔다가 새로 돌려준다. `Vec` 안의 원소는 move해서 꺼낼 수 없으므로 `users[0].rename(...)`이 컴파일되지 않는다. 변수에 든 사용자라도 매번 `user = user.rename(...)`으로 다시 받아야 한다. 그 자리에서 바꾸고 계속 쓴다는 요구사항과 맞지 않는다."
+      en: "A takes the whole `User` and hands a new one back. An element cannot be moved out of a `Vec`, so `users[0].rename(...)` does not compile. Even for a user held in a variable, every call has to be written `user = user.rename(...)`. That does not fit changing it in place and continuing to use it."
+  - id: take-the-string
+    point:
+      ko: "field에 저장하려면 `String`이 있어야 한다. B는 호출하는 쪽이 이미 가진 `String`을 그대로 넘겨받아 field에 넣으므로 복사가 없다. D는 `&str`을 받으므로 안에서 `String`을 새로 만들어 복사해야 하고, 호출하는 쪽의 원래 `String`은 쓰이지 않고 버려진다. 새 이름이 이미 `String`이고 다시 쓰지 않는다는 요구사항에서는 B가 복사를 한 번 줄인다."
+      en: "Storing into the field requires a `String`. B receives the `String` the caller already has and puts it into the field, with no copy. D receives a `&str`, so it has to build a new `String` inside and copy into it, while the caller's original `String` is thrown away unused. Given that the new name is already a `String` and is not used again, B saves one copy."
+  - id: when-str-is-better
+    core: false
+    point:
+      ko: "D가 더 나은 상황도 있다. 호출하는 쪽이 문자열을 계속 써야 하거나, 주로 문자열 literal을 넘긴다면 `&str`이 호출하기 편하다. 4장의 기준과 같다. 읽기만 하면 `&str`, 저장할 것이면 `String`. 여기서는 저장한다."
+      en: "There are situations where D is better. If the caller keeps using the string, or mostly passes string literals, `&str` is easier to call with. The test is the one from chapter 4: `&str` to only read, `String` to store. Here it is stored."
+  - id: id-unchanged
+    core: false
+    point:
+      ko: "`&mut self`는 `id`도 바꿀 수 있는 권한이다. `rename`의 본문이 `name`만 바꾼다는 것은 본문을 봐야 알 수 있다. method 밖에서 field를 직접 바꾸지 못하게 하는 방법은 7장에서 다룬다."
+      en: "`&mut self` is permission to change `id` as well. That the body of `rename` changes only `name` is something you learn from the body. Preventing fields from being changed directly outside the methods is covered in chapter 7."
+explain:
+  ko: |-
+    **B가 맞습니다.** 시그니처의 두 부분을 따로 결정합니다.
+
+    **첫 매개변수: 이 method는 `User`에 무엇을 하는가.**
+
+    | | 결과 |
+    |---|---|
+    | `&self` (C) | field를 바꿀 수 없다. 본문이 컴파일되지 않는다 |
+    | `self` (A) | `users[0].rename(...)`이 컴파일되지 않는다. `Vec`의 원소는 move해서 꺼낼 수 없다 |
+    | `&mut self` (B, D) | 그 자리에서 바꾸고 계속 쓴다 |
+
+    **`name`: 이 method는 문자열로 무엇을 하는가.** 저장합니다. 저장하려면 `String`이 필요하고, 호출하는 쪽은 이미 `String`을 가지고 있으며 다시 쓰지 않습니다. `String`으로 받으면 그것이 그대로 field가 됩니다. `&str`로 받으면 안에서 한 번 더 복사합니다.
+
+    A는 3단원에서 본 builder의 모양입니다. 값을 만들어 가는 단계에서는 맞지만, 이미 컬렉션 안에 자리 잡은 값을 고치는 데는 맞지 않습니다. 같은 `self`라도 **값이 어디에 살고 있는가**에 따라 맞기도 하고 틀리기도 합니다.
+
+    시그니처를 고를 때 묻는 것은 두 가지입니다. 이 값을 읽는가, 바꾸는가, 끝내는가. 그리고 받은 인자를 읽고 마는가, 가지고 있는가.
+  en: |-
+    **B is right.** Decide the two parts of the signature separately.
+
+    **The first parameter: what does this method do to the `User`?**
+
+    | | Result |
+    |---|---|
+    | `&self` (C) | cannot change a field. The body does not compile |
+    | `self` (A) | `users[0].rename(...)` does not compile. An element cannot be moved out of a `Vec` |
+    | `&mut self` (B, D) | changes it in place and it stays usable |
+
+    **`name`: what does this method do with the string?** It stores it. Storing needs a `String`, and the caller already has a `String` that it will not use again. Taken as a `String`, it becomes the field as it is. Taken as a `&str`, it is copied once more inside.
+
+    A is the shape of the builder seen in lesson 3. That is right while a value is being put together, and wrong for changing a value that already sits in a collection. The same `self` is right or wrong depending on **where the value lives**.
+
+    Choosing a signature comes down to two questions. Does it read this value, change it, or finish it? And does it only read the argument it receives, or keep it?

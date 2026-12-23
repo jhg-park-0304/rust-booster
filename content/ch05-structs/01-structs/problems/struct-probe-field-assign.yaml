@@ -1,0 +1,52 @@
+id: struct-probe-field-assign
+kind: compile
+title:
+  ko: field 하나만 바꾸기
+  en: Changing a single field
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+notes:
+  ko: |-
+    - `struct User { ... }`는 `name`과 `active`라는 값 두 개를 묶은 타입 `User`를 정의합니다.
+    - `User { name: ..., active: ... }`는 그 타입의 값을 만듭니다. `user.active`로 안의 값을 읽습니다.
+  en: |-
+    - `struct User { ... }` defines a type `User` that groups two values, `name` and `active`.
+    - `User { name: ..., active: ... }` creates a value of that type. `user.active` reads a value inside it.
+code: |
+  struct User {
+      name: String,
+      active: bool,
+  }
+
+  fn main() {
+      let user = User {
+          name: String::from("ferris"),
+          active: true,
+      };
+      user.active = false;
+      println!("{} {}", user.name, user.active);
+  }
+expect:
+  compiles: false
+  error: E0594
+  line: 11
+explain:
+  ko: |-
+    `user`가 `let`으로 선언되어 immutable입니다. Rust에서 바꿀 수 있는지는 field마다 정하는 것이 아니라 **binding 전체**에 붙습니다.
+
+    - `let user`: 어느 field도 바꿀 수 없다.
+    - `let mut user`: 모든 field를 바꿀 수 있다.
+
+    일부 field만 바꿀 수 있게 표시하는 방법은 없습니다. rustc는 대입이 일어난 11번째 줄을 지목하고, 7번째 줄을 `let mut user`로 바꾸라고 제안합니다.
+
+    Python의 객체는 어디서든 어느 attribute든 바꿀 수 있습니다. Rust에서는 `let user = ...`를 보면 "이 이름으로는 이 값이 바뀌지 않는다"고 읽을 수 있습니다.
+  en: |-
+    `user` is declared with `let`, so it is immutable. In Rust, whether something can change is not decided field by field; it belongs to **the whole binding**.
+
+    - `let user`: no field can be changed.
+    - `let mut user`: every field can be changed.
+
+    There is no way to mark only some fields as changeable. rustc reports line 11, where the assignment happens, and suggests changing line 7 to `let mut user`.
+
+    A Python object can have any attribute changed from anywhere. In Rust, seeing `let user = ...` tells you that the value does not change through this name.

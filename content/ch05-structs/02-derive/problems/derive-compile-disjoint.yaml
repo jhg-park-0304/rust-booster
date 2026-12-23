@@ -1,0 +1,71 @@
+id: derive-compile-disjoint
+kind: compile
+title:
+  ko: field 두 개를 따로 빌리기
+  en: Borrowing two fields separately
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  struct Player {
+      name: String,
+      score: u32,
+  }
+
+  fn main() {
+      let mut player = Player {
+          name: String::from("ferris"),
+          score: 7,
+      };
+      let name = &player.name;
+      let score = &mut player.score;
+      *score += 3;
+      println!("{} {}", name, player.score);
+  }
+expect:
+  compiles: true
+  stdout: |
+    ferris 10
+explain:
+  ko: |-
+    컴파일되고 `ferris 10`을 출력합니다. `name`이 살아 있는 동안 `&mut`를 만들었는데도 문제가 없는 이유는, 두 borrow가 **서로 다른 field**를 가리키기 때문입니다.
+
+    - 11번째 줄: `player.name`을 읽기용으로 빌린다.
+    - 12번째 줄: `player.score`를 수정용으로 빌린다.
+
+    한 함수 안에서 컴파일러는 struct를 통째로가 아니라 field 단위로 봅니다. `name`을 읽는 것과 `score`를 바꾸는 것은 서로를 방해하지 않습니다.
+
+    이 구분은 **함수 경계를 넘지 못합니다.** 12~13번째 줄을 아래 함수의 호출로 바꾸면 컴파일 에러가 됩니다.
+
+    ```rust
+    fn bump(player: &mut Player) {
+        player.score += 3;
+    }
+
+    let name = &player.name;
+    bump(&mut player);              // 에러: player 전체를 &mut로 빌린다
+    println!("{} {}", name, player.score);
+    ```
+
+    `bump`가 실제로 `score`만 건드려도 마찬가지입니다. 컴파일러는 호출하는 쪽을 검사할 때 본문이 아니라 시그니처만 보고, 시그니처는 `Player` 전체를 수정용으로 빌린다고 말하기 때문입니다. 코드를 함수로 뽑아냈더니 borrow 에러가 생겼다면 대개 이것이 원인입니다.
+  en: |-
+    It compiles and prints `ferris 10`. A `&mut` is created while `name` is still alive, and that is fine because the two borrows point at **different fields**.
+
+    - Line 11: borrows `player.name` for reading.
+    - Line 12: borrows `player.score` for changing.
+
+    Inside one function the compiler looks at a struct field by field, not as a whole. Reading `name` and changing `score` do not get in each other's way.
+
+    This distinction **does not cross a function boundary.** Replace lines 12 and 13 with a call to the function below and it becomes a compile error.
+
+    ```rust
+    fn bump(player: &mut Player) {
+        player.score += 3;
+    }
+
+    let name = &player.name;
+    bump(&mut player);              // error: borrows the whole player as &mut
+    println!("{} {}", name, player.score);
+    ```
+
+    That holds even though `bump` really touches only `score`. When checking the caller, the compiler looks at the signature and not the body, and the signature says the whole `Player` is borrowed for changing. When extracting code into a function produces a borrow error, this is usually the cause.

@@ -1,0 +1,17 @@
+id: ch05-structs
+title:
+  ko: struct 정의와 instance
+  en: Defining structs and creating instances
+book:
+  section: "5.1"
+  url: https://doc.rust-lang.org/book/ch05-01-defining-structs.html
+probes:
+  - struct-probe-field-assign
+problems:
+  - struct-trace-update
+  - struct-compile-update-move
+  - struct-compile-partial-move
+  - struct-compile-missing-field
+  - struct-compile-tuple-struct
+  - struct-compile-ref-field
+  - struct-fix-settings

@@ -1,0 +1,51 @@
+id: struct-compile-partial-move
+kind: compile
+title:
+  ko: field 하나를 꺼낸 뒤
+  en: After taking one field out
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  struct Player {
+      name: String,
+      score: u32,
+  }
+
+  fn main() {
+      let player = Player {
+          name: String::from("ferris"),
+          score: 7,
+      };
+      let name = player.name;
+      println!("{} {}", name, player.score);
+  }
+expect:
+  compiles: true
+  stdout: |
+    ferris 7
+explain:
+  ko: |-
+    컴파일되고 `ferris 7`을 출력합니다. 11번째 줄은 `player` 전체가 아니라 **`name` field 하나만** move합니다. 그 뒤의 상태는 이렇습니다.
+
+    | | 쓸 수 있는가 |
+    |---|---|
+    | `player.name` | 아니오. `name`으로 move되었다 |
+    | `player.score` | 예 |
+    | `player` 전체 | 아니오 |
+
+    `player` 전체를 쓰는 코드, 예를 들어 `show(&player)`를 12번째 줄 앞에 넣으면 "partially moved value"라는 에러가 납니다. field 하나가 빠진 struct는 통째로는 쓸 수 없습니다.
+
+    이런 코드는 컴파일되지만 리뷰에서는 의도를 물어볼 만합니다. `player`를 이후에 다시 쓸 생각이었다면 `let name = &player.name;`으로 빌려야 하고, 이 뒤로 `player`가 필요 없다면 지금 그대로가 맞습니다.
+  en: |-
+    It compiles and prints `ferris 7`. Line 11 moves **only the `name` field**, not the whole `player`. The state afterwards is:
+
+    | | Usable? |
+    |---|---|
+    | `player.name` | no. It moved into `name` |
+    | `player.score` | yes |
+    | `player` as a whole | no |
+
+    Code that uses the whole `player`, for example `show(&player)` placed before line 12, fails with a "partially moved value" error. A struct with one field missing cannot be used as a whole.
+
+    Code like this compiles, yet in a review it is worth asking what was intended. If `player` was meant to be used again later, borrow with `let name = &player.name;`. If `player` is not needed after this, the code is right as it stands.

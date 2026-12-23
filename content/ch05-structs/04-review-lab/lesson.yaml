@@ -1,0 +1,13 @@
+id: ch05-review-lab
+title:
+  ko: 리뷰 실습
+  en: Review lab
+kind: lab
+book:
+  section: "5"
+  url: https://doc.rust-lang.org/book/ch05-00-structs.html
+problems:
+  - structs-lab-compare-summary
+  - structs-lab-compare-close
+  - structs-lab-review-cart
+  - structs-lab-design-rename

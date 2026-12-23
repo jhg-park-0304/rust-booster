@@ -1,0 +1,72 @@
+id: derive-compile-ref-mutate
+kind: compile
+title:
+  ko: 너비를 두 배로
+  en: Doubling the width
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  struct Rectangle {
+      width: u32,
+      height: u32,
+  }
+
+  fn double_width(rect: &Rectangle) {
+      rect.width *= 2;
+  }
+
+  fn main() {
+      let mut rect = Rectangle { width: 30, height: 50 };
+      double_width(&rect);
+      println!("{} {}", rect.width, rect.height);
+  }
+expect:
+  compiles: false
+  error: E0594
+  line: 7
+explain:
+  ko: |-
+    `main`의 `rect`는 `let mut`이지만, `double_width`가 받은 것은 `&Rectangle`, 즉 **읽기용 reference**입니다. 그것을 통해서는 어느 field도 바꿀 수 없습니다. 에러는 대입이 일어난 7번째 줄에서 납니다.
+
+    고치려면 두 곳을 함께 바꿉니다.
+
+    ```rust
+    fn double_width(rect: &mut Rectangle) {     // 6번째 줄
+        rect.width *= 2;
+    }
+
+    double_width(&mut rect);                    // 12번째 줄
+    ```
+
+    struct에도 4장의 규칙이 그대로 적용됩니다. 함수가 struct를 받는 방법은 세 가지이고, 시그니처만 보면 그 함수가 무엇을 할 수 있는지 알 수 있습니다.
+
+    | 시그니처 | 함수가 할 수 있는 일 |
+    |---|---|
+    | `rect: &Rectangle` | field를 읽는다 |
+    | `rect: &mut Rectangle` | field를 읽고 바꾼다 |
+    | `rect: Rectangle` | 가져간다. 호출한 쪽은 더 쓸 수 없다 |
+
+    `rect.width`에는 `*`가 없습니다. reference를 통해 field에 접근할 때는 `(*rect).width`라고 쓰지 않아도 됩니다.
+  en: |-
+    `rect` in `main` is `let mut`, but what `double_width` received is a `&Rectangle`, a **read-only reference**. No field can be changed through it. The error is on line 7, where the assignment happens.
+
+    The fix changes two places together.
+
+    ```rust
+    fn double_width(rect: &mut Rectangle) {     // line 6
+        rect.width *= 2;
+    }
+
+    double_width(&mut rect);                    // line 12
+    ```
+
+    The rules of chapter 4 apply to structs unchanged. A function can receive a struct in three ways, and the signature alone tells you what the function is able to do.
+
+    | Signature | What the function can do |
+    |---|---|
+    | `rect: &Rectangle` | read fields |
+    | `rect: &mut Rectangle` | read and change fields |
+    | `rect: Rectangle` | take it. The caller can no longer use it |
+
+    There is no `*` in `rect.width`. Reaching a field through a reference does not require writing `(*rect).width`.

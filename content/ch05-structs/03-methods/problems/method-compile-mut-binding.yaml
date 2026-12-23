@@ -1,0 +1,55 @@
+id: method-compile-mut-binding
+kind: compile
+title:
+  ko: tick을 호출하는 줄
+  en: The line that calls tick
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  struct Counter {
+      count: u32,
+  }
+
+  impl Counter {
+      fn tick(&mut self) {
+          self.count += 1;
+      }
+  }
+
+  fn main() {
+      let counter = Counter { count: 0 };
+      counter.tick();
+      println!("{}", counter.count);
+  }
+expect:
+  compiles: false
+  error: E0596
+  line: 13
+explain:
+  ko: |-
+    13번째 줄에는 `&mut`가 보이지 않지만, `counter.tick()`은 컴파일러가 이렇게 바꿔서 처리합니다.
+
+    ```rust
+    Counter::tick(&mut counter);
+    ```
+
+    `tick`이 `&mut self`를 받으므로, 컴파일러가 호출하는 쪽에 `&mut`를 **자동으로** 붙입니다. 그런데 `counter`는 `let`으로 선언되어 `&mut`로 빌릴 수 없습니다. 메시지도 "cannot borrow `counter` as mutable"입니다. 12번째 줄을 `let mut counter`로 바꾸면 됩니다.
+
+    4장에서는 함수가 값을 바꾸려면 호출하는 줄에 `&mut x`를 직접 써야 했습니다. method 호출에서는 그 표시가 사라집니다. `a.f()`가 `a`를 바꾸는지는 두 곳에서 확인합니다.
+
+    - `f`의 시그니처가 `&mut self`인가.
+    - `a`가 `let mut`인가. `let`이면 `&mut self` method는 호출할 수 없으므로, 적어도 그 이름으로는 값이 바뀌지 않는다.
+  en: |-
+    No `&mut` is visible on line 13, but the compiler handles `counter.tick()` by rewriting it like this.
+
+    ```rust
+    Counter::tick(&mut counter);
+    ```
+
+    Because `tick` takes `&mut self`, the compiler adds the `&mut` on the caller's side **automatically**. But `counter` is declared with `let`, so it cannot be borrowed as `&mut`. The message says exactly that: "cannot borrow `counter` as mutable". Changing line 12 to `let mut counter` fixes it.
+
+    In chapter 4, a function that changed a value needed `&mut x` written on the calling line. In a method call that mark disappears. Whether `a.f()` changes `a` is checked in two places.
+
+    - Does the signature of `f` take `&mut self`?
+    - Is `a` declared `let mut`? With `let`, a `&mut self` method cannot be called, so at least the value does not change through that name.

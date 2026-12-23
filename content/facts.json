@@ -131,6 +131,94 @@
         "stdout": "9 [3, 4, 5]"
       }
     },
+    "derive-compile-clone-not-copy": {
+      "hash": "5aa7494327ad89dc",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 13,
+        "relatedLines": [
+          {
+            "line": 12,
+            "label": "value moved here"
+          },
+          {
+            "line": 8,
+            "label": "move occurs because `a` has type `User`, which does not implement the `Copy` trait"
+          }
+        ],
+        "rendered": "error[E0382]: borrow of moved value: `a`\n  --> main.rs:13:16\n   |\n 8 |     let a = User {\n   |         - move occurs because `a` has type `User`, which does not implement the `Copy` trait\n...\n12 |     let b = a;\n   |             - value moved here\n13 |     println!(\"{a:?} {b:?}\");\n   |                ^ value borrowed here after move\n   |\nhelp: consider cloning the value if the performance cost is acceptable\n   |\n12 |     let b = a.clone();\n   |              ++++++++"
+      }
+    },
+    "derive-compile-dbg-move": {
+      "hash": "4f79a831748f35d4",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 10,
+        "relatedLines": [
+          {
+            "line": 8,
+            "label": "move occurs because `rect` has type `Rectangle`, which does not implement the `Copy` trait"
+          }
+        ],
+        "rendered": "error[E0382]: use of moved value: `rect`\n  --> main.rs:10:33\n   |\n 8 |     let rect = Rectangle { width: 30, height: 50 };\n   |         ---- move occurs because `rect` has type `Rectangle`, which does not implement the `Copy` trait\n 9 |     dbg!(rect);\n   |     ---------- value moved here\n10 |     println!(\"{}\", rect.width * rect.height);\n   |                                 ^^^^^^^^^^^ value used here after move\n   |\nhelp: consider borrowing instead of transferring ownership\n   |\n 9 |     dbg!(&rect);\n   |          +"
+      }
+    },
+    "derive-compile-disjoint": {
+      "hash": "6abcb4e9c57227e1",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "ferris 10"
+      }
+    },
+    "derive-compile-ref-mutate": {
+      "hash": "9e4ff9c039250255",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0594",
+        "primaryLine": 7,
+        "relatedLines": [],
+        "rendered": "error[E0594]: cannot assign to `rect.width`, which is behind a `&` reference\n --> main.rs:7:5\n  |\n7 |     rect.width *= 2;\n  |     ^^^^^^^^^^^^^^^ `rect` is a `&` reference, so it cannot be written to\n  |\nhelp: consider changing this to be a mutable reference\n  |\n6 | fn double_width(rect: &mut Rectangle) {\n  |                        +++"
+      }
+    },
+    "derive-fix-area": {
+      "hash": "8f7ecd4d373dd22b",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0382]: borrow of moved value: `rect`\n  --> main.rs:13:26\n   |\n11 |     let rect = Rectangle { width: 30, height: 50 };\n   |         ---- move occurs because `rect` has type `Rectangle`, which does not implement the `Copy` trait\n12 |     println!(\"area {}\", area(rect));\n   |                              ---- value moved here\n13 |     println!(\"width {}\", rect.width);\n   |                          ^^^^^^^^^^ value borrowed here after move\n   |\nnote: consider changing this parameter type in function `area` to borrow instead if owning the value isn't necessary\n  --> main.rs:6:15\n   |\n 6 | fn area(rect: Rectangle) -> u32 {\n   |    ----       ^^^^^^^^^ this parameter takes ownership of the value\n   |    |\n   |    in this function\nnote: if `Rectangle` implemented `Clone`, you could clone the value\n  --> main.rs:1:1\n   |\n 1 | struct Rectangle {\n   | ^^^^^^^^^^^^^^^^ consider implementing `Clone` for this type\n...\n12 |     println!(\"area {}\", area(rect));\n   |                              ---- you could clone this value"
+      }
+    },
+    "derive-probe-display": {
+      "hash": "555a08db05e7eb42",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 8,
+        "relatedLines": [],
+        "rendered": "error[E0277]: `Rectangle` doesn't implement `std::fmt::Display`\n --> main.rs:8:15\n  |\n8 |     println!(\"{rect}\");\n  |               ^^^^^^ `Rectangle` cannot be formatted with the default formatter\n  |\nhelp: the trait `std::fmt::Display` is not implemented for `Rectangle`\n --> main.rs:1:1\n  |\n1 | struct Rectangle {\n  | ^^^^^^^^^^^^^^^^\n  = note: in format strings you may be able to use `{:?}` (or {:#?} for pretty-print) instead"
+      }
+    },
+    "derive-trace-copy": {
+      "hash": "7c088939cef3378a",
+      "facts": {
+        "kind": "trace",
+        "stdout": "Point { x: 1, y: 2 }\nPoint { x: 11, y: 2 }\n4"
+      }
+    },
+    "derive-trace-debug": {
+      "hash": "5e7781c8edacc8de",
+      "facts": {
+        "kind": "trace",
+        "stdout": "User { name: \"ferris\", age: 3 }\nferris 3"
+      }
+    },
     "flow-compile-if-no-else": {
       "hash": "efc41446e2c9b1ee",
       "facts": {
@@ -306,6 +394,126 @@
       "hash": "44ceecd5b6d60d42",
       "facts": {
         "kind": "review"
+      }
+    },
+    "method-compile-assoc": {
+      "hash": "70c55164a1b316a1",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0599",
+        "primaryLine": 18,
+        "relatedLines": [
+          {
+            "line": 1,
+            "label": "method `square` not found for this struct"
+          }
+        ],
+        "rendered": "error[E0599]: no method named `square` found for struct `Rectangle` in the current scope\n  --> main.rs:18:23\n   |\n 1 | struct Rectangle {\n   | ---------------- method `square` not found for this struct\n...\n18 |     let square = rect.square(5);\n   |                       ^^^^^^ this is an associated function, not a method\n   |\n   = note: found the following associated functions; to be used as methods, functions must have a `self` parameter\nnote: the candidate is defined in an impl for the type `Rectangle`\n  --> main.rs:7:5\n   |\n 7 |     fn square(size: u32) -> Self {\n   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nhelp: use associated function syntax instead\n   |\n18 -     let square = rect.square(5);\n18 +     let square = Rectangle::square(5);\n   |"
+      }
+    },
+    "method-compile-borrow-across": {
+      "hash": "9d878edb8f8ca843",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0502",
+        "primaryLine": 20,
+        "relatedLines": [
+          {
+            "line": 19,
+            "label": "immutable borrow occurs here"
+          },
+          {
+            "line": 21,
+            "label": "immutable borrow later used here"
+          }
+        ],
+        "rendered": "error[E0502]: cannot borrow `inbox` as mutable because it is also borrowed as immutable\n  --> main.rs:20:5\n   |\n19 |     let first = inbox.first();\n   |                 ----- immutable borrow occurs here\n20 |     inbox.clear();\n   |     ^^^^^^^^^^^^^ mutable borrow occurs here\n21 |     println!(\"{first}\");\n   |                ----- immutable borrow later used here"
+      }
+    },
+    "method-compile-builder": {
+      "hash": "c4bdce63cd0e0222",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "example.com 3"
+      }
+    },
+    "method-compile-mut-binding": {
+      "hash": "ce70abe2479e5458",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0596",
+        "primaryLine": 13,
+        "relatedLines": [],
+        "rendered": "error[E0596]: cannot borrow `counter` as mutable, as it is not declared as mutable\n  --> main.rs:13:5\n   |\n13 |     counter.tick();\n   |     ^^^^^^^ cannot borrow as mutable\n   |\nhelp: consider changing this to be mutable\n   |\n12 |     let mut counter = Counter { count: 0 };\n   |         +++"
+      }
+    },
+    "method-fix-deposit": {
+      "hash": "164bc79334a672ab",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0594]: cannot assign to `self.balance`, which is behind a `&` reference\n --> main.rs:7:9\n  |\n7 |         self.balance += amount;\n  |         ^^^^^^^^^^^^^^^^^^^^^^ `self` is a `&` reference, so it cannot be written to\n  |\nhelp: consider changing this to be a mutable reference\n  |\n6 |     fn deposit(&mut self, amount: i64) {\n  |                 +++"
+      }
+    },
+    "method-panic-average": {
+      "hash": "68ce554d4077c70f",
+      "facts": {
+        "kind": "panic",
+        "cases": {
+          "two-values": {
+            "panics": false,
+            "stdout": "15"
+          },
+          "empty": {
+            "panics": true,
+            "stdout": "",
+            "message": "attempt to divide by zero"
+          },
+          "zeros": {
+            "panics": false,
+            "stdout": "0"
+          },
+          "two-large": {
+            "panics": true,
+            "stdout": "",
+            "message": "attempt to add with overflow"
+          },
+          "one-max": {
+            "panics": false,
+            "stdout": "4294967295"
+          }
+        }
+      }
+    },
+    "method-probe-self-twice": {
+      "hash": "de12f63f4c2cf780",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 16,
+        "relatedLines": [
+          {
+            "line": 15,
+            "label": "`ticket` moved due to this method call"
+          },
+          {
+            "line": 12,
+            "label": "move occurs because `ticket` has type `Ticket`, which does not implement the `Copy` trait"
+          }
+        ],
+        "rendered": "error[E0382]: use of moved value: `ticket`\n  --> main.rs:16:20\n   |\n12 |     let ticket = Ticket {\n   |         ------ move occurs because `ticket` has type `Ticket`, which does not implement the `Copy` trait\n...\n15 |     println!(\"{}\", ticket.redeem());\n   |                           -------- `ticket` moved due to this method call\n16 |     println!(\"{}\", ticket.redeem());\n   |                    ^^^^^^ value used here after move\n   |\nnote: `Ticket::redeem` takes ownership of the receiver `self`, which moves `ticket`\n  --> main.rs:6:15\n   |\n 6 |     fn redeem(self) -> String {\n   |               ^^^^"
+      }
+    },
+    "method-trace-counter": {
+      "hash": "74ff121e5e95e371",
+      "facts": {
+        "kind": "trace",
+        "stdout": "4 6\n6 8"
       }
     },
     "move-compile-branch": {
@@ -503,6 +711,113 @@
       "facts": {
         "kind": "trace",
         "stdout": "[hello] [big world] 3"
+      }
+    },
+    "struct-compile-missing-field": {
+      "hash": "023aa8c1f522e5d8",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0063",
+        "primaryLine": 7,
+        "relatedLines": [],
+        "rendered": "error[E0063]: missing field `y` in initializer of `Point`\n --> main.rs:7:18\n  |\n7 |     let origin = Point { x: 0 };\n  |                  ^^^^^ missing `y`"
+      }
+    },
+    "struct-compile-partial-move": {
+      "hash": "7831dd3178a7af23",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "ferris 7"
+      }
+    },
+    "struct-compile-ref-field": {
+      "hash": "2fe56e119b0c5a1f",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0106",
+        "primaryLine": 2,
+        "relatedLines": [],
+        "rendered": "error[E0106]: missing lifetime specifier\n --> main.rs:2:11\n  |\n2 |     name: &str,\n  |           ^ expected named lifetime parameter\n  |\nhelp: consider introducing a named lifetime parameter\n  |\n1 ~ struct User<'a> {\n2 ~     name: &'a str,\n  |"
+      }
+    },
+    "struct-compile-tuple-struct": {
+      "hash": "5c58eb61120e35c2",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 11,
+        "relatedLines": [],
+        "rendered": "error[E0308]: arguments to this function are incorrect\n  --> main.rs:11:20\n   |\n11 |     println!(\"{}\", speed(time, distance));\n   |                    ^^^^^ ----  -------- expected `Seconds`, found `Meters`\n   |                          |\n   |                          expected `Meters`, found `Seconds`\n   |\nnote: function defined here\n  --> main.rs:4:4\n   |\n 4 | fn speed(distance: Meters, time: Seconds) -> f64 {\n   |    ^^^^^\nhelp: swap these arguments\n   |\n11 -     println!(\"{}\", speed(time, distance));\n11 +     println!(\"{}\", speed(distance, time));\n   |"
+      }
+    },
+    "struct-compile-update-move": {
+      "hash": "deac3d33619a55f7",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 17,
+        "relatedLines": [
+          {
+            "line": 13,
+            "label": "value moved here"
+          }
+        ],
+        "rendered": "error[E0382]: borrow of moved value: `first.name`\n  --> main.rs:17:23\n   |\n13 |       let second = User {\n   |  __________________-\n14 | |         email: String::from(\"crab@example.com\"),\n15 | |         ..first\n16 | |     };\n   | |_____- value moved here\n17 |       println!(\"{} {}\", first.name, second.email);\n   |                         ^^^^^^^^^^ value borrowed here after move\n   |\n   = note: move occurs because `first.name` has type `String`, which does not implement the `Copy` trait"
+      }
+    },
+    "struct-fix-settings": {
+      "hash": "0166d1cdeda08b82",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0382]: borrow of moved value: `defaults.theme`\n  --> main.rs:16:23\n   |\n11 |       let large = Settings {\n   |  _________________-\n12 | |         font_size: 20,\n13 | |         ..defaults\n14 | |     };\n   | |_____- value moved here\n15 |       println!(\"{} {}\", large.theme, large.font_size);\n16 |       println!(\"{} {}\", defaults.theme, defaults.font_size);\n   |                         ^^^^^^^^^^^^^^ value borrowed here after move\n   |\n   = note: move occurs because `defaults.theme` has type `String`, which does not implement the `Copy` trait"
+      }
+    },
+    "struct-probe-field-assign": {
+      "hash": "2b47b3c6018e2405",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0594",
+        "primaryLine": 11,
+        "relatedLines": [],
+        "rendered": "error[E0594]: cannot assign to `user.active`, as `user` is not declared as mutable\n  --> main.rs:11:5\n   |\n11 |     user.active = false;\n   |     ^^^^^^^^^^^^^^^^^^^ cannot assign\n   |\nhelp: consider changing this to be mutable\n   |\n 7 |     let mut user = User {\n   |         +++"
+      }
+    },
+    "struct-trace-update": {
+      "hash": "bfce4706b41052f1",
+      "facts": {
+        "kind": "trace",
+        "stdout": "localhost 8081 true\n8080 false"
+      }
+    },
+    "structs-lab-compare-close": {
+      "hash": "f252f89c3c1f197f",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "structs-lab-compare-summary": {
+      "hash": "c03c659394bb0c65",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "structs-lab-design-rename": {
+      "hash": "0dc57dac362d4402",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "structs-lab-review-cart": {
+      "hash": "4187969652499e19",
+      "facts": {
+        "kind": "review"
       }
     },
     "types-compile-index": {

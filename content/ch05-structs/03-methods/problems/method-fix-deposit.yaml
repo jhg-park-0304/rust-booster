@@ -1,0 +1,69 @@
+id: method-fix-deposit
+kind: fix
+title:
+  ko: 입금하는 method
+  en: A method that deposits
+prompt:
+  ko: |-
+    `deposit`은 계좌의 잔액을 `amount`만큼 늘려야 합니다. 이 코드는 컴파일되지 않습니다. 고쳐서 아래 내용이 출력되게 하세요.
+  en: |-
+    `deposit` should increase the account balance by `amount`. This code does not compile. Fix it so that it prints the output below.
+code: |
+  struct Account {
+      balance: i64,
+  }
+
+  impl Account {
+      fn deposit(&self, amount: i64) {
+          self.balance += amount;
+      }
+  }
+
+  fn main() {
+      let mut account = Account { balance: 100 };
+      account.deposit(50);
+      println!("{}", account.balance);
+  }
+starter:
+  error: E0594
+expect:
+  stdout: |
+    150
+solution: |
+  struct Account {
+      balance: i64,
+  }
+
+  impl Account {
+      fn deposit(&mut self, amount: i64) {
+          self.balance += amount;
+      }
+  }
+
+  fn main() {
+      let mut account = Account { balance: 100 };
+      account.deposit(50);
+      println!("{}", account.balance);
+  }
+require:
+  - pattern: 'account\.deposit\(50\)'
+    message:
+      ko: "`main`의 `account.deposit(50);` 호출은 그대로 두어야 합니다."
+      en: "The call `account.deposit(50);` in `main` has to stay as it is."
+explain:
+  ko: |-
+    6번째 줄의 `&self`를 `&mut self`로 바꾸면 됩니다. `&self`는 읽기용 borrow라서 7번째 줄처럼 field에 대입할 수 없습니다.
+
+    rustc는 대입이 일어난 7번째 줄을 지목하면서 6번째 줄의 시그니처를 바꾸라고 제안합니다. 여기서도 에러가 표시된 줄과 고쳐야 할 줄이 다릅니다.
+
+    `main`은 고칠 것이 없습니다. `account`는 이미 `let mut`이고, 호출하는 줄 `account.deposit(50)`은 `&self`일 때나 `&mut self`일 때나 똑같이 생겼습니다. 컴파일러가 시그니처를 보고 `&account` 또는 `&mut account`를 넣어 주기 때문입니다.
+
+    method를 쓸 때 첫 매개변수를 고르는 순서는 이렇습니다. 읽기만 하면 `&self`, 바꾸면 `&mut self`, 값을 소비하거나 다른 것으로 바꿔 돌려주면 `self`. 필요한 것보다 강한 것을 고르면 호출하는 쪽이 불필요한 제약을 받습니다.
+  en: |-
+    Change `&self` on line 6 to `&mut self`. `&self` is a borrow for reading, so a field cannot be assigned to as on line 7.
+
+    rustc reports line 7, where the assignment happens, and suggests changing the signature on line 6. Here too, the line an error is reported on and the line to fix differ.
+
+    Nothing in `main` needs fixing. `account` is already `let mut`, and the calling line `account.deposit(50)` looks the same for `&self` and for `&mut self`, because the compiler reads the signature and puts in `&account` or `&mut account`.
+
+    When writing a method, choose the first parameter in this order: `&self` if it only reads, `&mut self` if it changes something, `self` if it consumes the value or turns it into something else. Choosing something stronger than needed puts needless constraints on the caller.
