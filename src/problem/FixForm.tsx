@@ -1,0 +1,99 @@
+import { RotateCcw } from 'lucide-react';
+import { useState } from 'react';
+import type { FixProblem } from '../../shared/types.ts';
+import { CodeEditor } from '../components/CodeEditor.tsx';
+import { InlineCode } from '../components/InlineCode.tsx';
+import { Terminal } from '../components/Terminal.tsx';
+import { useApp } from '../state.tsx';
+import type { FormProps } from './ProblemView.tsx';
+
+export function FixForm({ problem, step, busy, onSubmit }: FormProps<FixProblem>) {
+  const { t } = useApp();
+  const { state } = step;
+  const answered = state?.answer.kind === 'fix' ? state.answer : undefined;
+  const detail = state?.result.detail.kind === 'fix' ? state.result.detail : undefined;
+  const solved = state?.result.status === 'correct';
+  const [code, setCode] = useState(answered?.code ?? problem.code);
+
+  let message: string | undefined;
+  if (detail && !solved) {
+    const { run } = detail;
+    if (!run.compiled) message = t('fixCompileFailed');
+    else if (run.timedOut) message = t('timedOut');
+    else if (run.panicked) message = t('fixPanicked');
+    else if (!detail.stdoutMatches) message = t('fixWrongOutput');
+    else message = t('fixViolations');
+  }
+
+  return (
+    <>
+      <div className="fix-grid">
+        <div>
+          <CodeEditor value={code} onChange={setCode} label={t('fixEditorLabel')} readOnly={solved} />
+        </div>
+        <div className="fix-side">
+          <Terminal label={t('expectedOutput')}>{problem.expectedStdout}</Terminal>
+          {problem.constraints.length > 0 && (
+            <div className="constraints">
+              <h3>{t('constraints')}</h3>
+              <ul>
+                {problem.constraints.map((c) => (
+                  <li key={c}>
+                    <InlineCode>{c}</InlineCode>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {!solved && (
+        <div className="answer-actions">
+          <button
+            type="button"
+            className="button button-primary"
+            disabled={busy || !code.trim()}
+            onClick={() => onSubmit({ kind: 'fix', code })}
+          >
+            {busy ? t('running') : t('runAndSubmit')}
+          </button>
+          <button
+            type="button"
+            className="button button-quiet"
+            disabled={busy || code === problem.code}
+            onClick={() => setCode(problem.code)}
+          >
+            <RotateCcw size={14} aria-hidden />
+            {t('resetCode')}
+          </button>
+          {state && <span className="attempts">{t('attempts', { n: state.attempts })}</span>}
+        </div>
+      )}
+
+      {detail && !solved && (
+        <div className="fix-feedback" role="status">
+          <p className="fix-message">{message}</p>
+          {detail.violations.length > 0 && (
+            <ul className="violations">
+              {detail.violations.map((v) => (
+                <li key={v}>
+                  <InlineCode>{v}</InlineCode>
+                </li>
+              ))}
+            </ul>
+          )}
+          {!detail.run.compiled ? (
+            <Terminal label={t('compileError')} tone="error">
+              {detail.run.rendered}
+            </Terminal>
+          ) : (
+            <Terminal label={t('programOutput')} tone={detail.stdoutMatches ? 'ok' : 'error'}>
+              {(detail.run.stdout + detail.run.stderr).trimEnd() || t('noOutput')}
+            </Terminal>
+          )}
+        </div>
+      )}
+    </>
+  );
+}

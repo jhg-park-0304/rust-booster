@@ -1,0 +1,6 @@
+node_modules/
+dist/
+# Your answers and settings live here.
+.data/
+*.log
+.DS_Store
