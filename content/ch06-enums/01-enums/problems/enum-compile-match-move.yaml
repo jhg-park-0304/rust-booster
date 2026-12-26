@@ -1,0 +1,74 @@
+id: enum-compile-match-move
+kind: compile
+title:
+  ko: 같은 값을 두 번 match하기
+  en: Matching the same value twice
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  enum Message {
+      Text(String),
+      Quit,
+  }
+
+  fn main() {
+      let message = Message::Text(String::from("hi"));
+      match message {
+          Message::Text(text) => println!("first: {text}"),
+          Message::Quit => println!("first: quit"),
+      }
+      match message {
+          Message::Text(text) => println!("second: {text}"),
+          Message::Quit => println!("second: quit"),
+      }
+  }
+expect:
+  compiles: false
+  error: E0382
+  line: 13
+explain:
+  ko: |-
+    9번째 줄의 pattern `Message::Text(text)`는 variant 안의 `String`을 `text`라는 **새 변수로 move**합니다. `let text = ...`로 꺼낸 것과 같습니다. 첫 번째 `match`가 끝나면 `message` 안의 문자열은 이미 없습니다.
+
+    에러가 표시되는 곳은 12번째 줄의 `match message`가 아니라 13번째 줄의 `text`입니다. `match message` 자체는 값을 가져가지 않습니다. 값을 가져가는 것은 **pattern 안의 이름**입니다. 그래서 두 번째 `match`에서 문자열을 다시 꺼내려는 13번째 줄이 문제가 됩니다.
+
+    읽기만 할 것이면 빌려서 `match`합니다.
+
+    ```rust
+    match &message {
+        Message::Text(text) => println!("first: {text}"),   // text는 &String
+        Message::Quit => println!("first: quit"),
+    }
+    ```
+
+    `match &message`로 쓰면 pattern 안의 이름은 값이 아니라 reference를 받고, `message`는 그대로 남습니다.
+
+    | | `text`의 타입 | `match` 뒤의 `message` |
+    |---|---|---|
+    | `match message` | `String` | 문자열이 빠져나갔다 |
+    | `match &message` | `&String` | 그대로다 |
+
+    rustc가 제안하는 `ref text`는 같은 일을 하는 예전 문법입니다. 지금은 `match &message`로 쓰는 것이 보통입니다.
+  en: |-
+    The pattern `Message::Text(text)` on line 9 **moves** the `String` inside the variant **into a new variable**, `text`. It is the same as taking it out with `let text = ...`. Once the first `match` ends, the string inside `message` is gone.
+
+    The error is reported not at `match message` on line 12 but at `text` on line 13. `match message` by itself does not take the value. What takes a value is **a name inside a pattern**. So line 13, which tries to take the string out again in the second `match`, is the problem.
+
+    To only read, match on a borrow.
+
+    ```rust
+    match &message {
+        Message::Text(text) => println!("first: {text}"),   // text is a &String
+        Message::Quit => println!("first: quit"),
+    }
+    ```
+
+    Written as `match &message`, the names in the patterns receive references, not values, and `message` stays as it was.
+
+    | | Type of `text` | `message` after the `match` |
+    |---|---|---|
+    | `match message` | `String` | the string has been taken out |
+    | `match &message` | `&String` | unchanged |
+
+    The `ref text` that rustc suggests is older syntax that does the same thing. Writing `match &message` is the usual way now.

@@ -1,0 +1,77 @@
+id: use-compile-same-name
+kind: compile
+title:
+  ko: 같은 이름 둘
+  en: Two of the same name
+prompt:
+  ko: '`main.rs`가 `circle`의 `area`와 `square`의 `area`를 둘 다 `use`로 가져옵니다. 쓰는 것은 한 번뿐입니다. 네 파일을 열어 보세요. 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.'
+  en: '`main.rs` brings in both `area` of `circle` and `area` of `square` with `use`. It calls `area` only once. Open the four files. Does it compile? If not, pick the line rustc reports the error on.'
+files:
+  - path: src/main.rs
+    code: |
+      mod shapes;
+
+      use shapes::circle::area;
+      use shapes::square::area;
+
+      fn main() {
+          println!("{}", area(3));
+      }
+  - path: src/shapes.rs
+    code: |
+      pub mod circle;
+      pub mod square;
+  - path: src/shapes/circle.rs
+    code: |
+      pub fn area(r: u32) -> u32 {
+          3 * r * r
+      }
+  - path: src/shapes/square.rs
+    code: |
+      pub fn area(side: u32) -> u32 {
+          side * side
+      }
+expect:
+  compiles: false
+  error: E0252
+  file: src/main.rs
+  line: 4
+explain:
+  ko: |-
+    컴파일되지 않습니다. rustc는 `src/main.rs`의 4번째 줄을 지목합니다. `area`라는 이름이 이 module에 이미 있습니다.
+
+    `use`는 module에 이름을 만드는 일이고, 한 module 안에 같은 이름이 둘 있을 수 없습니다. 에러는 `area(3)`을 부르는 7번째 줄이 아니라 **두 번째 `use` 줄**에서 납니다. 부르지 않아도 에러입니다.
+
+    Python은 다릅니다. `from circle import area` 다음에 `from square import area`를 적으면 뒤의 것이 앞의 것을 조용히 덮어씁니다. Rust에서는 그런 일이 일어나지 않습니다.
+
+    고치는 방법은 둘입니다.
+
+    ```rust
+    use shapes::square::area as square_area;   // 1. 한쪽에 다른 이름을 붙인다
+    ```
+
+    ```rust
+    use shapes::{circle, square};              // 2. 부모 module을 가져와서
+    // circle::area(3), square::area(3)        //    쓸 때 구분한다
+    ```
+
+    함수는 2번처럼 부모 module까지만 가져와 `circle::area(3)`으로 쓰는 것이 Rust의 관례입니다. 부르는 곳에서 어디 것인지 보입니다. struct와 enum은 `use std::collections::HashMap;`처럼 이름까지 가져오는 것이 관례입니다.
+  en: |-
+    It does not compile. rustc reports line 4 of `src/main.rs`: the name `area` already exists in this module.
+
+    `use` creates a name in a module, and one module cannot hold two of the same name. The error is not on line 7, which calls `area(3)`, but on **the second `use` line**. It is an error even if nothing calls it.
+
+    Python differs. `from circle import area` followed by `from square import area` lets the second silently replace the first. That does not happen in Rust.
+
+    There are two ways to fix it.
+
+    ```rust
+    use shapes::square::area as square_area;   // 1. give one of them another name
+    ```
+
+    ```rust
+    use shapes::{circle, square};              // 2. bring in the parent modules
+    // circle::area(3), square::area(3)        //    and tell them apart at the call
+    ```
+
+    For functions, Rust's convention is the second: bring in the parent module and write `circle::area(3)`, so the call shows where the function comes from. For structs and enums the convention is to bring in the name itself, as in `use std::collections::HashMap;`.

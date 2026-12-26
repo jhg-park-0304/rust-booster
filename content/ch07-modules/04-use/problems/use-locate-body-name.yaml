@@ -1,0 +1,45 @@
+id: use-locate-body-name
+kind: locate
+title:
+  ko: 본문의 짧은 이름
+  en: A short name in a function body
+prompt:
+  ko: '`hyperfine`의 `src/main.rs` 73번째 줄은 `ExportManager::from_cli_arguments(...)`를 부릅니다. 경로 없이 이름만 적혀 있습니다. **`ExportManager`가 정의된 줄**을 찾아 클릭하세요.'
+  en: 'Line 73 of `src/main.rs` in `hyperfine` calls `ExportManager::from_cli_arguments(...)`. Only the name is written, with no path. Find and click **the line where `ExportManager` is defined**.'
+repo: hyperfine
+start:
+  file: src/main.rs
+  line: 73
+find:
+  what: definition
+  file: src/main.rs
+  line: 73
+  name: ExportManager
+expect:
+  file: src/export/mod.rs
+  line: 66
+explain:
+  ko: |-
+    본문에 경로 없이 적힌 이름은 **이 module에 있는 이름**입니다. 이 파일에서 정의했거나, 이 파일의 `use`가 만들었거나 둘 중 하나입니다.
+
+    `main.rs`에는 `struct ExportManager`가 없습니다. 파일 위쪽의 `use` 목록을 보면 13번째 줄에 `use export::ExportManager;`가 있습니다. 여기서부터는 앞 단원과 같습니다. `export`는 root의 23번째 줄 `pub mod export;`가 선언했고 파일은 `src/export/mod.rs`이며, 그 66번째 줄에 `pub struct ExportManager`가 있습니다.
+
+    순서를 정리하면 이렇습니다.
+
+    1. 본문의 이름을 본다.
+    2. 같은 파일에서 그 이름을 정의하는 줄이나 `use` 줄을 찾는다.
+    3. `use` 줄의 경로를 `mod` 선언을 따라 읽는다.
+
+    2번에서 찾지 못하면 glob(`use something::*;`)이거나, 언어가 기본으로 넣어 주는 이름(`Option`, `String`, `Vec`, `println!` 등)입니다.
+  en: |-
+    A name written in a body with no path is **a name in this module**. Either this file defines it, or a `use` in this file created it.
+
+    `main.rs` has no `struct ExportManager`. The `use` list at the top has `use export::ExportManager;` on line 13. From there it is the previous lessons again: `export` is declared by `pub mod export;` on line 23 of the root, its file is `src/export/mod.rs`, and line 66 of that file holds `pub struct ExportManager`.
+
+    The order, spelled out:
+
+    1. Look at the name in the body.
+    2. In the same file, find the line that defines it or the `use` line that creates it.
+    3. Read the path of that `use` line by following `mod` declarations.
+
+    If step 2 finds nothing, the name comes from a glob (`use something::*;`), or it is one the language provides by default (`Option`, `String`, `Vec`, `println!` and so on).

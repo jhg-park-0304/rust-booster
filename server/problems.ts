@@ -14,14 +14,30 @@ import {
   type Status,
   type SubmitResult,
 } from '../shared/types.ts';
-import { compileAndRun, normalizeOutput } from './rust.ts';
-import { INPUT_SLOT, type IssueDef, type ProblemDef, type ProblemFacts } from './schema.ts';
+import { repoView, type Repo } from './repos.ts';
+import { compileAndRun, normalizeOutput, type Source, type SourceFile } from './rust.ts';
+import { ENTRY_FILE, INPUT_SLOT, type IssueDef, type ProblemDef, type ProblemFacts } from './schema.ts';
 
 const MAX_CODE_BYTES = 20_000;
 
 type FactsOf<K extends ProblemFacts['kind']> = Extract<ProblemFacts, { kind: K }>;
 
 export class BadAnswer extends Error {}
+
+/** What rustc is given for a problem: its one file, or its crate. */
+export function sourceOf(def: { code?: string; files?: SourceFile[] }): Source {
+  return def.files ? { files: def.files, entry: ENTRY_FILE } : (def.code ?? '');
+}
+
+/** A multi-file fix with the editable file replaced by `code`. */
+export function fixSource(def: Extract<ProblemDef, { kind: 'fix' }>, code: string): Source {
+  if (!def.files) return code;
+  return { files: def.files.map((f) => (f.path === def.edit ? { ...f, code } : f)), entry: ENTRY_FILE };
+}
+
+function trimFiles(files: SourceFile[] | undefined): SourceFile[] | undefined {
+  return files?.map((f) => ({ path: f.path, code: f.code.trimEnd() }));
+}
 
 function issueView(issue: IssueDef, locale: Locale): ReviewIssue {
   return {
@@ -50,7 +66,7 @@ export function rubricOf(def: ProblemDef, locale: Locale): RubricPoint[] {
   }
 }
 
-export function toPublic(def: ProblemDef, probe: boolean, locale: Locale): Problem {
+export function toPublic(def: ProblemDef, probe: boolean, locale: Locale, repos: Map<string, Repo>): Problem {
   const base = {
     id: def.id,
     stage: STAGE_OF[def.kind],
@@ -62,13 +78,24 @@ export function toPublic(def: ProblemDef, probe: boolean, locale: Locale): Probl
   switch (def.kind) {
     case 'trace':
     case 'compile':
+      return { ...base, kind: def.kind, code: def.code?.trimEnd() ?? '', files: trimFiles(def.files) };
     case 'review':
       return { ...base, kind: def.kind, code: def.code.trimEnd() };
+    case 'locate':
+      return {
+        ...base,
+        kind: 'locate',
+        repo: repoView(repos.get(def.repo)!),
+        start: def.start,
+        name: def.find.what === 'definition' ? def.find.name : undefined,
+      };
     case 'fix':
       return {
         ...base,
         kind: 'fix',
-        code: def.code.trimEnd(),
+        code: (def.files ? def.files.find((f) => f.path === def.edit)!.code : def.code!).trimEnd(),
+        files: trimFiles(def.files),
+        edit: def.edit,
         constraints: [...def.require, ...def.forbid].map((r) => r.message[locale]),
         expectedStdout: def.expect.stdout.trimEnd(),
       };
@@ -99,6 +126,10 @@ export function buildReveal(def: ProblemDef, facts: ProblemFacts, locale: Locale
   switch (def.kind) {
     case 'trace':
       return { kind: 'trace', explain, stdout: (facts as FactsOf<'trace'>).stdout };
+    case 'locate': {
+      const f = facts as FactsOf<'locate'>;
+      return { kind: 'locate', explain, file: f.file, line: f.line, route: f.route };
+    }
     case 'compile': {
       const f = facts as FactsOf<'compile'>;
       return {
@@ -107,6 +138,7 @@ export function buildReveal(def: ProblemDef, facts: ProblemFacts, locale: Locale
         compiles: f.compiles,
         errorCode: f.errorCode,
         primaryLine: f.primaryLine,
+        primaryFile: f.primaryFile,
         relatedLines: f.relatedLines,
         rendered: f.rendered,
         stdout: f.stdout,
@@ -140,9 +172,13 @@ export function buildReveal(def: ProblemDef, facts: ProblemFacts, locale: Locale
   }
 }
 
-export async function runRust(code: string): Promise<RustRun> {
-  if (Buffer.byteLength(code) > MAX_CODE_BYTES) throw new BadAnswer('code is too long');
-  const { compile, run } = await compileAndRun(code);
+export async function runRust(source: Source): Promise<RustRun> {
+  const size =
+    typeof source === 'string'
+      ? Buffer.byteLength(source)
+      : source.files.reduce((n, f) => n + Buffer.byteLength(f.code), 0);
+  if (size > MAX_CODE_BYTES) throw new BadAnswer('code is too long');
+  const { compile, run } = await compileAndRun(source);
   return {
     compiled: compile.ok,
     rendered: compile.rendered,
@@ -169,13 +205,25 @@ export async function check(
       return { status: matches ? 'correct' : 'incorrect', detail: { kind: 'trace', matches } };
     }
 
+    case 'locate': {
+      const f = facts as FactsOf<'locate'>;
+      const fileCorrect = answer.file === f.file;
+      const lineCorrect = fileCorrect && answer.line === f.line;
+      return {
+        status: lineCorrect ? 'correct' : fileCorrect ? 'partial' : 'incorrect',
+        detail: { kind: 'locate', fileCorrect, lineCorrect },
+      };
+    }
+
     case 'compile': {
       const f = facts as FactsOf<'compile'>;
       const verdictCorrect = answer.compiles === f.compiles;
       let line: 'primary' | 'related' | 'wrong' | 'n/a' = 'n/a';
       if (!f.compiles && !answer.compiles) {
-        if (answer.line === f.primaryLine) line = 'primary';
-        else if (f.relatedLines.some((r) => r.line === answer.line)) line = 'related';
+        // Single-file problems carry no file on either side.
+        const at = (file: string | undefined, n: number | undefined) => file === answer.file && n === answer.line;
+        if (at(f.primaryFile, f.primaryLine)) line = 'primary';
+        else if (f.relatedLines.some((r) => at(r.file, r.line))) line = 'related';
         else line = 'wrong';
       }
       const status: Status = !verdictCorrect
@@ -192,7 +240,7 @@ export async function check(
         ...def.require.filter((r) => !new RegExp(r.pattern).test(answer.code)),
         ...def.forbid.filter((r) => new RegExp(r.pattern).test(answer.code)),
       ].map((r) => r.message[locale]);
-      const run = await runRust(answer.code);
+      const run = await runRust(fixSource(def, answer.code));
       const stdoutMatches =
         run.compiled &&
         !run.panicked &&

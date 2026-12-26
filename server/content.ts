@@ -7,8 +7,10 @@ import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 import type { z } from 'zod';
 import type { Locale } from '../shared/types.ts';
+import { loadRepos, RepoError, type Repo } from './repos.ts';
 import {
   ChapterDef,
+  ENTRY_FILE,
   FactsFile,
   INPUT_SLOT,
   LessonDef,
@@ -41,6 +43,7 @@ export interface Content {
   chapters: Chapter[];
   lessons: Map<string, Lesson>;
   problems: Map<string, { def: ProblemDef; lesson: Lesson; probe: boolean }>;
+  repos: Map<string, Repo>;
 }
 
 class ContentError extends Error {}
@@ -69,11 +72,33 @@ function readLocalized(dir: string, stem: string): Record<Locale, string> {
   return { ko: read('ko'), en: read('en') };
 }
 
-function checkProblem(def: ProblemDef, file: string): void {
+function checkProblem(def: ProblemDef, file: string, repos: Map<string, Repo>): void {
   const fail = (msg: string) => {
     throw new ContentError(`${path.relative(ROOT, file)}: ${msg}`);
   };
+
+  if (def.kind === 'trace' || def.kind === 'compile' || def.kind === 'fix') {
+    if ((def.code === undefined) === (def.files === undefined)) fail('set exactly one of code and files');
+    if (def.files) {
+      const paths = def.files.map((f) => f.path);
+      if (new Set(paths).size !== paths.length) fail('files has the same path twice');
+      if (!paths.includes(ENTRY_FILE)) fail(`files must include the crate root ${ENTRY_FILE}`);
+      if (def.kind === 'compile' && !def.expect.compiles && !paths.includes(def.expect.file ?? ''))
+        fail('expect.file must name one of files when expect.compiles is false');
+      if (def.kind === 'fix' && !paths.includes(def.edit ?? '')) fail('edit must name one of files');
+    } else if ((def.kind === 'fix' && def.edit) || (def.kind === 'compile' && def.expect.file)) {
+      fail('edit and expect.file are only for problems with files');
+    }
+  }
+
   switch (def.kind) {
+    case 'locate': {
+      const repo = repos.get(def.repo);
+      if (!repo) return fail(`no repository "${def.repo}" under content/repos`);
+      for (const f of [def.start.file, def.find.file, def.expect.file])
+        if (!repo.files.includes(f)) fail(`${def.repo} has no file "${f}"`);
+      break;
+    }
     case 'compile':
       if (def.expect.compiles && def.expect.stdout === undefined)
         fail('expect.stdout is required when expect.compiles is true');
@@ -99,8 +124,15 @@ export function loadContent(): Content {
   const lessons = new Map<string, Lesson>();
   const problems: Content['problems'] = new Map();
 
+  let repos: Map<string, Repo>;
+  try {
+    repos = loadRepos();
+  } catch (err) {
+    throw err instanceof RepoError ? new ContentError(err.message) : err;
+  }
+
   const chapterDirs = readdirSync(CONTENT_DIR, { withFileTypes: true })
-    .filter((d) => d.isDirectory())
+    .filter((d) => d.isDirectory() && existsSync(path.join(CONTENT_DIR, d.name, 'chapter.yaml')))
     .map((d) => d.name)
     .sort();
 
@@ -136,7 +168,7 @@ export function loadContent(): Content {
         if (problem.id !== problemId)
           throw new ContentError(`${path.relative(ROOT, file)}: id "${problem.id}" must match the file name`);
         if (problems.has(problem.id)) throw new ContentError(`duplicate problem id ${problem.id}`);
-        checkProblem(problem, file);
+        checkProblem(problem, file, repos);
         problems.set(problem.id, { def: problem, lesson, probe });
         return problem;
       };
@@ -148,12 +180,17 @@ export function loadContent(): Content {
     }
     chapters.push(chapter);
   }
-  return { chapters, lessons, problems };
+  return { chapters, lessons, problems, repos };
 }
 
-/** Facts are tied to the exact definition they were measured from. */
-export function hashProblem(def: ProblemDef): string {
-  return createHash('sha256').update(JSON.stringify(def)).digest('hex').slice(0, 16);
+/**
+ * Facts are tied to the exact definition they were measured from, and for a
+ * locate problem also to the repository snapshot and index it was checked in.
+ */
+export function hashProblem(def: ProblemDef, repos: Map<string, Repo>): string {
+  const hash = createHash('sha256').update(JSON.stringify(def));
+  if (def.kind === 'locate') hash.update(repos.get(def.repo)?.stamp ?? '');
+  return hash.digest('hex').slice(0, 16);
 }
 
 export interface Facts {
@@ -173,7 +210,8 @@ export function loadFacts(content: Content): Facts {
   const stale: string[] = [];
   for (const [problemId, { def }] of content.problems) {
     const entry = file.problems[problemId];
-    if (!entry || entry.hash !== hashProblem(def) || entry.facts.kind !== def.kind) stale.push(problemId);
+    if (!entry || entry.hash !== hashProblem(def, content.repos) || entry.facts.kind !== def.kind)
+      stale.push(problemId);
     else byProblem.set(problemId, entry.facts);
   }
   if (stale.length > 0)

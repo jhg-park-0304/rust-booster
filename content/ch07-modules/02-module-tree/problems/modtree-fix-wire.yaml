@@ -1,0 +1,65 @@
+id: modtree-fix-wire
+kind: fix
+title:
+  ko: use는 맞는데 컴파일되지 않는다
+  en: The use line is right but it does not compile
+prompt:
+  ko: '`report.rs`와 `report/summary.rs`는 이미 있고, `main.rs`의 `use` 줄도 맞게 적혀 있습니다. 그런데 컴파일되지 않습니다. 다른 두 파일을 읽어 보고, `src/main.rs`만 고쳐서 아래 내용이 출력되게 하세요.'
+  en: '`report.rs` and `report/summary.rs` already exist, and the `use` line in `main.rs` is written correctly. Yet the crate does not compile. Read the other two files, then fix only `src/main.rs` so that it prints the output below.'
+notes:
+  ko: |-
+    - `use report::summary::line;`은 `report::summary::line`을 이 파일에서 `line`이라는 짧은 이름으로 부르게 합니다.
+  en: |-
+    - `use report::summary::line;` lets this file call `report::summary::line` by the short name `line`.
+files:
+  - path: src/main.rs
+    code: |
+      use report::summary::line;
+
+      fn main() {
+          println!("{}", line(3));
+      }
+  - path: src/report.rs
+    code: |
+      pub mod summary;
+  - path: src/report/summary.rs
+    code: |
+      pub fn line(count: u32) -> String {
+          format!("{count} benchmarks finished")
+      }
+edit: src/main.rs
+starter:
+  error: E0433
+expect:
+  stdout: |
+    3 benchmarks finished
+solution: |
+  mod report;
+
+  use report::summary::line;
+
+  fn main() {
+      println!("{}", line(3));
+  }
+require:
+  - pattern: 'use report::summary::line;'
+    message:
+      ko: '`use report::summary::line;` 줄은 그대로 둡니다.'
+      en: Keep the line `use report::summary::line;` as it is.
+explain:
+  ko: |-
+    `main.rs`에 `mod report;` 한 줄이 빠져 있었습니다.
+
+    `use`는 **이미 module tree에 있는 것**에 짧은 이름을 붙일 뿐입니다. 파일을 읽어 오지 않습니다. tree에 `report`를 넣는 것은 `mod report;`이고, 그 선언이 없으면 `use report::...`는 없는 이름을 가리킵니다.
+
+    `mod summary;`를 `main.rs`에 적으면 안 됩니다. `summary`는 `report`의 자식이고, `report.rs` 안의 `pub mod summary;`가 이미 선언했습니다. `main.rs`에 `mod summary;`를 적으면 rustc는 `src/summary.rs`를 찾다가 E0583 에러를 냅니다.
+
+    Python의 `import report.summary`는 파일을 찾는 일과 이름을 붙이는 일을 한 번에 합니다. Rust는 둘을 나눕니다. `mod`는 tree에 넣는 일이고 crate 전체에서 한 번 적습니다. `use`는 이름을 붙이는 일이고 쓰는 파일마다 적습니다.
+  en: |-
+    `main.rs` was missing one line: `mod report;`.
+
+    `use` only gives a short name to something **already in the module tree**. It does not read any file. What puts `report` in the tree is `mod report;`, and without it `use report::...` points at a name that does not exist.
+
+    Do not write `mod summary;` in `main.rs`. `summary` is a child of `report`, and `pub mod summary;` inside `report.rs` already declares it. With `mod summary;` in `main.rs`, rustc looks for `src/summary.rs` and reports E0583.
+
+    Python's `import report.summary` finds the file and binds the name in one step. Rust splits the two. `mod` puts a module in the tree and is written once in the whole crate. `use` binds a name and is written in every file that wants it.

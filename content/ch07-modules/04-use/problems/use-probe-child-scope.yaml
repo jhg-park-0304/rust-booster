@@ -1,0 +1,71 @@
+id: use-probe-child-scope
+kind: compile
+title:
+  ko: main.rs의 use는 어디까지 통하는가
+  en: How far does a use in main.rs reach
+prompt:
+  ko: '`main.rs`에 `use format::money;`가 있습니다. `main.rs`도 `report.rs`도 `money`라는 짧은 이름으로 함수를 부릅니다. 세 파일을 열어 보세요. 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.'
+  en: '`main.rs` has `use format::money;`. Both `main.rs` and `report.rs` call the function by the short name `money`. Open the three files. Does it compile? If not, pick the line rustc reports the error on.'
+notes:
+  ko: |-
+    - `use format::money;`는 `format::money`를 `money`라는 짧은 이름으로 부르게 합니다.
+    - `{:02}`는 숫자를 두 자리로 맞추고 빈자리를 0으로 채웁니다.
+  en: |-
+    - `use format::money;` lets `format::money` be called by the short name `money`.
+    - `{:02}` pads a number to two digits with zeros.
+files:
+  - path: src/main.rs
+    code: |
+      mod format;
+      mod report;
+
+      use format::money;
+
+      fn main() {
+          println!("{}", money(1250));
+          println!("{}", report::line(3400));
+      }
+  - path: src/format.rs
+    code: |
+      pub fn money(cents: u32) -> String {
+          format!("${}.{:02}", cents / 100, cents % 100)
+      }
+  - path: src/report.rs
+    code: |
+      pub fn line(cents: u32) -> String {
+          format!("total {}", money(cents))
+      }
+expect:
+  compiles: false
+  error: E0425
+  file: src/report.rs
+  line: 2
+explain:
+  ko: |-
+    컴파일되지 않습니다. rustc는 `src/report.rs`의 2번째 줄을 지목합니다. 그 module에는 `money`라는 이름이 없습니다.
+
+    **`use`가 붙인 이름은 그 `use`가 적힌 module 안에서만 통합니다.** `main.rs`의 `use format::money;`는 root module에 `money`라는 이름을 하나 만든 것이고, `report`는 다른 module입니다. 자식 module에도 내려가지 않습니다.
+
+    `report.rs`에서 쓰려면 그 파일에 따로 적습니다.
+
+    ```rust
+    use crate::format::money;
+    ```
+
+    `format::money`가 아니라 `crate::format::money`입니다. `report` module 안에는 `format`이라는 이름도 없기 때문입니다.
+
+    `mod`와 `use`가 적히는 횟수가 다릅니다. `mod format;`은 crate 전체에서 한 번이고, `use ...format::money;`는 그 이름을 쓰는 module마다입니다.
+  en: |-
+    It does not compile. rustc reports line 2 of `src/report.rs`: that module has no name `money`.
+
+    **A name bound by `use` works only inside the module where the `use` is written.** `use format::money;` in `main.rs` created one name, `money`, in the root module, and `report` is another module. The name does not pass down to child modules either.
+
+    To use it in `report.rs`, write it in that file.
+
+    ```rust
+    use crate::format::money;
+    ```
+
+    Note `crate::format::money`, not `format::money`: the `report` module has no name `format` either.
+
+    `mod` and `use` are written a different number of times. `mod format;` appears once in the whole crate; `use ...format::money;` appears in every module that wants the name.

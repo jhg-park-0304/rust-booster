@@ -1,0 +1,18 @@
+id: ch06-option
+title:
+  ko: Option과 빠짐없는 match
+  en: Option and exhaustive matching
+book:
+  section: "6.2"
+  url: https://doc.rust-lang.org/book/ch06-02-match.html
+probes:
+  - option-probe-arg
+problems:
+  - option-trace-match
+  - option-trace-unwrap-or
+  - option-compile-no-none
+  - option-compile-some-wrap
+  - option-compile-match-ref
+  - match-trace-catch-all
+  - option-panic-domain
+  - option-fix-first-even

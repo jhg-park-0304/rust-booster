@@ -1,0 +1,65 @@
+id: pkg-locate-bin-declaration
+kind: locate
+title:
+  ko: app.rs는 어느 crate에 속하는가
+  en: Which crate does app.rs belong to
+prompt:
+  ko: '`src/bin/bat/app.rs`는 명령줄 인자를 읽어 설정을 만드는 파일입니다. **이 파일을 crate의 일부로 만드는 `mod` 선언 줄**을 찾아 클릭하세요.'
+  en: '`src/bin/bat/app.rs` reads the command line arguments and builds the configuration. Find and click **the `mod` declaration that makes this file part of a crate**.'
+repo: bat
+start:
+  file: src/bin/bat/app.rs
+  line: 1
+find:
+  what: declaration
+  file: src/bin/bat/app.rs
+expect:
+  file: src/bin/bat/main.rs
+  line: 3
+explain:
+  ko: |-
+    `src/bin/bat/main.rs`의 3번째 줄 `mod app;`입니다. `src/lib.rs`에는 `mod app;`가 없습니다.
+
+    파일이 어느 crate에 속하는지는 **`mod` 선언을 거슬러 올라가서 도착하는 root**로 정해집니다. `src/` 아래에 있다고 library crate의 일부가 되는 것이 아닙니다.
+
+    | root | crate | 속한 파일 |
+    |---|---|---|
+    | `src/lib.rs` | library `bat` | `src/config.rs`, `src/printer.rs`, ... |
+    | `src/bin/bat/main.rs` | 실행 파일 `bat` | `src/bin/bat/app.rs`, `src/bin/bat/config.rs`, ... |
+
+    Cargo는 정해진 자리에 있는 파일을 crate root로 봅니다. `Cargo.toml`에 따로 적지 않아도 됩니다.
+
+    | 자리 | crate |
+    |---|---|
+    | `src/lib.rs` | library. package에 하나까지 |
+    | `src/main.rs` | package 이름과 같은 실행 파일 |
+    | `src/bin/이름.rs`, `src/bin/이름/main.rs` | 실행 파일 `이름` |
+    | `examples/이름.rs` | 예제 |
+    | `tests/이름.rs` | 통합 테스트 |
+
+    그래서 `app.rs` 안의 `crate::`는 `src/bin/bat/main.rs`를 가리킵니다. `app.rs`의 코드가 library의 `pub(crate)` item을 쓰려고 하면 컴파일되지 않습니다. 디렉터리는 가깝지만 다른 crate입니다.
+
+    코드를 옮기는 PR에서 "`src/` 안에서 옮겼을 뿐"이라는 설명은 충분하지 않습니다. 어느 root 아래로 옮겼는지를 봅니다.
+  en: |-
+    It is `mod app;` on line 3 of `src/bin/bat/main.rs`. `src/lib.rs` has no `mod app;`.
+
+    Which crate a file belongs to is decided by **the root you reach when you walk up the `mod` declarations**. Being under `src/` does not make a file part of the library crate.
+
+    | Root | Crate | Files in it |
+    |---|---|---|
+    | `src/lib.rs` | the library `bat` | `src/config.rs`, `src/printer.rs`, ... |
+    | `src/bin/bat/main.rs` | the executable `bat` | `src/bin/bat/app.rs`, `src/bin/bat/config.rs`, ... |
+
+    Cargo treats files at fixed places as crate roots. Nothing has to be written in `Cargo.toml` for them.
+
+    | Place | Crate |
+    |---|---|
+    | `src/lib.rs` | the library; at most one per package |
+    | `src/main.rs` | an executable named after the package |
+    | `src/bin/name.rs`, `src/bin/name/main.rs` | an executable called `name` |
+    | `examples/name.rs` | an example |
+    | `tests/name.rs` | an integration test |
+
+    So `crate::` inside `app.rs` points at `src/bin/bat/main.rs`. Code in `app.rs` that tries to use a `pub(crate)` item of the library does not compile. The directories are close, but the crates are different.
+
+    In a PR that moves code, "it only moved within `src/`" is not explanation enough. Look at which root it moved under.

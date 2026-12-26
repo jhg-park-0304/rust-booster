@@ -1,0 +1,13 @@
+id: ch07-review-lab
+title:
+  ko: 리뷰 실습
+  en: Review lab
+kind: lab
+book:
+  section: "7"
+  url: https://doc.rust-lang.org/book/ch07-00-managing-growing-projects-with-packages-crates-and-modules.html
+problems:
+  - mods-lab-compare-field
+  - mods-lab-compare-facade
+  - mods-lab-review-token
+  - mods-lab-design-shared

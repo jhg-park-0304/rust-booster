@@ -1,0 +1,77 @@
+id: path-trace-self-super
+kind: trace
+title:
+  ko: 같은 이름의 함수 셋
+  en: Three functions with the same name
+prompt:
+  ko: '`name`이라는 함수가 세 module에 하나씩 있습니다. 세 파일을 열어 보고 출력을 예측하세요.'
+  en: 'Three modules each have a function called `name`. Open the three files and predict the output.'
+notes:
+  ko: |-
+    - `self::`는 지금 module에서, `super::`는 부모 module에서, `crate::`는 crate root에서 출발하는 경로입니다.
+    - `&'static str`은 `"oven"` 같은 문자열 literal의 타입입니다. 여기서는 `&str`로 읽어도 됩니다.
+  en: |-
+    - A path starting with `self::` begins at the current module, `super::` at the parent module, and `crate::` at the crate root.
+    - `&'static str` is the type of a string literal such as `"oven"`. Read it as `&str` here.
+files:
+  - path: src/main.rs
+    code: |
+      mod kitchen;
+
+      fn name() -> &'static str {
+          "main"
+      }
+
+      fn main() {
+          println!("{}", name());
+          println!("{}", kitchen::name());
+          println!("{}", kitchen::oven::report());
+      }
+  - path: src/kitchen.rs
+    code: |
+      pub mod oven;
+
+      pub fn name() -> &'static str {
+          "kitchen"
+      }
+  - path: src/kitchen/oven.rs
+    code: |
+      fn name() -> &'static str {
+          "oven"
+      }
+
+      pub fn report() -> String {
+          format!("{} {} {} {}", name(), self::name(), super::name(), crate::name())
+      }
+expect:
+  stdout: |
+    main
+    kitchen
+    oven oven kitchen main
+explain:
+  ko: |-
+    경로는 **어디서 출발하느냐**로 읽습니다.
+
+    | `oven.rs`에서 쓴 경로 | 출발점 | 가리키는 것 |
+    |---|---|---|
+    | `name()` | 지금 module (`oven`) | `oven`의 `name` |
+    | `self::name()` | 지금 module (`oven`) | `oven`의 `name` |
+    | `super::name()` | 부모 module (`kitchen`) | `kitchen`의 `name` |
+    | `crate::name()` | crate root (`main.rs`) | root의 `name` |
+
+    앞에 아무것도 붙지 않은 경로는 `self::`를 붙인 것과 같습니다. 지금 module에 있는 이름에서 출발합니다. 그래서 `main.rs`의 `name()`은 root의 `name`이고, `oven.rs`의 `name()`은 `oven`의 `name`입니다. 같은 글자라도 적힌 파일에 따라 다른 것을 가리킵니다.
+
+    `crate::name`은 `pub`이 아닌데도 `oven`에서 부를 수 있었습니다. private인 것은 정의된 module과 **그 아래 module**에서 쓸 수 있고, `oven`은 root의 아래에 있기 때문입니다. 이 규칙은 뒤의 문제에서 다시 봅니다.
+  en: |-
+    Read a path by **where it starts**.
+
+    | Path written in `oven.rs` | Starts at | Points to |
+    |---|---|---|
+    | `name()` | the current module (`oven`) | `name` of `oven` |
+    | `self::name()` | the current module (`oven`) | `name` of `oven` |
+    | `super::name()` | the parent module (`kitchen`) | `name` of `kitchen` |
+    | `crate::name()` | the crate root (`main.rs`) | `name` of the root |
+
+    A path with nothing in front is the same as one with `self::` in front: it starts from the names in the current module. So `name()` in `main.rs` is the root's `name`, and `name()` in `oven.rs` is `oven`'s. The same letters point to different things depending on the file they are written in.
+
+    `crate::name` is not `pub`, yet `oven` could call it. A private item can be used in the module that defines it and in **the modules below it**, and `oven` is below the root. A later problem comes back to this rule.

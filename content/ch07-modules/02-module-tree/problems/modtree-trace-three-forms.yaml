@@ -1,0 +1,95 @@
+id: modtree-trace-three-forms
+kind: trace
+title:
+  ko: describe가 네 개
+  en: Four functions called describe
+prompt:
+  ko: 이 crate에는 이름이 `describe`인 함수가 넷 있습니다. 세 파일을 모두 열어 보고, 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: This crate has four functions named `describe`. Open all three files, then write exactly what the program prints.
+notes:
+  ko: |-
+    - `mod text { ... }`는 중괄호 안의 내용으로 `text`라는 module을 만듭니다.
+    - `mod shapes;`는 `shapes`라는 module을 만들고, 그 내용을 다른 파일에서 읽습니다.
+    - `pub`은 그 이름을 다른 module에서 쓸 수 있게 합니다. 자세한 규칙은 7.3에서 다룹니다.
+  en: |-
+    - `mod text { ... }` creates a module named `text` from what is inside the braces.
+    - `mod shapes;` creates a module named `shapes` and reads its contents from another file.
+    - `pub` lets other modules use the name. The full rules come in 7.3.
+files:
+  - path: src/main.rs
+    code: |
+      mod shapes;
+
+      mod text {
+          pub fn describe() -> String {
+              String::from("text")
+          }
+      }
+
+      fn describe() -> String {
+          String::from("main")
+      }
+
+      fn main() {
+          println!("{}", describe());
+          println!("{}", text::describe());
+          println!("{}", shapes::describe());
+          println!("{}", shapes::circle::describe());
+      }
+  - path: src/shapes/mod.rs
+    code: |
+      pub mod circle;
+
+      pub fn describe() -> String {
+          String::from("shapes")
+      }
+  - path: src/shapes/circle.rs
+    code: |
+      pub fn describe() -> String {
+          String::from("circle")
+      }
+expect:
+  stdout: |
+    main
+    text
+    shapes
+    circle
+explain:
+  ko: |-
+    이름은 같아도 들어 있는 module이 다르면 다른 함수입니다. 경로가 이름의 일부입니다.
+
+    이 crate의 module tree는 이렇습니다.
+
+    ```text
+    crate              src/main.rs
+    ├── text           main.rs 안의 mod text { ... }
+    └── shapes         src/shapes/mod.rs
+        └── circle     src/shapes/circle.rs
+    ```
+
+    module을 만드는 모양이 셋 나왔습니다.
+
+    - `mod text { ... }`는 파일 없이 그 자리에서 module을 만듭니다.
+    - `main.rs`의 `mod shapes;`는 `src/shapes.rs` 또는 `src/shapes/mod.rs`를 읽습니다. 여기에는 뒤의 것이 있습니다.
+    - `shapes/mod.rs`의 `pub mod circle;`은 `shapes`의 자식을 만들기 때문에 `src/shapes/circle.rs`를 읽습니다.
+
+    `shapes::circle::describe()`를 읽을 때 따라가는 것은 디렉터리가 아니라 **`mod` 선언**입니다. `text`에는 파일도 디렉터리도 없지만 `text::describe()`는 똑같이 동작합니다. 경로와 디렉터리가 닮아 보이는 것은 `mod` 선언이 그렇게 이어져 있기 때문입니다.
+  en: |-
+    Functions with the same name are different functions when they live in different modules. The path is part of the name.
+
+    This crate's module tree looks like this.
+
+    ```text
+    crate              src/main.rs
+    ├── text           mod text { ... } inside main.rs
+    └── shapes         src/shapes/mod.rs
+        └── circle     src/shapes/circle.rs
+    ```
+
+    Three ways of making a module appear here.
+
+    - `mod text { ... }` makes a module on the spot, with no file.
+    - `mod shapes;` in `main.rs` reads `src/shapes.rs` or `src/shapes/mod.rs`. Here the second one exists.
+    - `pub mod circle;` in `shapes/mod.rs` creates a child of `shapes`, so it reads `src/shapes/circle.rs`.
+
+    When you read `shapes::circle::describe()`, what you follow is the **`mod` declarations**, not the directories. `text` has no file and no directory, yet `text::describe()` works the same way. Paths and directories look alike only because the `mod` declarations were written that way.

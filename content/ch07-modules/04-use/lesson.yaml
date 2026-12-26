@@ -1,0 +1,18 @@
+id: ch07-use
+title:
+  ko: use와 re-export
+  en: use and re-exports
+book:
+  section: "7.4"
+  url: https://doc.rust-lang.org/book/ch07-04-bringing-paths-into-scope-with-the-use-keyword.html
+probes:
+  - use-probe-child-scope
+problems:
+  - use-trace-forms
+  - use-compile-same-name
+  - use-compile-facade
+  - use-locate-body-name
+  - use-locate-nested
+  - use-locate-glob
+  - use-locate-reexport
+  - use-fix-child-scope

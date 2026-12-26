@@ -1,0 +1,13 @@
+id: ch06-review-lab
+title:
+  ko: 리뷰 실습
+  en: Review lab
+kind: lab
+book:
+  section: "6"
+  url: https://doc.rust-lang.org/book/ch06-00-enums.html
+problems:
+  - enums-lab-compare-order
+  - enums-lab-compare-wildcard
+  - enums-lab-review-price
+  - enums-lab-design-find-age

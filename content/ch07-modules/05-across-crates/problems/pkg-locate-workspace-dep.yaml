@@ -1,0 +1,64 @@
+id: pkg-locate-workspace-dep
+kind: locate
+title:
+  ko: 옆 package의 타입
+  en: A type from the package next door
+prompt:
+  ko: '`ripgrep` 레포의 `crates/searcher/src/sink.rs` 3번째 줄은 `use grep_matcher::LineTerminator;`입니다. **`LineTerminator`가 정의된 줄**을 찾아 클릭하세요.'
+  en: 'Line 3 of `crates/searcher/src/sink.rs` in the `ripgrep` repository is `use grep_matcher::LineTerminator;`. Find and click **the line where `LineTerminator` is defined**.'
+notes:
+  ko: |-
+    - `pub struct A(B);`는 field에 이름이 없는 struct입니다. 여기서는 정의 줄이라는 것만 알면 됩니다.
+  en: |-
+    - `pub struct A(B);` is a struct whose field has no name. Here it is enough to know that it is the definition.
+repo: ripgrep
+start:
+  file: crates/searcher/src/sink.rs
+  line: 3
+find:
+  what: definition
+  file: crates/searcher/src/sink.rs
+  line: 3
+  name: LineTerminator
+expect:
+  file: crates/matcher/src/lib.rs
+  line: 195
+explain:
+  ko: |-
+    `grep_matcher`는 이 crate의 module이 아니고 `std`도 아닙니다. 그러면 **dependency**입니다. dependency는 그 파일이 속한 package의 `Cargo.toml`에 적혀 있습니다.
+
+    `sink.rs`가 속한 package는 `crates/searcher/`입니다. `crates/searcher/Cargo.toml`의 20번째 줄에 이것이 있습니다.
+
+    ```toml
+    grep-matcher = { version = "0.1.10", path = "../matcher" }
+    ```
+
+    두 가지를 읽습니다.
+
+    - **이름.** `Cargo.toml`에서는 `grep-matcher`이고 코드에서는 `grep_matcher`입니다. package 이름의 `-`는 코드에서 `_`가 됩니다. Rust의 이름에는 `-`를 쓸 수 없기 때문입니다.
+    - **위치.** `path = "../matcher"`는 이 `Cargo.toml`을 기준으로 한 경로입니다. `crates/matcher/`입니다.
+
+    `crates/matcher/Cargo.toml`에는 `[lib]`의 `path`가 없으므로 library root는 정해진 자리인 `crates/matcher/src/lib.rs`입니다. 경로가 `grep_matcher::LineTerminator` 두 조각이니 root에서 바로 찾고, 195번째 줄에 `pub struct LineTerminator`가 있습니다.
+
+    한 레포에 package를 여럿 두고 함께 빌드하는 구성을 workspace라고 합니다. 맨 위 `Cargo.toml`의 `[workspace]`에 `members` 목록이 있습니다. package끼리는 `mod`로 이어지지 않습니다. 서로를 `Cargo.toml`의 dependency로 적고, 다른 사람이 만든 library를 쓸 때와 똑같이 `pub`인 것만 씁니다.
+
+    `path`가 없는 dependency(`log = "0.4.20"`)는 crates.io에서 내려받은 것이라 이 레포 안에 소스가 없습니다.
+  en: |-
+    `grep_matcher` is not a module of this crate, and it is not `std`. Then it is **a dependency**. Dependencies are listed in the `Cargo.toml` of the package the file belongs to.
+
+    `sink.rs` belongs to the package in `crates/searcher/`. Line 20 of `crates/searcher/Cargo.toml` says this.
+
+    ```toml
+    grep-matcher = { version = "0.1.10", path = "../matcher" }
+    ```
+
+    Read two things from it.
+
+    - **The name.** It is `grep-matcher` in `Cargo.toml` and `grep_matcher` in code. A `-` in a package name becomes `_` in code, because a Rust name cannot contain `-`.
+    - **The place.** `path = "../matcher"` is relative to this `Cargo.toml`: `crates/matcher/`.
+
+    `crates/matcher/Cargo.toml` gives no `path` under `[lib]`, so the library root is at the fixed place, `crates/matcher/src/lib.rs`. The path `grep_matcher::LineTerminator` has two pieces, so look in the root itself: line 195 holds `pub struct LineTerminator`.
+
+    Keeping several packages in one repository and building them together is called a workspace. The top-level `Cargo.toml` lists them as `members` under `[workspace]`. Packages are not joined by `mod`. They name each other as dependencies in `Cargo.toml` and use only what is `pub`, exactly as with a library someone else wrote.
+
+    A dependency without `path` (`log = "0.4.20"`) is downloaded from crates.io, so its source is not in this repository.

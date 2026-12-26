@@ -1,0 +1,37 @@
+id: path-locate-super-sibling
+kind: locate
+title:
+  ko: super를 거쳐 형제 module로
+  en: Through super to a sibling module
+prompt:
+  ko: '`src/export/asciidoc.rs`의 1번째 줄은 `super::markup::Alignment`를 가져옵니다. **`Alignment`가 정의된 줄**을 찾아 클릭하세요.'
+  en: 'Line 1 of `src/export/asciidoc.rs` brings in `super::markup::Alignment`. Find and click **the line where `Alignment` is defined**.'
+repo: hyperfine
+start:
+  file: src/export/asciidoc.rs
+  line: 1
+find:
+  what: definition
+  file: src/export/asciidoc.rs
+  line: 1
+  name: Alignment
+expect:
+  file: src/export/markup.rs
+  line: 7
+explain:
+  ko: |-
+    `super`는 "한 디렉터리 위"가 아니라 "**부모 module**"입니다. `asciidoc.rs`는 `export` module의 자식이므로 `super`는 `export`이고, `export` module의 파일은 `src/export/mod.rs`입니다.
+
+    그 파일의 8번째 줄에 `mod markup;`이 있습니다. `export/mod.rs`에 적힌 선언이므로 파일은 `src/export/markup.rs`이고, 그 7번째 줄에 `pub enum Alignment`가 있습니다.
+
+    `asciidoc`과 `markup`은 형제입니다. 형제를 가리키려면 부모로 올라갔다가 내려옵니다. `super::markup`이 그 모양입니다. `crate::export::markup::Alignment`라고 적어도 같은 것을 가리킵니다.
+
+    8번째 줄의 `mod markup;`에는 `pub`이 없습니다. 그런데도 `asciidoc`에서 쓸 수 있는 이유는, private인 `markup`이 `export`와 **그 아래**에서 보이고 `asciidoc`이 `export`의 아래에 있기 때문입니다. `main.rs`에서는 `export::markup`이라고 쓸 수 없습니다.
+  en: |-
+    `super` is not "one directory up" but "**the parent module**". `asciidoc.rs` is a child of the `export` module, so `super` is `export`, and the file of the `export` module is `src/export/mod.rs`.
+
+    Line 8 of that file says `mod markup;`. The declaration is in `export/mod.rs`, so the file is `src/export/markup.rs`, and its line 7 holds `pub enum Alignment`.
+
+    `asciidoc` and `markup` are siblings. To point at a sibling you go up to the parent and down again; `super::markup` is that shape. `crate::export::markup::Alignment` points to the same thing.
+
+    `mod markup;` on line 8 has no `pub`. `asciidoc` may still use it, because the private `markup` is visible in `export` and **below it**, and `asciidoc` is below `export`. `main.rs` cannot write `export::markup`.

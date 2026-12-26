@@ -5,6 +5,7 @@ import { CodeEditor } from '../components/CodeEditor.tsx';
 import { InlineCode } from '../components/InlineCode.tsx';
 import { Terminal } from '../components/Terminal.tsx';
 import { useApp } from '../state.tsx';
+import { CrateBrowser } from './CrateBrowser.tsx';
 import type { FormProps } from './ProblemView.tsx';
 
 export function FixForm({ problem, step, busy, onSubmit }: FormProps<FixProblem>) {
@@ -27,9 +28,18 @@ export function FixForm({ problem, step, busy, onSubmit }: FormProps<FixProblem>
 
   return (
     <>
-      <div className="fix-grid">
+      <div className="fix-grid" data-crate={problem.files ? '' : undefined}>
         <div>
-          <CodeEditor value={code} onChange={setCode} label={t('fixEditorLabel')} readOnly={solved} />
+          {problem.files && problem.edit ? (
+            <CrateBrowser
+              files={problem.files}
+              initial={{ file: problem.edit }}
+              editable={problem.edit}
+              editor={<CodeEditor value={code} onChange={setCode} label={t('fixEditorLabel')} readOnly={solved} />}
+            />
+          ) : (
+            <CodeEditor value={code} onChange={setCode} label={t('fixEditorLabel')} readOnly={solved} />
+          )}
         </div>
         <div className="fix-side">
           <Terminal label={t('expectedOutput')}>{problem.expectedStdout}</Terminal>

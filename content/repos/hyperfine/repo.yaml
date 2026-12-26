@@ -1,0 +1,5 @@
+id: hyperfine
+name: sharkdp/hyperfine
+url: https://github.com/sharkdp/hyperfine
+commit: c5161524980522320c7d3425e714cc0965a869a5
+license: MIT OR Apache-2.0

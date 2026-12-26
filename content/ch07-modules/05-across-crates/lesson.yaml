@@ -1,0 +1,17 @@
+id: ch07-across-crates
+title:
+  ko: crate 사이를 따라가기
+  en: Following a path across crates
+book:
+  section: "7"
+  url: https://doc.rust-lang.org/book/ch07-00-managing-growing-projects-with-packages-crates-and-modules.html
+probes:
+  - pkg-probe-two-configs
+problems:
+  - pkg-locate-lib-from-bin
+  - pkg-locate-bin-declaration
+  - pkg-locate-build-script
+  - pkg-locate-bin-root
+  - pkg-locate-workspace-dep
+  - pkg-locate-dep-reexport
+  - pkg-locate-facade

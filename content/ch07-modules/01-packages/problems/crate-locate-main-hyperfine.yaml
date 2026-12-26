@@ -1,0 +1,76 @@
+id: crate-locate-main-hyperfine
+kind: locate
+title:
+  ko: 프로그램이 시작하는 곳
+  en: Where the program starts
+prompt:
+  ko: |-
+    `hyperfine`은 명령의 실행 시간을 재는 도구입니다. 처음 보는 레포라고 생각하고 `Cargo.toml`부터 읽으세요.
+
+    터미널에서 `hyperfine 'sleep 1'`을 실행하면 가장 먼저 실행되는 함수가 있습니다. **그 `main` 함수가 정의된 줄**을 찾아 클릭하세요.
+  en: |-
+    `hyperfine` is a tool that times commands. Treat it as a repository you have never seen and start by reading `Cargo.toml`.
+
+    Running `hyperfine 'sleep 1'` in a terminal runs one function first. Find and click **the line where that `main` function is defined**.
+notes:
+  ko: |-
+    - 왼쪽 파일 트리에서 파일을 열 수 있습니다. `Cargo.toml`도 열립니다.
+    - 이 레포에는 `fn main`이 하나가 아닙니다.
+  en: |-
+    - Files open from the tree on the left, `Cargo.toml` included.
+    - This repository has more than one `fn main`.
+repo: hyperfine
+start:
+  file: Cargo.toml
+  line: 1
+find:
+  what: entry
+  file: src/main.rs
+expect:
+  file: src/main.rs
+  line: 88
+explain:
+  ko: |-
+    `src/main.rs`의 88번째 줄 `fn main() {`입니다.
+
+    `Cargo.toml`에서 읽을 것은 두 줄입니다.
+
+    | 줄 | 내용 | 뜻 |
+    |---|---|---|
+    | 7 | `name = "hyperfine"` | package 이름 |
+    | 12 | `build = "build.rs"` | build script의 root |
+
+    실행 파일을 설명하는 `[[bin]]` 구획은 없습니다. 적혀 있지 않으면 Cargo는 정해진 자리를 봅니다. `src/main.rs`가 있으므로 그것이 실행 파일의 root이고, 실행 파일의 이름은 package 이름인 `hyperfine`입니다.
+
+    `build.rs`의 7번째 줄에도 `fn main()`이 있습니다. 이것은 다른 crate의 `main`입니다. build script는 package를 컴파일하기 **전에** Cargo가 따로 컴파일해서 실행하는 작은 프로그램이고, `hyperfine` 명령을 실행할 때는 돌지 않습니다.
+
+    이 package의 crate는 둘입니다.
+
+    | root | crate | `main`이 실행되는 때 |
+    |---|---|---|
+    | `src/main.rs` | 실행 파일 `hyperfine` | 사용자가 `hyperfine`을 실행할 때 |
+    | `build.rs` | build script | `cargo build`가 package를 컴파일하기 전 |
+
+    `src/` 아래의 나머지 파일은 root가 아닙니다. `src/main.rs`에서 이어져야 crate의 일부가 됩니다. 다음 단원에서 그 연결을 따라갑니다.
+  en: |-
+    It is line 88 of `src/main.rs`, `fn main() {`.
+
+    Two lines of `Cargo.toml` matter.
+
+    | Line | Content | Meaning |
+    |---|---|---|
+    | 7 | `name = "hyperfine"` | the package name |
+    | 12 | `build = "build.rs"` | the root of the build script |
+
+    There is no `[[bin]]` section describing an executable. With nothing written, Cargo looks at the conventional places. `src/main.rs` exists, so it is the root of the executable, and the executable is named after the package: `hyperfine`.
+
+    Line 7 of `build.rs` has a `fn main()` too. That is the `main` of another crate. The build script is a small program Cargo compiles and runs separately **before** it compiles the package; it does not run when someone runs the `hyperfine` command.
+
+    This package has two crates.
+
+    | Root | Crate | When its `main` runs |
+    |---|---|---|
+    | `src/main.rs` | the executable `hyperfine` | when a user runs `hyperfine` |
+    | `build.rs` | the build script | before `cargo build` compiles the package |
+
+    The other files under `src/` are not roots. They become part of the crate only when `src/main.rs` leads to them. The next lesson follows those links.

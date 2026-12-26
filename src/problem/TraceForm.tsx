@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { TraceProblem } from '../../shared/types.ts';
 import { CodeBlock } from '../components/CodeBlock.tsx';
 import { useApp } from '../state.tsx';
+import { CrateBrowser } from './CrateBrowser.tsx';
 import type { FormProps } from './ProblemView.tsx';
 
 export function TraceForm({ problem, step, busy, onSubmit }: FormProps<TraceProblem>) {
@@ -11,7 +12,7 @@ export function TraceForm({ problem, step, busy, onSubmit }: FormProps<TraceProb
 
   return (
     <>
-      <CodeBlock code={problem.code} />
+      {problem.files ? <CrateBrowser files={problem.files} /> : <CodeBlock code={problem.code} />}
       <form
         className="answer"
         onSubmit={(e) => {

@@ -1,0 +1,63 @@
+id: vis-compile-private-mod
+kind: compile
+title:
+  ko: private module 안의 pub 함수
+  en: A pub function inside a private module
+prompt:
+  ko: '`disk.rs`의 `read`에는 `pub`이 있습니다. `main.rs`가 그것을 직접 부릅니다. 세 파일을 열어 보세요. 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.'
+  en: '`read` in `disk.rs` has `pub`. `main.rs` calls it directly. Open the three files. Does it compile? If not, pick the line rustc reports the error on.'
+files:
+  - path: src/main.rs
+    code: |
+      mod storage;
+
+      fn main() {
+          println!("{}", storage::load());
+          println!("{}", storage::disk::read());
+      }
+  - path: src/storage.rs
+    code: |
+      mod disk;
+
+      pub fn load() -> String {
+          disk::read()
+      }
+  - path: src/storage/disk.rs
+    code: |
+      pub fn read() -> String {
+          String::from("data")
+      }
+expect:
+  compiles: false
+  error: E0603
+  file: src/main.rs
+  line: 5
+explain:
+  ko: |-
+    컴파일되지 않습니다. rustc는 `src/main.rs`의 5번째 줄을 지목하고, private인 것은 `read`가 아니라 **module `disk`라고** 말합니다.
+
+    경로 `storage::disk::read`는 세 조각입니다. 쓰는 쪽에서 **조각마다** 볼 권한이 있어야 합니다.
+
+    | 조각 | 선언 | `main.rs`에서 보이는가 |
+    |---|---|---|
+    | `storage` | `main.rs`의 `mod storage;` | 보인다. `main.rs` 자신이 정의했다 |
+    | `disk` | `storage.rs`의 `mod disk;` | 안 보인다. `storage`의 private이다 |
+    | `read` | `disk.rs`의 `pub fn read` | 여기까지 오지 못한다 |
+
+    `pub fn read`의 `pub`은 "`disk`에 올 수 있는 쪽은 누구나 `read`를 써도 된다"는 뜻입니다. `disk`에 올 수 있는 쪽은 `storage`와 그 아래뿐입니다. 그래서 `storage.rs`의 `load`는 `disk::read()`를 부를 수 있고 4번째 줄은 문제가 없습니다.
+
+    `pub`이 붙어 있다고 crate 전체에 공개된 것은 아닙니다. 실제로 어디까지 보이는지는 그 위의 `mod` 선언들을 같이 읽어야 알 수 있습니다.
+  en: |-
+    It does not compile. rustc reports line 5 of `src/main.rs`, and says that what is private is not `read` but **the module `disk`**.
+
+    The path `storage::disk::read` has three pieces. The place that writes it needs the right to see **each piece**.
+
+    | Piece | Declared by | Visible from `main.rs` |
+    |---|---|---|
+    | `storage` | `mod storage;` in `main.rs` | yes: `main.rs` defines it |
+    | `disk` | `mod disk;` in `storage.rs` | no: it is private to `storage` |
+    | `read` | `pub fn read` in `disk.rs` | never reached |
+
+    The `pub` in `pub fn read` means "whoever can get to `disk` may use `read`". Only `storage` and the modules below it can get to `disk`. That is why `load` in `storage.rs` may call `disk::read()`, and line 4 is fine.
+
+    A `pub` does not make something public to the whole crate. How far it really reaches is known only by reading the `mod` declarations above it as well.

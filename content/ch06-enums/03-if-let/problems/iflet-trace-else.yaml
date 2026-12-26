@@ -1,0 +1,71 @@
+id: iflet-trace-else
+kind: trace
+title:
+  ko: Quarter와 나머지
+  en: Quarters and the rest
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+code: |
+  enum Coin {
+      Penny,
+      Quarter(String),
+  }
+
+  fn main() {
+      let coins = [
+          Coin::Quarter(String::from("Alaska")),
+          Coin::Penny,
+          Coin::Penny,
+          Coin::Quarter(String::from("Texas")),
+      ];
+      let mut others = 0;
+      for coin in &coins {
+          if let Coin::Quarter(state) = coin {
+              println!("quarter from {state}");
+          } else {
+              others += 1;
+          }
+      }
+      println!("others {others}");
+  }
+expect:
+  stdout: |
+    quarter from Alaska
+    quarter from Texas
+    others 2
+explain:
+  ko: |-
+    `if let`에 `else`를 붙이면 pattern에 **맞지 않는 모든 경우**가 `else`로 갑니다. `Quarter` 둘은 15번째 줄의 block으로, `Penny` 둘은 `else`로 갑니다.
+
+    `match`로 쓰면 이것과 같습니다.
+
+    ```rust
+    match coin {
+        Coin::Quarter(state) => println!("quarter from {state}"),
+        _ => others += 1,
+    }
+    ```
+
+    `if let ... else`의 `else`는 `_` arm과 같습니다. 그래서 같은 약점을 가집니다. `Coin`에 `Dime`을 추가해도 이 코드는 그대로 컴파일되고, `Dime`은 묻지 않고 `others`에 더해집니다.
+
+    여기서는 "Quarter가 아닌 것을 센다"가 목적이므로 그것이 맞는 동작입니다. 리뷰에서는 `else`의 이름을 속으로 "그 밖의 모든 variant, 앞으로 생길 것까지"라고 바꿔 읽어 보고, 그래도 맞는지 확인합니다.
+
+    14번째 줄에서 `&coins`를 순회하므로 `coin`은 `&Coin`이고, `state`는 `&String`입니다. 문자열은 배열에 그대로 남습니다.
+  en: |-
+    With an `else`, **every case that does not fit** the pattern goes to the `else`. The two `Quarter`s go to the block on line 15 and the two `Penny`s go to the `else`.
+
+    As a `match` it is the same as this.
+
+    ```rust
+    match coin {
+        Coin::Quarter(state) => println!("quarter from {state}"),
+        _ => others += 1,
+    }
+    ```
+
+    The `else` of an `if let ... else` is the same as a `_` arm, and so has the same weakness. Add `Dime` to `Coin` and this code still compiles, with `Dime` counted into `others` without anyone being asked.
+
+    Here the purpose is "count what is not a Quarter", so that is the right behaviour. In a review, silently rename the `else` to "every other variant, including ones yet to exist", and check that it still holds.
+
+    Line 14 iterates over `&coins`, so `coin` is a `&Coin` and `state` is a `&String`. The strings stay in the array.

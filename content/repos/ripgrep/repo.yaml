@@ -1,0 +1,5 @@
+id: ripgrep
+name: BurntSushi/ripgrep
+url: https://github.com/BurntSushi/ripgrep
+commit: 496a9db8afade4e21334133af92fabff15f7cf4e
+license: Unlicense OR MIT

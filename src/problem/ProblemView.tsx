@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import type { Answer, ProblemStep } from '../../shared/types.ts';
+import { useRef, useState } from 'react';
+import type { Answer, FileLine, ProblemStep } from '../../shared/types.ts';
 import { api } from '../api.ts';
 import { Markdown } from '../components/Markdown.tsx';
 import { kindKey } from '../i18n.ts';
@@ -7,6 +7,7 @@ import { useApp } from '../state.tsx';
 import { ChoiceForm } from './ChoiceForm.tsx';
 import { CompileForm } from './CompileForm.tsx';
 import { FixForm } from './FixForm.tsx';
+import { LocateForm } from './LocateForm.tsx';
 import { PanicForm } from './PanicForm.tsx';
 import { ResultPanel } from './ResultPanel.tsx';
 import { ReviewForm } from './ReviewForm.tsx';
@@ -29,6 +30,14 @@ export function ProblemView({ step, onUpdate }: Props) {
   const { problem, state, reveal } = step;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A place the result panel asks the repository browser above it to open.
+  const [jump, setJump] = useState<FileLine & { seq: number }>();
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  const openInBrowser = (at: FileLine) => {
+    setJump((prev) => ({ ...at, seq: (prev?.seq ?? 0) + 1 }));
+    bodyRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
 
   const fail = (err: unknown) => {
     const message = err instanceof Error ? err.message : String(err);
@@ -83,8 +92,9 @@ export function ProblemView({ step, onUpdate }: Props) {
       )}
 
       {/* Re-mount the form after "try again" so its inputs start empty. */}
-      <div key={state ? 'answered' : 'open'} className="problem-body">
+      <div key={state ? 'answered' : 'open'} className="problem-body" ref={bodyRef}>
         {problem.kind === 'trace' && <TraceForm problem={problem} {...form} />}
+        {problem.kind === 'locate' && <LocateForm problem={problem} jump={jump} {...form} />}
         {problem.kind === 'compile' && <CompileForm problem={problem} {...form} />}
         {problem.kind === 'fix' && <FixForm problem={problem} {...form} />}
         {problem.kind === 'panic' && <PanicForm problem={problem} {...form} />}
@@ -98,7 +108,7 @@ export function ProblemView({ step, onUpdate }: Props) {
         </p>
       )}
 
-      {state && reveal && <ResultPanel step={step} onUpdate={onUpdate} onReset={reset} />}
+      {state && reveal && <ResultPanel step={step} onUpdate={onUpdate} onReset={reset} onOpenPlace={openInBrowser} />}
     </article>
   );
 }

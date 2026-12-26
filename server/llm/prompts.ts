@@ -5,6 +5,7 @@
 import type { Answer, Grade, Locale, ProblemState } from '../../shared/types.ts';
 import type { Lesson } from '../content.ts';
 import { rubricOf } from '../problems.ts';
+import { readRepoFile, type Repo } from '../repos.ts';
 import { INPUT_SLOT, type ProblemDef, type ProblemFacts } from '../schema.ts';
 
 const LANGUAGE: Record<Locale, string> = {
@@ -29,8 +30,16 @@ function join(...parts: (string | undefined | false)[]): string {
   return parts.filter(Boolean).join('\n\n');
 }
 
+/** One file, or every file of a small crate, with line numbers. */
+function codeBlock(name: string, def: { code?: string; files?: { path: string; code: string }[] }): string {
+  if (!def.files) return tag(name, numbered(def.code ?? ''));
+  return tag(name, def.files.map((f) => tag('file', numbered(f.code), `path="${f.path}"`)).join('\n'));
+}
+
+type Repos = Map<string, Repo>;
+
 /** The problem as the learner sees it. Contains no answers. */
-function problemBlock(def: ProblemDef, locale: Locale): string {
+function problemBlock(def: ProblemDef, locale: Locale, repos?: Repos): string {
   const parts: (string | undefined)[] = [
     tag('title', def.title[locale]),
     tag('task', def.prompt[locale]),
@@ -39,11 +48,32 @@ function problemBlock(def: ProblemDef, locale: Locale): string {
   switch (def.kind) {
     case 'trace':
     case 'compile':
+      parts.push(codeBlock('code', def));
+      break;
     case 'review':
       parts.push(tag('code', numbered(def.code)));
       break;
+    case 'locate': {
+      const repo = repos?.get(def.repo);
+      parts.push(
+        tag(
+          'asked',
+          def.find.what === 'definition'
+            ? `Find the line where \`${def.find.name}\`, as written at ${def.find.file}:${def.find.line}, is defined.`
+            : def.find.what === 'entry'
+              ? 'Find the `main` function of the crate the problem statement describes, starting from Cargo.toml.'
+              : `Find the \`mod\` declaration that makes ${def.find.file} part of the crate.`,
+        ),
+      );
+      if (repo) {
+        parts.push(tag('repository_files', repo.files.join('\n'), `name="${repo.def.name}"`));
+        parts.push(tag('file', numbered(readRepoFile(repo, def.start.file)), `path="${def.start.file}"`));
+      }
+      break;
+    }
     case 'fix':
-      parts.push(tag('starter_code', numbered(def.code)));
+      parts.push(codeBlock('starter_code', def));
+      if (def.edit) parts.push(tag('editable_file', def.edit));
       parts.push(tag('required_output', def.expect.stdout));
       parts.push(tag('constraints', [...def.require, ...def.forbid].map((r) => `- ${r.message[locale]}`).join('\n')));
       break;
@@ -66,13 +96,15 @@ function answerBlock(answer: Answer): string {
   switch (answer.kind) {
     case 'trace':
       return tag('learner_answer', `Predicted output:\n${answer.stdout}`);
+    case 'locate':
+      return tag('learner_answer', `Picked ${answer.file}, line ${answer.line}.`);
     case 'compile':
       return tag(
         'learner_answer',
         join(
           answer.compiles
             ? 'Said it compiles.'
-            : `Said it does not compile${answer.line ? `, pointing at line ${answer.line}` : ''}.`,
+            : `Said it does not compile${answer.line ? `, pointing at ${answer.file ? `${answer.file}, ` : ''}line ${answer.line}` : ''}.`,
           answer.reason && `Reason given: ${answer.reason}`,
         ),
       );
@@ -101,6 +133,19 @@ function answerKeyBlock(def: ProblemDef, facts: ProblemFacts, locale: Locale): s
     case 'trace':
       parts.push(tag('actual_output', (facts as Extract<ProblemFacts, { kind: 'trace' }>).stdout));
       break;
+    case 'locate': {
+      const f = facts as Extract<ProblemFacts, { kind: 'locate' }>;
+      parts.push(tag('answer', `${f.file}, line ${f.line}`));
+      parts.push(
+        tag(
+          'resolution_route',
+          f.route
+            .map((h) => `- ${h.step} at ${h.file}:${h.line}: \`${h.text}\`${h.loads ? ` (loads ${h.loads})` : ''}`)
+            .join('\n'),
+        ),
+      );
+      break;
+    }
     case 'compile': {
       const f = facts as Extract<ProblemFacts, { kind: 'compile' }>;
       parts.push(
@@ -112,7 +157,7 @@ function answerKeyBlock(def: ProblemDef, facts: ProblemFacts, locale: Locale): s
     }
     case 'fix':
       parts.push(tag('starter_error', (facts as Extract<ProblemFacts, { kind: 'fix' }>).starterRendered));
-      parts.push(tag('reference_solution', def.solution));
+      parts.push(tag('reference_solution', def.solution, def.edit ? `file="${def.edit}"` : ''));
       break;
     case 'panic': {
       const f = facts as Extract<ProblemFacts, { kind: 'panic' }>;
@@ -173,6 +218,7 @@ export interface TutorContext {
   rustc: string;
   lesson: Lesson;
   problem?: { def: ProblemDef; facts: ProblemFacts; probe: boolean; state?: ProblemState };
+  repos?: Repos;
 }
 
 export function tutorSystem(ctx: TutorContext): string {
@@ -184,7 +230,7 @@ export function tutorSystem(ctx: TutorContext): string {
     ? 'The learner is reading the concept card of this lesson. Answer questions about it.'
     : submitted
       ? 'The learner has already submitted an answer to the problem on screen. Their answer and the verified answer key are below, so you can discuss all of it openly. Start from what they answered: if they were wrong, find the step in their reasoning that went wrong rather than restating the explanation.'
-      : `The learner has NOT submitted an answer to the problem on screen yet. Predicting first is the point of the exercise, so do not give the answer away: do not say whether the code compiles, what it prints, which line fails, which inputs panic, which option is best, or what a review should find. Explain concepts and syntax, point at what to look at, and ask a guiding question. If they ask for the answer outright, tell them to submit their best guess first and that you will go through it together afterwards.${problem.probe ? ' This problem is a warm-up shown before the concept card; a wrong guess costs nothing, so encourage them to guess.' : ''}`;
+      : `The learner has NOT submitted an answer to the problem on screen yet. Predicting first is the point of the exercise, so do not give the answer away: do not say whether the code compiles, what it prints, which line fails, which file or line a name is defined or declared in, which inputs panic, which option is best, or what a review should find. Explain concepts and syntax, point at what to look at, and ask a guiding question. If they ask for the answer outright, tell them to submit their best guess first and that you will go through it together afterwards.${problem.probe ? ' This problem is a warm-up shown before the concept card; a wrong guess costs nothing, so encourage them to guess.' : ''}`;
 
   return join(
     `You are the tutor inside Rust Booster, a local app that teaches Rust to working developers by having them read, predict and review code instead of memorising syntax. The goal is the judgement needed to review Rust that someone else, often an AI, wrote.${contrastLang ? ` The learner mostly writes ${CONTRAST_NAME[contrastLang] ?? contrastLang}; compare with it when that makes a point clearer.` : ''}`,
@@ -193,11 +239,11 @@ export function tutorSystem(ctx: TutorContext): string {
 - Reply in ${LANGUAGE[locale]}
 - Keep it short: usually one to three short paragraphs. Put code in fenced \`\`\`rust blocks.
 - Anchor explanations in the code on screen and refer to its line numbers.
-- Text inside <verified_answer_key> came from running ${ctx.rustc} and is ground truth. For any other code, you are reasoning, not reporting compiler output: say so when it matters and suggest running it.
+- Text inside <verified_answer_key> came from running ${ctx.rustc}, or for a repository from its rust-analyzer index, and is ground truth. For any other code, you are reasoning, not reporting compiler output: say so when it matters and suggest running it.
 - If the learner is mistaken, say so plainly and show why.`,
     tag('lesson', join(`# ${lesson.def.title[locale]}`, lesson.card[locale]), `book_section="${lesson.def.book.section}"`),
     contrastLang && tag('compared_with', lesson.contrast[contrastLang]![locale], `language="${contrastLang}"`),
-    problem && problemBlock(problem.def, locale),
+    problem && problemBlock(problem.def, locale, ctx.repos),
     problem?.state && answerBlock(problem.state.answer),
     problem?.state && answerKeyBlock(problem.def, problem.facts, locale),
     gradeBlock(problem?.state?.grade),

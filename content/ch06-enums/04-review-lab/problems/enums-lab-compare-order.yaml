@@ -1,0 +1,151 @@
+id: enums-lab-compare-order
+kind: compare
+title:
+  ko: 주문 상태를 표현하는 방법
+  en: How to represent the state of an order
+prompt:
+  ko: |-
+    주문의 상태를 저장하고 출력하는 코드입니다. 요구사항은 다음과 같습니다.
+
+    - 주문은 접수됨, 발송됨, 취소됨 가운데 하나다.
+    - 발송된 주문에는 운송장 번호가, 취소된 주문에는 취소 사유가 반드시 있다.
+    - 지난달, 발송됨과 취소됨이 동시에 표시된 주문이 생겨서 이미 보낸 물건이 환불 처리되었다.
+    - 곧 반품됨 상태가 추가된다.
+
+    두 구현은 같은 결과를 출력합니다. 이 요구사항에 맞는 쪽을 고르고 이유를 쓰세요.
+  en: |-
+    This code stores the state of an order and prints it. The requirements are:
+
+    - An order is one of: pending, shipped, cancelled.
+    - A shipped order always has a tracking number, and a cancelled order always has a reason.
+    - Last month an order ended up marked both shipped and cancelled, and goods already sent were refunded.
+    - A returned state will be added soon.
+
+    Both implementations print the same result. Pick the one that fits these requirements and say why.
+variants:
+  - id: A
+    code: |
+      struct Order {
+          shipped: bool,
+          cancelled: bool,
+          tracking: String,
+          reason: String,
+      }
+
+      fn print_status(order: &Order) {
+          if order.cancelled {
+              println!("cancelled: {}", order.reason);
+          } else if order.shipped {
+              println!("shipped: {}", order.tracking);
+          } else {
+              println!("pending");
+          }
+      }
+
+      fn main() {
+          let orders = [
+              Order {
+                  shipped: false,
+                  cancelled: false,
+                  tracking: String::from(""),
+                  reason: String::from(""),
+              },
+              Order {
+                  shipped: true,
+                  cancelled: false,
+                  tracking: String::from("ZX-81"),
+                  reason: String::from(""),
+              },
+              Order {
+                  shipped: false,
+                  cancelled: true,
+                  tracking: String::from(""),
+                  reason: String::from("out of stock"),
+              },
+          ];
+          for order in &orders {
+              print_status(order);
+          }
+      }
+  - id: B
+    code: |
+      enum Order {
+          Pending,
+          Shipped { tracking: String },
+          Cancelled { reason: String },
+      }
+
+      fn print_status(order: &Order) {
+          match order {
+              Order::Pending => println!("pending"),
+              Order::Shipped { tracking } => println!("shipped: {tracking}"),
+              Order::Cancelled { reason } => println!("cancelled: {reason}"),
+          }
+      }
+
+      fn main() {
+          let orders = [
+              Order::Pending,
+              Order::Shipped {
+                  tracking: String::from("ZX-81"),
+              },
+              Order::Cancelled {
+                  reason: String::from("out of stock"),
+              },
+          ];
+          for order in &orders {
+              print_status(order);
+          }
+      }
+expect:
+  stdout: |
+    pending
+    shipped: ZX-81
+    cancelled: out of stock
+best: B
+rubric:
+  - id: impossible-state
+    point:
+      ko: "A는 `bool` 두 개로 상태를 표현하므로 조합이 네 가지이고, 그중 `shipped`와 `cancelled`가 둘 다 `true`인 조합은 요구사항에 없는 상태다. 그런 값을 만드는 코드도 컴파일된다. 지난달 사고가 바로 이 조합이다. B의 enum 값은 variant 하나뿐이므로 발송됨이면서 취소됨인 주문을 만들 방법이 없다."
+      en: "A expresses the state with two `bool`s, giving four combinations, and the one where `shipped` and `cancelled` are both `true` is a state the requirements do not have. Code that builds such a value compiles. Last month's incident was exactly this combination. A value of B's enum is a single variant, so there is no way to build an order that is both shipped and cancelled."
+  - id: data-belongs-to-state
+    point:
+      ko: "A는 `tracking`과 `reason`이 모든 주문에 항상 있다. 접수된 주문에도 빈 문자열을 채워 넣어야 하고, `shipped`가 `true`인데 운송장이 빈 주문도 만들 수 있다. B는 운송장이 `Shipped` 안에만, 사유가 `Cancelled` 안에만 있다. 발송된 주문을 만들려면 운송장을 반드시 줘야 하고, 접수된 주문에서 운송장을 읽는 코드는 쓸 수 없다."
+      en: "In A every order always has a `tracking` and a `reason`. A pending order has to be filled with empty strings, and an order with `shipped` set to `true` and an empty tracking number can be built. In B the tracking number exists only inside `Shipped` and the reason only inside `Cancelled`. Building a shipped order requires giving a tracking number, and code that reads the tracking number of a pending order cannot be written."
+  - id: adding-a-state
+    core: false
+    point:
+      ko: "반품됨을 추가하면 B는 `match`가 컴파일 에러가 되어 고칠 곳을 알려 준다. A는 `bool`이 하나 더 늘어 조합이 여덟 가지가 되고, `if`와 `else if`로 된 기존 코드는 그대로 컴파일된다."
+      en: "Adding the returned state turns B's `match` into a compile error that shows where to edit. In A one more `bool` makes eight combinations, and the existing `if` and `else if` code compiles as before."
+  - id: hidden-priority
+    core: false
+    point:
+      ko: "A의 `print_status`는 `cancelled`를 먼저 확인한다. 둘 다 `true`인 주문은 취소됨으로 출력되는데, 다른 함수가 `shipped`를 먼저 확인하면 같은 주문을 발송됨으로 본다. 잘못된 상태가 함수마다 다르게 해석된다."
+      en: "A's `print_status` checks `cancelled` first. An order with both set prints as cancelled, while another function that checks `shipped` first would see the same order as shipped. The invalid state is interpreted differently from function to function."
+explain:
+  ko: |-
+    **B가 맞습니다.** 요구사항의 첫 문장이 이미 답을 말하고 있습니다. "셋 **가운데 하나**"는 enum의 정의입니다.
+
+    | | A (struct와 bool) | B (enum) |
+    |---|---|---|
+    | 표현할 수 있는 상태 | 4가지. 그중 하나는 있어서는 안 된다 | 3가지 |
+    | 발송됨이면서 취소됨 | 만들 수 있다 | 만들 수 없다 |
+    | 접수된 주문의 운송장 | 빈 문자열로 존재한다 | 존재하지 않는다 |
+    | 상태 추가 | 기존 코드가 그대로 컴파일된다 | `match`가 컴파일 에러로 알려 준다 |
+
+    A에서도 "둘 다 `true`가 되지 않게 조심한다"는 규칙을 지킬 수는 있습니다. 하지만 그 규칙은 값을 만들고 고치는 모든 코드가 각자 지켜야 하고, 한 곳이 어기면 지난달과 같은 일이 생깁니다. B는 그 규칙을 **타입에 넣어서** 어길 수 없게 합니다. 5장의 `close(self)`가 flag를 ownership으로 바꾼 것과 같은 방향입니다.
+
+    AI가 쓴 코드와 다른 언어에서 옮겨 온 코드에는 A의 모양이 흔합니다. struct에 `bool`이 둘 이상 있거나 "이 field는 저 field가 `true`일 때만 의미가 있다"는 주석이 보이면, enum으로 바꿀 수 있는지 봅니다.
+  en: |-
+    **B is right.** The first sentence of the requirements already gives the answer: "**one of** three" is the definition of an enum.
+
+    | | A (struct with bools) | B (enum) |
+    |---|---|---|
+    | States that can be expressed | 4, one of which must not exist | 3 |
+    | Shipped and cancelled at once | can be built | cannot be built |
+    | Tracking number of a pending order | exists, as an empty string | does not exist |
+    | Adding a state | existing code compiles as before | the `match` reports it with a compile error |
+
+    The rule "take care that both are never `true`" can be kept in A as well. But every piece of code that builds or changes a value has to keep it on its own, and one that does not produces last month's incident. B puts the rule **into the type**, so it cannot be broken. It is the same direction as `close(self)` in chapter 5, which turned a flag into ownership.
+
+    The shape of A is common in AI-written code and in code ported from other languages. When a struct has two or more `bool`s, or a comment says "this field only means something when that field is `true`", check whether it could be an enum.

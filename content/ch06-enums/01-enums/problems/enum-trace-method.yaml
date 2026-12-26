@@ -1,0 +1,55 @@
+id: enum-trace-method
+kind: trace
+title:
+  ko: 동전 합계
+  en: Adding up coins
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+code: |
+  enum Coin {
+      Penny,
+      Nickel,
+      Dime,
+      Quarter,
+  }
+
+  impl Coin {
+      fn cents(&self) -> u32 {
+          match self {
+              Coin::Penny => 1,
+              Coin::Nickel => 5,
+              Coin::Dime => 10,
+              Coin::Quarter => 25,
+          }
+      }
+  }
+
+  fn main() {
+      let coins = [Coin::Quarter, Coin::Dime, Coin::Penny, Coin::Dime, Coin::Nickel];
+      let mut total = 0;
+      for coin in &coins {
+          total += coin.cents();
+      }
+      println!("{total}");
+  }
+expect:
+  stdout: |
+    51
+explain:
+  ko: |-
+    `25 + 10 + 1 + 10 + 5`로 `51`입니다.
+
+    enum에도 struct와 똑같이 `impl`로 method를 붙입니다. `cents`는 `&self`를 받으므로 동전을 빌려서 읽기만 하고, 10번째 줄의 `match self`는 그 reference가 어느 variant를 가리키는지에 따라 값을 고릅니다.
+
+    `match` 전체가 함수의 마지막 expression이므로 그 값이 반환값입니다. arm마다 `return`을 쓰지 않습니다.
+
+    "variant마다 값이 다르다"를 `if`와 `else if`를 늘어놓아 쓸 수도 있지만, `match`로 쓰면 variant를 하나 추가했을 때 이 method가 컴파일 에러가 됩니다. 새 동전의 값을 정하지 않고는 넘어갈 수 없습니다.
+  en: |-
+    `25 + 10 + 1 + 10 + 5` gives `51`.
+
+    An enum takes methods through `impl` exactly as a struct does. `cents` takes `&self`, so it borrows the coin and only reads it, and `match self` on line 10 picks a value according to which variant that reference points at.
+
+    The whole `match` is the last expression of the function, so its value is the return value. No `return` is written in the arms.
+
+    "A different value per variant" could be written as a chain of `if` and `else if`, but written as a `match`, adding a variant turns this method into a compile error. There is no getting past it without deciding the new coin's value.

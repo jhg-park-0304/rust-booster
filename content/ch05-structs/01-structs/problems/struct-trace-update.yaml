@@ -40,7 +40,7 @@ explain:
 
     이 프로그램이 출력하지 **않는** 것에 주목하세요. `base.host`입니다. `host`는 `String`이므로 `..base`가 `debug`로 move했습니다. 20번째 줄에 `base.host`를 넣으면 컴파일 에러가 됩니다.
 
-    `..base`는 "나머지를 복사한다"가 아니라 **"나머지 field를 하나씩 대입한다"**입니다. `Copy` 타입은 복사되고, 아닌 타입은 move됩니다.
+    `..base`는 "나머지를 복사한다"가 아니라 **"나머지 field를 하나씩 대입한다"입니다**. `Copy` 타입은 복사되고, 아닌 타입은 move됩니다.
   en: |-
     - `port,` on line 11 is short for `port: port`. It is used when a variable and a field share a name. `base.port` is 8080.
     - `debug` writes out `port` and `verbose`, and takes only the remaining field, `host`, through `..base`. Hence `localhost 8081 true`.

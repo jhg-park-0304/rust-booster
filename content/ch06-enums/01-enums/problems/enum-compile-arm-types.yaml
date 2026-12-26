@@ -1,0 +1,53 @@
+id: enum-compile-arm-types
+kind: compile
+title:
+  ko: arm마다 다른 값
+  en: A different value in each arm
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  enum Light {
+      Red,
+      Green,
+  }
+
+  fn main() {
+      let light = Light::Red;
+      let wait = match light {
+          Light::Red => 30,
+          Light::Green => "go",
+      };
+      println!("{wait}");
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 10
+explain:
+  ko: |-
+    `match`는 expression이고, 그 값이 `wait`에 들어갑니다. `wait`의 타입은 하나여야 하므로 **모든 arm이 같은 타입의 값**을 내야 합니다. 첫 번째 arm이 정수여서 `match` 전체가 정수로 정해졌고, 10번째 줄의 `"go"`가 거기에 맞지 않습니다.
+
+    3장에서 `if`와 `else`의 타입이 같아야 했던 것과 같은 규칙입니다. `light`가 실제로 `Red`여서 두 번째 arm이 실행되지 않는다는 것은 상관없습니다.
+
+    "빨간불이면 기다릴 시간이 있고 초록불이면 없다"를 표현하려던 것이라면, 숫자와 문자열을 섞지 말고 **없을 수 있는 숫자**로 씁니다. 그 타입이 다음 단원의 `Option<u32>`입니다.
+
+    ```rust
+    let wait = match light {
+        Light::Red => Some(30),
+        Light::Green => None,
+    };
+    ```
+  en: |-
+    A `match` is an expression, and its value goes into `wait`. `wait` has to have one type, so **every arm must produce a value of the same type**. The first arm is an integer, which settles the whole `match` as an integer, and `"go"` on line 10 does not fit.
+
+    It is the rule from chapter 3 that made `if` and `else` share a type. That `light` really is `Red`, so the second arm never runs, makes no difference.
+
+    If the intent was "a red light has a time to wait and a green one has none", do not mix a number and a string; write **a number that may be absent**. That type is `Option<u32>`, from the next lesson.
+
+    ```rust
+    let wait = match light {
+        Light::Red => Some(30),
+        Light::Green => None,
+    };
+    ```

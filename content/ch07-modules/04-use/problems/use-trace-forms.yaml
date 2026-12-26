@@ -1,0 +1,90 @@
+id: use-trace-forms
+kind: trace
+title:
+  ko: use의 여러 모양
+  en: The shapes of use
+prompt:
+  ko: '`circle`과 `square`에 같은 이름의 함수 `area`와 `edge`가 있습니다. `main.rs`의 `use` 두 줄을 읽고 출력을 예측하세요.'
+  en: '`circle` and `square` each have functions named `area` and `edge`. Read the two `use` lines in `main.rs` and predict the output.'
+notes:
+  ko: |-
+    - `use a::{self, f};`는 `use a;`와 `use a::f;`를 한 줄에 적은 것입니다. `a`와 `f` 두 이름이 생깁니다.
+    - `use a::f as g;`는 `a::f`에 `g`라는 이름을 붙입니다. `f`라는 이름은 생기지 않습니다.
+  en: |-
+    - `use a::{self, f};` writes `use a;` and `use a::f;` on one line. It creates two names, `a` and `f`.
+    - `use a::f as g;` gives `a::f` the name `g`. No name `f` is created.
+files:
+  - path: src/main.rs
+    code: |
+      mod shapes;
+
+      use shapes::circle::{self, area};
+      use shapes::square::area as square_area;
+
+      fn main() {
+          println!("{}", area(3));
+          println!("{}", circle::edge(3));
+          println!("{}", square_area(3));
+          println!("{}", shapes::square::edge(3));
+      }
+  - path: src/shapes.rs
+    code: |
+      pub mod circle;
+      pub mod square;
+  - path: src/shapes/circle.rs
+    code: |
+      pub fn area(r: u32) -> u32 {
+          3 * r * r
+      }
+
+      pub fn edge(r: u32) -> u32 {
+          2 * 3 * r
+      }
+  - path: src/shapes/square.rs
+    code: |
+      pub fn area(side: u32) -> u32 {
+          side * side
+      }
+
+      pub fn edge(side: u32) -> u32 {
+          4 * side
+      }
+expect:
+  stdout: |
+    27
+    18
+    9
+    12
+explain:
+  ko: |-
+    `use` 한 줄이 이 module에 **어떤 이름을 만드는지**를 적어 보면 됩니다.
+
+    | `use` 줄 | 생기는 이름 | 가리키는 것 |
+    |---|---|---|
+    | `use shapes::circle::{self, area};` | `circle` | module `shapes::circle` |
+    | | `area` | `shapes::circle::area` |
+    | `use shapes::square::area as square_area;` | `square_area` | `shapes::square::area` |
+
+    그래서 `area(3)`은 원의 넓이 27이고, `circle::edge(3)`은 `shapes::circle::edge`로 18입니다. `square_area(3)`은 9입니다. 마지막 줄은 `use`와 상관없이 전체 경로로 불렀고 12입니다.
+
+    `square`라는 이름은 이 파일에 생기지 않았습니다. `use shapes::square::area as square_area;`는 `square_area` 하나만 만듭니다. 그래서 마지막 줄을 `square::edge(3)`으로 줄여 쓸 수 없습니다.
+
+    중괄호 안의 `self`는 "중괄호 앞까지의 경로 자신"입니다. `use shapes::circle::{self, area};`에서 `self`는 `shapes::circle`입니다.
+
+    실제 코드를 읽을 때는 함수 본문의 짧은 이름을 보고 파일 위쪽의 `use` 목록에서 **그 이름을 만든 줄**을 찾습니다. `as`가 있으면 본문의 이름과 정의된 이름이 다릅니다.
+  en: |-
+    Write down **which names** each `use` line creates in this module.
+
+    | `use` line | Name created | Points to |
+    |---|---|---|
+    | `use shapes::circle::{self, area};` | `circle` | the module `shapes::circle` |
+    | | `area` | `shapes::circle::area` |
+    | `use shapes::square::area as square_area;` | `square_area` | `shapes::square::area` |
+
+    So `area(3)` is the circle's area, 27, and `circle::edge(3)` is `shapes::circle::edge`, 18. `square_area(3)` is 9. The last line uses the full path, whatever the `use` lines say, and gives 12.
+
+    No name `square` was created in this file. `use shapes::square::area as square_area;` creates `square_area` and nothing else. That is why the last line cannot be shortened to `square::edge(3)`.
+
+    `self` inside the braces is "the path before the braces itself". In `use shapes::circle::{self, area};`, `self` is `shapes::circle`.
+
+    Reading real code, you see a short name in a function body and look in the `use` list at the top of the file for **the line that created that name**. With `as`, the name in the body differs from the name at the definition.

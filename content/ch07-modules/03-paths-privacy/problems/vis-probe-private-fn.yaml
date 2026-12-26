@@ -1,0 +1,48 @@
+id: vis-probe-private-fn
+kind: compile
+title:
+  ko: 다른 module의 함수 부르기
+  en: Calling a function in another module
+prompt:
+  ko: '`main.rs`가 `account` module의 함수 두 개를 부릅니다. 두 파일을 열어 보세요. 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.'
+  en: '`main.rs` calls two functions of the `account` module. Open both files. Does it compile? If not, pick the line rustc reports the error on.'
+files:
+  - path: src/main.rs
+    code: |
+      mod account;
+
+      fn main() {
+          let balance = account::open(100);
+          println!("{}", account::fee(balance));
+      }
+  - path: src/account.rs
+    code: |
+      pub fn open(deposit: u32) -> u32 {
+          deposit - fee(deposit)
+      }
+
+      fn fee(amount: u32) -> u32 {
+          amount / 10
+      }
+expect:
+  compiles: false
+  error: E0603
+  file: src/main.rs
+  line: 5
+explain:
+  ko: |-
+    컴파일되지 않습니다. rustc는 `src/main.rs`의 5번째 줄을 지목합니다. `fee`는 private 함수입니다.
+
+    Rust에서는 **`pub`을 붙이지 않은 것은 모두 private**입니다. private인 것은 그것이 정의된 module과 그 아래 module에서만 쓸 수 있습니다. `fee`는 `account` 안에서 정의되었으므로 같은 module의 `open`은 부를 수 있고, 바깥인 `main.rs`는 부를 수 없습니다.
+
+    에러가 나는 곳은 `fee`가 정의된 줄이 아니라 **쓰는 줄**입니다. 정의는 문제가 없습니다. 권한이 없는 곳에서 이름을 적은 것이 문제입니다.
+
+    Python에는 이 검사가 없습니다. `_fee`처럼 밑줄을 붙여 "쓰지 말라"고 표시할 뿐이고, 써도 실행됩니다. Rust에서는 컴파일러가 막습니다.
+  en: |-
+    It does not compile. rustc reports line 5 of `src/main.rs`: `fee` is a private function.
+
+    In Rust **everything without `pub` is private**. A private item can be used only in the module that defines it and in the modules below that one. `fee` is defined in `account`, so `open` in the same module may call it, and `main.rs`, which is outside, may not.
+
+    The error is not on the line that defines `fee` but on the line that **uses** it. Nothing is wrong with the definition. What is wrong is writing the name in a place that has no right to it.
+
+    Python has no such check. A leading underscore, as in `_fee`, only signals "do not use this", and using it still runs. In Rust the compiler stops it.

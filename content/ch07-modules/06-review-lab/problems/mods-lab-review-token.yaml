@@ -1,0 +1,222 @@
+id: mods-lab-review-token
+kind: review
+title:
+  ko: 로그인 token
+  en: A login token
+prompt:
+  ko: |-
+    AI가 작성한 코드입니다. 컴파일되고 기존 테스트도 통과합니다. 요구사항은 다음과 같습니다.
+
+    - `Token`은 `issue`로만 만들어져야 한다. 발급된 뒤에는 누구도 만료 시각을 바꿀 수 없어야 한다.
+    - 이 `auth` module은 다음 달에 별도의 library crate로 분리되어 다른 서비스들이 쓴다. 공개하려는 것은 `Token` 타입과 `issue`, `is_valid`, `greet`다.
+    - 유효 시간(지금은 3,600초)은 정책에 따라 바뀐다. 다른 서비스가 이 값에 의존하면 안 된다.
+
+    리뷰 코멘트를 작성하세요. 문제마다 어느 줄인지, 왜 문제인지, 어떻게 고칠지를 씁니다.
+  en: |-
+    This code was written by an AI. It compiles and passes the existing tests. The requirements are:
+
+    - A `Token` must be created only by `issue`. Once issued, nobody may change its expiry time.
+    - Next month this `auth` module becomes a separate library crate used by other services. What is meant to be public is the `Token` type and `issue`, `is_valid` and `greet`.
+    - The lifetime (3,600 seconds today) changes with policy. Other services must not depend on the value.
+
+    Write review comments. For each problem say which line, why it is a problem, and how to fix it.
+notes:
+  ko: |-
+    - 실제 코드에서는 `token`과 `session`이 각각 파일입니다. 한 화면에서 보려고 `mod 이름 { ... }` 블록으로 적었습니다. 규칙은 같습니다.
+    - `u64::MAX`는 `u64`가 담을 수 있는 가장 큰 값입니다.
+  en: |-
+    - In real code `token` and `session` are files of their own. They are written as `mod name { ... }` blocks to fit on one screen. The rules are the same.
+    - `u64::MAX` is the largest value a `u64` can hold.
+code: |
+  mod auth {
+      pub mod token {
+          pub struct Token {
+              pub user: String,
+              pub expires_at: u64,
+          }
+
+          pub fn ttl() -> u64 {
+              3600
+          }
+
+          pub fn issue(user: &str, now: u64) -> Token {
+              Token { user: String::from(user), expires_at: now + ttl() }
+          }
+
+          pub fn is_valid(token: &Token, now: u64) -> bool {
+              now < token.expires_at
+          }
+      }
+
+      pub mod session {
+          use super::token::*;
+
+          pub fn greet(token: &Token, now: u64) -> String {
+              if is_valid(token, now) {
+                  format!("hello {}", token.user)
+              } else {
+                  String::from("expired")
+              }
+          }
+      }
+  }
+harness: |
+  fn main() {
+      let token = auth::token::issue("kim", 1000);
+      println!("{}", auth::session::greet(&token, 2000));
+      println!("{}", auth::session::greet(&token, 9000));
+  }
+expect:
+  stdout: |
+    hello kim
+    expired
+issues:
+  - id: public-fields
+    severity: major
+    lines: [4, 5]
+    title:
+      ko: field가 공개되어 있어 token을 위조하고 고칠 수 있다
+      en: Public fields let a token be forged and edited
+    detail:
+      ko: "`user`와 `expires_at`이 `pub`이라서 `token` module 밖의 어느 코드든 `Token { user: String::from(\"admin\"), expires_at: u64::MAX }`를 직접 만들 수 있고, 발급된 token의 `expires_at`을 바꿀 수도 있다. `issue`로만 만들고 만료 시각을 바꿀 수 없어야 한다는 요구사항을 둘 다 어긴다. 두 field의 `pub`을 빼고, 읽기가 필요한 `user`는 `pub fn user(&self) -> &str` method로 준다."
+      en: "`user` and `expires_at` are `pub`, so any code outside the `token` module can build `Token { user: String::from(\"admin\"), expires_at: u64::MAX }` directly, and can change `expires_at` of an issued token. Both parts of the requirement, created only by `issue` and an expiry nobody can change, are broken. Remove `pub` from both fields and give read access to `user` through a method, `pub fn user(&self) -> &str`."
+  - id: public-ttl
+    severity: minor
+    lines: [8]
+    title:
+      ko: 내부 값인 ttl이 public API가 된다
+      en: The internal ttl becomes public API
+    detail:
+      ko: "`ttl`은 `pub fn`이고 `token`은 `pub mod`라서, library로 분리되면 다른 서비스가 `auth::token::ttl()`을 부를 수 있다. 유효 시간에 의존하면 안 된다는 요구사항에 어긋난다. `issue`는 같은 module이므로 `pub`을 빼도 그대로 부를 수 있다. `fn ttl()`로 바꾼다."
+      en: "`ttl` is a `pub fn` and `token` is a `pub mod`, so once this is a library, other services can call `auth::token::ttl()`. That goes against the requirement that nothing depends on the lifetime. `issue` is in the same module and can still call it without `pub`. Change it to `fn ttl()`."
+  - id: glob-import
+    severity: minor
+    lines: [22]
+    title:
+      ko: glob import가 이름의 출처를 가린다
+      en: The glob import hides where names come from
+    detail:
+      ko: "`use super::token::*;` 때문에 `session` 안의 `Token`과 `is_valid`가 어디서 왔는지 글자로 찾을 수 없다. 쓰지 않는 `ttl`과 `issue`도 같이 들어오고, `token`에 `pub` 이름이 추가될 때마다 `session`의 이름이 조용히 늘어난다. `use super::token::{is_valid, Token};`으로 쓰는 것만 적는다."
+      en: "Because of `use super::token::*;`, where `Token` and `is_valid` inside `session` come from cannot be found as text. `ttl` and `issue`, which are not used, come in as well, and every `pub` name added to `token` quietly adds a name to `session`. Spell out what is used: `use super::token::{is_valid, Token};`."
+decoys:
+  - id: sibling-cannot-call
+    severity: major
+    lines: [25]
+    title:
+      ko: "session은 다른 module이라 is_valid를 부를 수 없다는 지적"
+      en: "The claim that session is another module and cannot call is_valid"
+    detail:
+      ko: "사실이 아니다. 22번째 줄의 `use super::token::*;`가 `token`의 `pub` 이름을 `session`으로 가져왔고, `is_valid`는 `pub fn`이다. 이 코드는 그대로 컴파일된다. 지적할 것은 부를 수 있는지가 아니라 glob으로 가져왔다는 점이다."
+      en: "Not true. `use super::token::*;` on line 22 brought the `pub` names of `token` into `session`, and `is_valid` is a `pub fn`. The code compiles as it is. What deserves a comment is not whether it can be called but that it came in through a glob."
+  - id: use-belongs-at-top
+    severity: minor
+    lines: [22]
+    title:
+      ko: "use는 mod session 안이 아니라 맨 위에 있어야 한다는 지적"
+      en: "The claim that the use belongs at the very top, not inside mod session"
+    detail:
+      ko: "사실이 아니다. `use`가 만든 이름은 그것이 적힌 module 안에서만 통한다. 맨 위(root)로 옮기면 root에만 이름이 생기고 `session` 안에서는 `Token`을 찾지 못해 컴파일되지 않는다. `session`이 쓸 이름은 `session` 안에 적는 것이 맞다."
+      en: "Not true. A name created by `use` works only inside the module where it is written. Moved to the very top (the root), it creates the names in the root only, and `session` no longer finds `Token` and does not compile. Names that `session` uses are rightly written inside `session`."
+  - id: same-file-sees-private
+    severity: minor
+    lines: [26]
+    title:
+      ko: "field를 private으로 바꿔도 같은 파일이니 session은 token.user를 읽을 수 있다는 주장"
+      en: "The claim that with private fields session can still read token.user because it is the same file"
+    detail:
+      ko: "사실이 아니다. 공개 범위의 단위는 파일이 아니라 module이다. `session`은 `token`의 형제이고, private field는 `token`과 그 아래에서만 보인다. field를 private으로 바꾸면 26번째 줄의 `token.user`는 컴파일되지 않는다. 그래서 읽기용 method가 필요하다."
+      en: "Not true. Visibility goes by module, not by file. `session` is a sibling of `token`, and a private field is visible only in `token` and below. With private fields, `token.user` on line 26 does not compile. That is why a method for reading is needed."
+improved:
+  code: |
+    mod auth {
+        pub mod token {
+            pub struct Token {
+                user: String,
+                expires_at: u64,
+            }
+
+            impl Token {
+                pub fn user(&self) -> &str {
+                    &self.user
+                }
+            }
+
+            fn ttl() -> u64 {
+                3600
+            }
+
+            pub fn issue(user: &str, now: u64) -> Token {
+                Token { user: String::from(user), expires_at: now + ttl() }
+            }
+
+            pub fn is_valid(token: &Token, now: u64) -> bool {
+                now < token.expires_at
+            }
+        }
+
+        pub mod session {
+            use super::token::{is_valid, Token};
+
+            pub fn greet(token: &Token, now: u64) -> String {
+                if is_valid(token, now) {
+                    format!("hello {}", token.user())
+                } else {
+                    String::from("expired")
+                }
+            }
+        }
+    }
+  note:
+    ko: |-
+      세 가지가 바뀌었습니다.
+
+      - `Token`의 field에서 `pub`을 뺐습니다. `token` module 밖에서는 `issue`로만 만들 수 있고 `expires_at`을 바꿀 수 없습니다. 이름을 읽는 길은 `user()` method 하나입니다.
+      - `ttl`에서 `pub`을 뺐습니다. `issue`는 같은 module이라 그대로 부릅니다.
+      - glob 대신 쓰는 이름 두 개를 적었습니다.
+
+      `main`의 코드는 한 줄도 바뀌지 않았고 출력도 같습니다. 공개 범위를 좁히는 변경은 올바르게 쓰던 코드에는 영향을 주지 않고, 쓰면 안 되는 방식으로 쓰던 코드만 컴파일되지 않게 합니다.
+    en: |-
+      Three things changed.
+
+      - `pub` was removed from the fields of `Token`. Outside the `token` module a token can be made only by `issue`, and `expires_at` cannot be changed. The one way to read the name is the `user()` method.
+      - `pub` was removed from `ttl`. `issue` is in the same module and calls it as before.
+      - The two names in use are spelled out in place of the glob.
+
+      Not a line of `main` changed, and the output is the same. Narrowing visibility leaves code that used things properly untouched and stops only the code that used them in ways it should not.
+explain:
+  ko: |-
+    이 코드의 문제는 동작이 아니라 **열려 있는 범위**입니다. 테스트는 코드가 하는 일을 확인할 뿐, 다른 코드가 할 수 있게 된 일을 확인하지 않습니다. 그래서 테스트는 전부 통과합니다.
+
+    | 줄 | 열려 있는 것 | 그래서 가능한 일 |
+    |---|---|---|
+    | 4, 5 | `Token`의 field | 누구나 token을 만들고 만료 시각을 바꾼다 |
+    | 8 | `ttl` | 다른 서비스가 유효 시간에 의존한다 |
+    | 22 | `token`의 모든 `pub` 이름 | `session`의 이름이 어디서 왔는지 보이지 않는다 |
+
+    major는 4번째와 5번째 줄입니다. 요구사항의 첫 줄을 직접 어깁니다. 인증에 쓰는 타입의 field가 `pub`이면 `issue`의 로직이 아무리 정확해도 우회할 수 있습니다.
+
+    틀리기 쉬운 지적 세 개는 모두 **범위의 단위**를 잘못 잡은 것입니다.
+
+    - `use`의 범위는 그것이 적힌 module입니다. 파일 전체가 아닙니다.
+    - private의 범위는 정의된 module과 그 아래입니다. 같은 파일이 아닙니다.
+    - 다른 module의 것도 `pub`이고 경로가 닿으면 부를 수 있습니다.
+
+    한 파일에 `mod` 블록이 여러 개 있으면 "같은 파일이니 서로 보인다"고 생각하기 쉽습니다. Rust에서 파일은 module을 담는 그릇일 뿐이고, 규칙은 전부 module을 기준으로 합니다.
+  en: |-
+    What is wrong with this code is not what it does but **how much it leaves open**. Tests check what the code does, not what other code has become able to do. So every test passes.
+
+    | Line | What is open | What that allows |
+    |---|---|---|
+    | 4, 5 | the fields of `Token` | anyone builds a token and changes its expiry |
+    | 8 | `ttl` | other services depend on the lifetime |
+    | 22 | every `pub` name of `token` | where names in `session` come from is not visible |
+
+    The major issue is lines 4 and 5: they break the first requirement outright. When a type used for authentication has `pub` fields, the logic in `issue` can be bypassed however correct it is.
+
+    The three easy-to-make wrong comments all get **the unit of scope** wrong.
+
+    - The scope of a `use` is the module where it is written, not the whole file.
+    - The scope of private is the defining module and below, not the same file.
+    - Something in another module can be called when it is `pub` and the path reaches it.
+
+    With several `mod` blocks in one file it is tempting to think "same file, so they see each other". In Rust a file is only a container for modules, and every rule goes by module.

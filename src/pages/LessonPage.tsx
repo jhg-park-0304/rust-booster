@@ -103,9 +103,13 @@ export function LessonPage() {
   const allDone = lesson.problems.every((s) => !isOpen(s));
   let problemNumber = 0;
 
+  // A file tree beside the code needs more room than a single code block.
+  const wide =
+    step.type === 'problem' && (step.data.problem.kind === 'locate' || 'files' in step.data.problem && !!step.data.problem.files);
+
   return (
     <div className="workspace" data-tutor={tutorOpen ? 'open' : 'closed'}>
-      <main className="page lesson">
+      <main className="page lesson" data-wide={wide ? '' : undefined}>
         <div ref={top} />
         <header className="lesson-head">
           <div>

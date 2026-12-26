@@ -1,0 +1,67 @@
+id: enum-trace-match-data
+kind: trace
+title:
+  ko: 도형의 넓이
+  en: Areas of shapes
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+code: |
+  enum Shape {
+      Circle(u32),
+      Rect { width: u32, height: u32 },
+      Dot,
+  }
+
+  fn area(shape: &Shape) -> u32 {
+      match shape {
+          Shape::Circle(radius) => 3 * radius * radius,
+          Shape::Rect { width, height } => width * height,
+          Shape::Dot => 0,
+      }
+  }
+
+  fn main() {
+      let shapes = [
+          Shape::Rect { width: 2, height: 5 },
+          Shape::Dot,
+          Shape::Circle(2),
+      ];
+      for shape in &shapes {
+          println!("{}", area(shape));
+      }
+  }
+expect:
+  stdout: |
+    10
+    0
+    12
+explain:
+  ko: |-
+    `Shape`의 variant 세 개는 가진 데이터가 서로 다릅니다. `Circle`은 숫자 하나, `Rect`는 이름 붙은 숫자 둘, `Dot`은 없습니다. 그래도 셋 모두 `Shape` 타입이므로 한 배열에 담기고 한 함수에 넘어갑니다.
+
+    `match`의 arm은 두 가지 일을 한 번에 합니다. **어느 variant인지 확인하고, 그 안의 값에 이름을 붙입니다.**
+
+    | 값 | 맞는 arm | bind된 이름 | 결과 |
+    |---|---|---|---|
+    | `Rect { width: 2, height: 5 }` | 두 번째 | `width` = 2, `height` = 5 | `10` |
+    | `Dot` | 세 번째 | 없음 | `0` |
+    | `Circle(2)` | 첫 번째 | `radius` = 2 | `12` |
+
+    arm은 enum 정의의 순서가 아니라 `match`에 적힌 순서대로 위에서부터 확인하고, 처음 맞는 하나만 실행합니다.
+
+    `radius`라는 이름은 `Circle` arm 안에서만 쓸 수 있습니다. `Dot`일 때 반지름을 읽는 코드는 쓸 방법이 없습니다. 값이 그 variant일 때만 그 데이터에 접근할 수 있다는 것이 enum의 핵심입니다.
+  en: |-
+    The three variants of `Shape` carry different data. `Circle` has one number, `Rect` has two named numbers, and `Dot` has none. All three are still the type `Shape`, so they fit in one array and go to one function.
+
+    A `match` arm does two things at once. **It checks which variant the value is, and it gives names to the values inside.**
+
+    | Value | Matching arm | Names bound | Result |
+    |---|---|---|---|
+    | `Rect { width: 2, height: 5 }` | second | `width` = 2, `height` = 5 | `10` |
+    | `Dot` | third | none | `0` |
+    | `Circle(2)` | first | `radius` = 2 | `12` |
+
+    Arms are tried from the top in the order written in the `match`, not in the order of the enum definition, and only the first one that fits runs.
+
+    The name `radius` exists only inside the `Circle` arm. There is no way to write code that reads a radius when the value is a `Dot`. Data being reachable only while the value is that variant is the whole point of an enum.

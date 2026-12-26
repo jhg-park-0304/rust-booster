@@ -1,0 +1,74 @@
+id: vis-compile-pub-super
+kind: compile
+title:
+  ko: pub(super)
+  en: pub(super)
+prompt:
+  ko: '`table.rs`의 `width`는 `pub(super)`로 선언되어 있습니다. 세 파일을 열어 보세요. 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.'
+  en: '`width` in `table.rs` is declared `pub(super)`. Open the three files. Does it compile? If not, pick the line rustc reports the error on.'
+notes:
+  ko: |-
+    - `pub(super)`는 부모 module까지만 공개합니다. `pub(crate)`는 이 crate 안까지만 공개합니다.
+  en: |-
+    - `pub(super)` makes an item public up to the parent module only. `pub(crate)` makes it public within this crate only.
+files:
+  - path: src/main.rs
+    code: |
+      mod report;
+
+      fn main() {
+          println!("{}", report::render());
+          println!("{}", report::table::width());
+      }
+  - path: src/report.rs
+    code: |
+      pub mod table;
+
+      pub fn render() -> String {
+          format!("width {}", table::width())
+      }
+  - path: src/report/table.rs
+    code: |
+      pub(super) fn width() -> u32 {
+          80
+      }
+expect:
+  compiles: false
+  error: E0603
+  file: src/main.rs
+  line: 5
+explain:
+  ko: |-
+    컴파일되지 않습니다. rustc는 `src/main.rs`의 5번째 줄을 지목합니다.
+
+    이번에는 `table` module은 `pub mod table;`이라 `main.rs`에서 보입니다. 막힌 것은 마지막 조각 `width`입니다. `pub(super)`는 "**부모 module(`report`)과 그 아래에서만** 보인다"는 뜻이고, `main.rs`는 `report`의 바깥입니다. `report.rs`의 `render`는 `report` 안이므로 4번째 줄은 문제가 없습니다.
+
+    괄호 안에는 어디까지 공개할지를 적습니다.
+
+    | 표시 | 보이는 범위 |
+    |---|---|
+    | (없음) | 정의된 module과 그 아래 |
+    | `pub(super)` | 부모 module과 그 아래 |
+    | `pub(crate)` | 이 crate 전체. 다른 crate에서는 보이지 않는다 |
+    | `pub` | 이 module에 올 수 있는 모든 곳 |
+
+    앞 단원의 `hyperfine`에서 본 `pub(super) struct Metadata`가 이것입니다. `json/metadata.rs`에 정의되어 있지만 부모인 `json` module까지만 보입니다. `json.rs`를 구현하려고 나눈 파일이라는 것이 선언에 적혀 있는 셈입니다.
+
+    리뷰에서 `pub`을 보면 "이 범위까지 필요한가"를 묻습니다. crate 안에서만 쓰는 것은 `pub(crate)`로 충분합니다.
+  en: |-
+    It does not compile. rustc reports line 5 of `src/main.rs`.
+
+    This time the module `table` is declared `pub mod table;`, so `main.rs` can see it. What stops the path is its last piece, `width`. `pub(super)` means "visible **only in the parent module (`report`) and below it**", and `main.rs` is outside `report`. `render` in `report.rs` is inside `report`, so line 4 is fine.
+
+    The parentheses say how far the item is public.
+
+    | Marker | Visible in |
+    |---|---|
+    | (none) | the defining module and below |
+    | `pub(super)` | the parent module and below |
+    | `pub(crate)` | this whole crate; not from other crates |
+    | `pub` | every place that can get to this module |
+
+    `pub(super) struct Metadata`, seen in `hyperfine` in the previous lesson, is this. It is defined in `json/metadata.rs` but visible only up to its parent, the `json` module. The declaration itself says the file was split off to implement `json.rs`.
+
+    When you see `pub` in review, ask "does it need to reach that far". For something used only inside the crate, `pub(crate)` is enough.

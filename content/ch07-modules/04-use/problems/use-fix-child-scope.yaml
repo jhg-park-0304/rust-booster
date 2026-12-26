@@ -1,0 +1,75 @@
+id: use-fix-child-scope
+kind: fix
+title:
+  ko: 이름을 찾지 못하는 자식 module
+  en: A child module that cannot find a name
+prompt:
+  ko: '`main.rs`에는 `use units::celsius;`가 있어서 `celsius`를 짧은 이름으로 씁니다. `label.rs`도 같은 이름을 쓰는데 컴파일되지 않습니다. `src/label.rs`만 고쳐서 아래 내용이 출력되게 하세요.'
+  en: '`main.rs` has `use units::celsius;` and calls `celsius` by its short name. `label.rs` uses the same name and does not compile. Fix only `src/label.rs` so that it prints the output below.'
+files:
+  - path: src/main.rs
+    code: |
+      mod label;
+      mod units;
+
+      use units::celsius;
+
+      fn main() {
+          println!("{}", celsius(212));
+          println!("{}", label::oven(392));
+      }
+  - path: src/units.rs
+    code: |
+      pub fn celsius(fahrenheit: i32) -> i32 {
+          (fahrenheit - 32) * 5 / 9
+      }
+  - path: src/label.rs
+    code: |
+      pub fn oven(fahrenheit: i32) -> String {
+          format!("oven: {} C", celsius(fahrenheit))
+      }
+edit: src/label.rs
+starter:
+  error: E0425
+expect:
+  stdout: |
+    100
+    oven: 200 C
+solution: |
+  use crate::units::celsius;
+
+  pub fn oven(fahrenheit: i32) -> String {
+      format!("oven: {} C", celsius(fahrenheit))
+  }
+forbid:
+  - pattern: '\bmod\s+units\b'
+    message:
+      ko: '`mod units`를 다시 선언하지 않습니다. `units`는 `main.rs`가 이미 선언했습니다.'
+      en: Do not declare `mod units` again. `main.rs` already declares `units`.
+explain:
+  ko: |-
+    `label.rs`의 맨 위에 `use crate::units::celsius;`를 적으면 됩니다. `use` 없이 본문에서 `crate::units::celsius(fahrenheit)`라고 불러도 됩니다.
+
+    `main.rs`의 `use units::celsius;`는 root module에만 `celsius`라는 이름을 만들었습니다. `label`은 다른 module이라 그 이름이 없습니다.
+
+    경로에도 주의합니다. `main.rs`에 적힌 줄을 그대로 옮겨 `use units::celsius;`라고 적으면 에러가 납니다. `label` module 안에는 `units`라는 이름이 없기 때문입니다. root에서 출발하도록 `crate::`를 붙이거나, 부모에서 출발하는 `super::units::celsius`로 적습니다.
+
+    `mod units;`를 `label.rs`에 적는 것은 답이 아닙니다. 그것은 `label`의 자식 module `label::units`를 새로 만들겠다는 선언이고, rustc는 `src/label/units.rs`를 찾습니다.
+
+    | 하려는 일 | 적는 것 | 적는 곳 |
+    |---|---|---|
+    | 파일을 crate에 넣는다 | `mod units;` | crate 전체에서 한 번 |
+    | 이름을 짧게 쓴다 | `use crate::units::celsius;` | 쓰는 module마다 |
+  en: |-
+    Write `use crate::units::celsius;` at the top of `label.rs`. Calling `crate::units::celsius(fahrenheit)` in the body, with no `use`, works as well.
+
+    `use units::celsius;` in `main.rs` created the name `celsius` in the root module only. `label` is another module and does not have it.
+
+    Mind the path too. Copying the line from `main.rs` as it is, `use units::celsius;`, is an error, because the `label` module has no name `units`. Put `crate::` in front so the path starts at the root, or write `super::units::celsius`, which starts at the parent.
+
+    Writing `mod units;` in `label.rs` is not the answer. That declares a new child module, `label::units`, and rustc goes looking for `src/label/units.rs`.
+
+    | What you want | What to write | Where |
+    |---|---|---|
+    | put a file in the crate | `mod units;` | once in the whole crate |
+    | use a short name | `use crate::units::celsius;` | in every module that uses it |

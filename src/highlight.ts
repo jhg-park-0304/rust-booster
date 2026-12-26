@@ -4,7 +4,14 @@
 import { createHighlighterCore, type HighlighterCore } from 'shiki/core';
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript';
 
-export type Lang = 'rust' | 'python' | 'text';
+export type Lang = 'rust' | 'python' | 'toml' | 'text';
+
+/** The language a file is highlighted as, from its name. */
+export function langOfPath(path: string): Lang {
+  if (path.endsWith('.rs')) return 'rust';
+  if (path.endsWith('.toml')) return 'toml';
+  return 'text';
+}
 
 export interface Token {
   text: string;
@@ -18,7 +25,7 @@ let highlighter: Promise<HighlighterCore> | undefined;
 function getHighlighter(): Promise<HighlighterCore> {
   highlighter ??= createHighlighterCore({
     themes: [import('shiki/themes/github-light.mjs'), import('shiki/themes/github-dark.mjs')],
-    langs: [import('shiki/langs/rust.mjs'), import('shiki/langs/python.mjs')],
+    langs: [import('shiki/langs/rust.mjs'), import('shiki/langs/python.mjs'), import('shiki/langs/toml.mjs')],
     engine: createJavaScriptRegexEngine(),
   });
   return highlighter;

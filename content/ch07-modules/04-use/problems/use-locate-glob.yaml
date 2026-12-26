@@ -1,0 +1,64 @@
+id: use-locate-glob
+kind: locate
+title:
+  ko: 이 Result는 어디서 왔는가
+  en: Where does this Result come from
+prompt:
+  ko: |-
+    `bat`의 실행 파일 쪽 코드입니다. `src/bin/bat/main.rs`의 277번째 줄에 있는 함수는 `Result<()>`를 돌려줍니다. **이 `Result`가 정의된 줄**을 찾아 클릭하세요.
+
+    파일 위쪽의 `use` 목록에 `Result`라는 글자는 없습니다.
+  en: |-
+    This is the code of the `bat` executable. The function on line 277 of `src/bin/bat/main.rs` returns `Result<()>`. Find and click **the line where this `Result` is defined**.
+
+    The `use` list at the top of the file never spells out `Result`.
+notes:
+  ko: |-
+    - 이 파일에서 `bat::`로 시작하는 경로는 bat의 library crate를 가리킵니다. 7.1에서 본 것처럼 그 crate의 root는 `src/lib.rs`입니다.
+    - `use a::*;`는 `a` 안의 공개된 이름을 전부 가져옵니다. glob import라고 합니다.
+    - `pub type A = B;`는 타입 `B`에 `A`라는 이름을 하나 더 붙입니다.
+  en: |-
+    - In this file a path that starts with `bat::` points into bat's library crate, whose root is `src/lib.rs`, as 7.1 showed.
+    - `use a::*;` brings in every public name of `a`. It is called a glob import.
+    - `pub type A = B;` gives the type `B` one more name, `A`.
+repo: bat
+start:
+  file: src/bin/bat/main.rs
+  line: 277
+find:
+  what: definition
+  file: src/bin/bat/main.rs
+  line: 277
+  name: Result
+expect:
+  file: src/error.rs
+  line: 54
+explain:
+  ko: |-
+    `use` 목록의 34번째 줄부터 43번째 줄이 `use bat::{ ... };`이고, 그 안의 38번째 줄에 `error::*`가 있습니다. `bat::error` 안의 공개된 이름을 **전부** 가져온다는 뜻입니다. `Result`는 그렇게 들어왔습니다.
+
+    `bat::error`는 library crate의 root `src/lib.rs` 34번째 줄 `pub mod error;`가 선언했고 파일은 `src/error.rs`입니다. 그 54번째 줄에 정의가 있습니다.
+
+    ```rust
+    pub type Result<T> = std::result::Result<T, Error>;
+    ```
+
+    이 파일에서 `Result<()>`는 표준 library의 `Result<(), E>`가 아니라, error 타입이 bat의 `Error`로 정해진 별칭입니다. 인자를 하나만 받는 것이 그 표시입니다.
+
+    glob import는 읽는 사람에게 비용을 넘깁니다. 본문의 이름이 `use` 목록에 글자로 나오지 않으므로 검색으로 찾을 수 없고, `*`로 끝나는 줄을 하나씩 열어 봐야 합니다. glob이 둘 이상이면 어느 쪽에서 왔는지도 바로 알 수 없습니다.
+
+    리뷰에서 `use something::*;`가 새로 추가되면 무엇을 가져오려는 것인지 묻습니다. 테스트 module의 `use super::*;`처럼 범위가 분명한 곳이 아니면 이름을 적어 달라고 하는 것이 보통입니다.
+  en: |-
+    Lines 34 to 43 of the `use` list are one `use bat::{ ... };`, and line 38 inside it says `error::*`: bring in **every** public name of `bat::error`. That is how `Result` got here.
+
+    `bat::error` is declared by `pub mod error;` on line 34 of `src/lib.rs`, the root of the library crate, and its file is `src/error.rs`. Line 54 holds the definition.
+
+    ```rust
+    pub type Result<T> = std::result::Result<T, Error>;
+    ```
+
+    In this file `Result<()>` is not the standard library's `Result<(), E>` but an alias whose error type is fixed to bat's `Error`. Taking a single argument is the sign of that.
+
+    A glob import passes a cost to the reader. The name in the body never appears as text in the `use` list, so searching does not find it, and each line ending in `*` has to be opened in turn. With two or more globs it is not even clear which one a name came from.
+
+    When a new `use something::*;` appears in review, ask what it is meant to bring in. Outside places where the scope is obvious, such as `use super::*;` in a test module, the usual request is to spell the names out.

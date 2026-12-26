@@ -12,6 +12,7 @@ import {
   type Meta,
   type ProblemState,
   type ProblemStep,
+  type RepoFile,
   type SubmitResponse,
 } from '../shared/types.ts';
 import type { Content, Facts, Lesson } from './content.ts';
@@ -19,6 +20,7 @@ import { activeProviderId, gradeAnswer, LlmError, providerStatuses, reasonFeedba
 import type { TutorContext } from './llm/prompts.ts';
 import { BadAnswer, buildReveal, check, rubricOf, runRust, statusFromGrade, toPublic } from './problems.ts';
 import { progress } from './progress.ts';
+import { linksOf, readRepoFile, repoView, RepoError } from './repos.ts';
 import { rustcVersion } from './rust.ts';
 import type { ProblemDef } from './schema.ts';
 import { localOnly } from './security.ts';
@@ -27,10 +29,12 @@ const LocaleSchema = z.enum(['ko', 'en']);
 
 const AnswerSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('trace'), stdout: z.string().max(10_000) }),
+  z.object({ kind: z.literal('locate'), file: z.string().max(300), line: z.number().int().positive() }),
   z.object({
     kind: z.literal('compile'),
     compiles: z.boolean(),
     line: z.number().int().positive().optional(),
+    file: z.string().max(300).optional(),
     reason: z.string().max(4_000).optional(),
   }),
   z.object({ kind: z.literal('fix'), code: z.string().min(1).max(20_000) }),
@@ -101,7 +105,7 @@ export function createApp({ content, facts, ports }: AppDeps): Hono {
   const stepOf = (def: ProblemDef, probe: boolean, locale: Locale): ProblemStep => {
     const state = progress.get(def.id);
     return {
-      problem: toPublic(def, probe, locale),
+      problem: toPublic(def, probe, locale, content.repos),
       state,
       // The answer key leaves the server only after the learner has answered.
       reveal: state && !keyHidden(def, state) ? buildReveal(def, facts.byProblem.get(def.id)!, locale) : undefined,
@@ -200,6 +204,30 @@ export function createApp({ content, facts, ports }: AppDeps): Hono {
       problems: lesson.problems.map((def) => stepOf(def, false, locale)),
       prev: neighbour(ordered[at - 1]),
       next: neighbour(ordered[at + 1]),
+    };
+    return c.json(view);
+  });
+
+  api.get('/repos/:id', (c) => {
+    const repo = content.repos.get(c.req.param('id'));
+    if (!repo) throw new HttpError(404, `no repository "${c.req.param('id')}"`);
+    return c.json(repoView(repo));
+  });
+
+  // Where names lead is the answer to a locate problem, so links are sent only
+  // for a problem that has been answered.
+  api.get('/repos/:id/file', (c) => {
+    const repo = content.repos.get(c.req.param('id'));
+    if (!repo) throw new HttpError(404, `no repository "${c.req.param('id')}"`);
+    const file = c.req.query('path') ?? '';
+    if (!repo.files.includes(file)) throw new HttpError(404, `${repo.def.id} has no file "${file}"`);
+    const problemId = c.req.query('problem');
+    const asked = problemId ? content.problems.get(problemId)?.def : undefined;
+    const answered = asked?.kind === 'locate' && asked.repo === repo.def.id && progress.get(asked.id) !== undefined;
+    const view: RepoFile = {
+      path: file,
+      code: readRepoFile(repo, file),
+      links: answered ? linksOf(repo, file) : undefined,
     };
     return c.json(view);
   });
@@ -306,7 +334,8 @@ export function createApp({ content, facts, ports }: AppDeps): Hono {
     return streamSSE(c, async (stream) => {
       stream.onAbort(() => abort.abort());
       try {
-        const reply = tutorReply({ locale: req.locale, rustc: facts.rustc, lesson, problem }, req.messages, abort.signal);
+        const context: TutorContext = { locale: req.locale, rustc: facts.rustc, lesson, problem, repos: content.repos };
+        const reply = tutorReply(context, req.messages, abort.signal);
         for await (const delta of reply) await stream.writeSSE({ event: 'delta', data: JSON.stringify(delta) });
         await stream.writeSSE({ event: 'done', data: '{}' });
       } catch (err) {
@@ -323,6 +352,7 @@ export function createApp({ content, facts, ports }: AppDeps): Hono {
   api.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.message }, err.status);
     if (err instanceof BadAnswer) return c.json({ error: err.message }, 400);
+    if (err instanceof RepoError) return c.json({ error: err.message }, 404);
     if (err instanceof LlmError) return c.json({ error: err.message }, 502);
     console.error(err);
     return c.json({ error: 'internal error' }, 500);

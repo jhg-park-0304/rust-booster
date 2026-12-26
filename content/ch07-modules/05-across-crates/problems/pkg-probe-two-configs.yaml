@@ -1,0 +1,57 @@
+id: pkg-probe-two-configs
+kind: locate
+title:
+  ko: config.rs가 두 개 있다
+  en: There are two config.rs files
+prompt:
+  ko: |-
+    `bat` 레포에는 `config.rs`가 두 개 있습니다. `src/config.rs`와 `src/bin/bat/config.rs`입니다.
+
+    `src/bin/bat/main.rs`의 23번째 줄부터 26번째 줄은 `use crate::{ ... };`이고, 25번째 줄에서 `config::{config_file, generate_config_file}`를 가져옵니다. **`config_file`이 정의된 줄**을 찾아 클릭하세요.
+  en: |-
+    The `bat` repository has two files named `config.rs`: `src/config.rs` and `src/bin/bat/config.rs`.
+
+    Lines 23 to 26 of `src/bin/bat/main.rs` are one `use crate::{ ... };`, and line 25 brings in `config::{config_file, generate_config_file}`. Find and click **the line where `config_file` is defined**.
+repo: bat
+start:
+  file: src/bin/bat/main.rs
+  line: 25
+find:
+  what: definition
+  file: src/bin/bat/main.rs
+  line: 25
+  name: config_file
+expect:
+  file: src/bin/bat/config.rs
+  line: 25
+explain:
+  ko: |-
+    경로는 `crate::config::config_file`입니다. `crate::`는 crate root에서 출발한다는 뜻인데, **이 파일이 속한 crate의 root**가 어디인지가 문제입니다.
+
+    이 레포에는 crate가 하나가 아닙니다. `src/lib.rs`에서 시작하는 library crate가 있고, `src/bin/bat/main.rs`에서 시작하는 실행 파일 crate가 따로 있습니다. `crate::`는 **그 줄이 적힌 파일이 속한 crate**의 root입니다. 25번째 줄은 `src/bin/bat/main.rs`에 적혀 있고, 그 파일 자신이 root입니다.
+
+    그 root의 8번째 줄에 `mod config;`가 있습니다. root가 `src/bin/bat/main.rs`이므로 파일은 그 옆의 `src/bin/bat/config.rs`이고, 25번째 줄에 `pub fn config_file`이 있습니다.
+
+    `src/config.rs`는 다른 crate의 module입니다. `src/lib.rs`의 30번째 줄 `pub mod config;`가 선언했고, 실행 파일 쪽에서는 `bat::config`라고 부릅니다. 같은 `main.rs`의 36번째 줄에 `config::Config`가 `use bat::{ ... }` 안에 있는 것이 그것입니다.
+
+    | 경로 | 출발하는 root | 도착하는 파일 |
+    |---|---|---|
+    | `crate::config` | `src/bin/bat/main.rs` | `src/bin/bat/config.rs` |
+    | `bat::config` | `src/lib.rs` | `src/config.rs` |
+
+    한 레포에 같은 이름의 module이 둘 있어도 crate가 다르면 충돌하지 않습니다. 읽는 사람이 헷갈릴 뿐입니다.
+  en: |-
+    The path is `crate::config::config_file`. `crate::` means "start at the crate root", and the question is which root: **the root of the crate this file belongs to**.
+
+    This repository holds more than one crate. A library crate starts at `src/lib.rs`, and a separate executable crate starts at `src/bin/bat/main.rs`. `crate::` is the root of **the crate that the file holding the line belongs to**. Line 25 is in `src/bin/bat/main.rs`, and that file is itself a root.
+
+    Line 8 of that root says `mod config;`. The root is `src/bin/bat/main.rs`, so the file is `src/bin/bat/config.rs` beside it, and its line 25 holds `pub fn config_file`.
+
+    `src/config.rs` is a module of another crate. `pub mod config;` on line 30 of `src/lib.rs` declares it, and the executable calls it `bat::config`. That is the `config::Config` inside `use bat::{ ... }` on line 36 of the same `main.rs`.
+
+    | Path | Root it starts at | File it arrives at |
+    |---|---|---|
+    | `crate::config` | `src/bin/bat/main.rs` | `src/bin/bat/config.rs` |
+    | `bat::config` | `src/lib.rs` | `src/config.rs` |
+
+    Two modules with the same name in one repository do not clash when they are in different crates. They only confuse the reader.

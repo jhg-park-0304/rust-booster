@@ -5,11 +5,12 @@
 export type Locale = 'ko' | 'en';
 export const LOCALES: Locale[] = ['ko', 'en'];
 
-export type ProblemKind = 'trace' | 'compile' | 'fix' | 'panic' | 'compare' | 'review' | 'design';
+export type ProblemKind = 'trace' | 'locate' | 'compile' | 'fix' | 'panic' | 'compare' | 'review' | 'design';
 export type Stage = 1 | 2 | 3 | 4 | 5 | 6;
 
 export const STAGE_OF: Record<ProblemKind, Stage> = {
   trace: 1,
+  locate: 1,
   compile: 2,
   fix: 2,
   panic: 3,
@@ -37,19 +38,57 @@ interface ProblemBase {
   notes?: string;
 }
 
+/** One file of a small multi-file crate. Paths are relative, e.g. `src/main.rs`. */
+export interface ProjectFile {
+  path: string;
+  code: string;
+}
+
 export interface TraceProblem extends ProblemBase {
   kind: 'trace';
   code: string;
+  /** Set when the program is a crate of several files; `code` is then empty. */
+  files?: ProjectFile[];
+}
+
+/** A pinned snapshot of a real repository the learner navigates. */
+export interface RepoView {
+  id: string;
+  name: string;
+  url: string;
+  /** Full commit hash the snapshot was taken at. */
+  commit: string;
+  license: string;
+  files: string[];
+}
+
+export interface FileLine {
+  file: string;
+  line: number;
+}
+
+export interface LocateProblem extends ProblemBase {
+  kind: 'locate';
+  repo: RepoView;
+  /** Where the explorer opens. */
+  start: FileLine;
+  /** The name being traced, when the task is to find a definition. */
+  name?: string;
 }
 
 export interface CompileProblem extends ProblemBase {
   kind: 'compile';
   code: string;
+  files?: ProjectFile[];
 }
 
 export interface FixProblem extends ProblemBase {
   kind: 'fix';
+  /** Starter code: the whole program, or the editable file of a multi-file crate. */
   code: string;
+  files?: ProjectFile[];
+  /** Path of the one file the learner edits, when `files` is set. */
+  edit?: string;
   /** Extra constraints, e.g. "do not use .clone()". */
   constraints: string[];
   expectedStdout: string;
@@ -79,6 +118,7 @@ export interface DesignProblem extends ProblemBase {
 
 export type Problem =
   | TraceProblem
+  | LocateProblem
   | CompileProblem
   | FixProblem
   | PanicProblem
@@ -90,7 +130,8 @@ export type Problem =
 
 export type Answer =
   | { kind: 'trace'; stdout: string }
-  | { kind: 'compile'; compiles: boolean; line?: number; reason?: string }
+  | { kind: 'locate'; file: string; line: number }
+  | { kind: 'compile'; compiles: boolean; line?: number; file?: string; reason?: string }
   | { kind: 'fix'; code: string }
   | { kind: 'panic'; panics: string[]; reason?: string }
   | { kind: 'compare'; choice: string; reason: string }
@@ -111,6 +152,7 @@ export interface RustRun {
 
 export type ResultDetail =
   | { kind: 'trace'; matches: boolean }
+  | { kind: 'locate'; fileCorrect: boolean; lineCorrect: boolean }
   | { kind: 'compile'; verdictCorrect: boolean; line: 'primary' | 'related' | 'wrong' | 'n/a' }
   | { kind: 'fix'; run: RustRun; stdoutMatches: boolean; violations: string[] }
   | { kind: 'panic'; perCase: Record<string, boolean> }
@@ -144,6 +186,20 @@ export interface ReviewIssue {
 export interface RelatedLine {
   line: number;
   label: string;
+  /** Set for multi-file crates. */
+  file?: string;
+}
+
+/** One step of how a path resolves to a definition, read from the code index. */
+export interface RouteHop {
+  step: 'start' | 'crate' | 'root' | 'root-default' | 'mod' | 'inline-mod' | 're-export' | 'def';
+  file: string;
+  line: number;
+  /** The source line, trimmed. */
+  text: string;
+  /** For `mod`, `crate` and `root`: the module, crate or package name and the file that line leads to. */
+  name?: string;
+  loads?: string;
 }
 
 interface RevealBase {
@@ -153,11 +209,13 @@ interface RevealBase {
 
 export type Reveal =
   | (RevealBase & { kind: 'trace'; stdout: string })
+  | (RevealBase & { kind: 'locate'; file: string; line: number; route: RouteHop[] })
   | (RevealBase & {
       kind: 'compile';
       compiles: boolean;
       errorCode?: string;
       primaryLine?: number;
+      primaryFile?: string;
       relatedLines: RelatedLine[];
       /** rustc's rendered error, verbatim. */
       rendered?: string;
@@ -293,4 +351,22 @@ export interface TutorRequest {
 
 export interface RunRequest {
   code: string;
+}
+
+/** A clickable name in a repository file. `to` is missing for names defined outside the snapshot. */
+export interface CodeLink {
+  line: number;
+  /** 0-based UTF-16 column and length. */
+  col: number;
+  len: number;
+  to?: FileLine;
+  /** The crate a name outside the snapshot comes from, e.g. `std`. */
+  external?: string;
+}
+
+export interface RepoFile {
+  path: string;
+  code: string;
+  /** Present only once the problem that asked for the file has been answered. */
+  links?: CodeLink[];
 }

@@ -1,0 +1,19 @@
+id: ch07-module-tree
+title:
+  ko: 파일과 module tree
+  en: Files and the module tree
+book:
+  section: "7.2"
+  url: https://doc.rust-lang.org/book/ch07-02-defining-modules-to-control-scope-and-privacy.html
+probes:
+  - modtree-probe-undeclared
+problems:
+  - modtree-trace-three-forms
+  - modtree-compile-orphan
+  - modtree-compile-mod-twice
+  - modtree-compile-both-files
+  - modtree-locate-scheduler
+  - modtree-locate-metadata
+  - modtree-locate-declaration
+  - modtree-locate-crate-path
+  - modtree-fix-wire

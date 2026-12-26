@@ -1,0 +1,46 @@
+id: option-trace-match
+kind: trace
+title:
+  ko: Option에 1 더하기
+  en: Adding 1 to an Option
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+code: |
+  fn plus_one(x: Option<i32>) -> Option<i32> {
+      match x {
+          None => None,
+          Some(i) => Some(i + 1),
+      }
+  }
+
+  fn main() {
+      let five = Some(5);
+      let six = plus_one(five);
+      let none = plus_one(None);
+      println!("{six:?} {none:?}");
+      println!("{:?}", plus_one(six));
+  }
+expect:
+  stdout: |
+    Some(6) None
+    Some(7)
+explain:
+  ko: |-
+    `Option<i32>`는 표준 라이브러리에 정의된 평범한 enum이고, variant는 `Some(값)`과 `None` 둘입니다. 앞 단원의 `match`가 그대로 적용됩니다.
+
+    - `plus_one(Some(5))`: 두 번째 arm에 맞고 `i`는 5입니다. `Some(6)`을 돌려줍니다.
+    - `plus_one(None)`: 첫 번째 arm에 맞습니다. 더할 숫자가 없으므로 `None`을 그대로 돌려줍니다.
+
+    결과도 `Option<i32>`이므로 `{:?}`로 출력하면 `Some(6)`처럼 감싼 모양 그대로 나옵니다. `6`이 아닙니다. 13번째 줄은 `six`, 즉 `Some(6)`을 다시 넘겨 `Some(7)`을 받습니다.
+
+    4번째 줄에서 `i + 1`을 `Some(...)`으로 다시 감싸는 것을 눈여겨보세요. 반환 타입이 `Option<i32>`이므로 맨 숫자를 돌려줄 수 없습니다. "없을 수 있는 값을 받아서, 없을 수 있는 값을 돌려준다"가 시그니처에 그대로 적혀 있습니다.
+  en: |-
+    `Option<i32>` is an ordinary enum defined in the standard library, with two variants: `Some(value)` and `None`. The `match` from the previous lesson applies unchanged.
+
+    - `plus_one(Some(5))`: fits the second arm, with `i` being 5. It returns `Some(6)`.
+    - `plus_one(None)`: fits the first arm. There is no number to add to, so `None` is returned as it is.
+
+    The result is an `Option<i32>` too, so printing it with `{:?}` shows it wrapped, as `Some(6)`, not `6`. Line 13 passes `six`, that is `Some(6)`, in again and gets `Some(7)`.
+
+    Notice how line 4 wraps `i + 1` in `Some(...)` again. The return type is `Option<i32>`, so a bare number cannot be returned. "Takes a value that may be absent and returns a value that may be absent" is written right in the signature.

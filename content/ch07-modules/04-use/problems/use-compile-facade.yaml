@@ -1,0 +1,61 @@
+id: use-compile-facade
+kind: compile
+title:
+  ko: private module과 pub use
+  en: A private module and pub use
+prompt:
+  ko: '`geometry.rs`는 `circle`을 `pub` 없이 `mod circle;`로 선언하고, 그 아래에 `pub use circle::area;`를 적었습니다. `main.rs`는 `geometry::area`를 부릅니다. 세 파일을 열어 보세요. 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.'
+  en: '`geometry.rs` declares `circle` without `pub`, as `mod circle;`, and below it writes `pub use circle::area;`. `main.rs` calls `geometry::area`. Open the three files. Does it compile? If not, pick the line rustc reports the error on.'
+files:
+  - path: src/main.rs
+    code: |
+      mod geometry;
+
+      fn main() {
+          println!("{}", geometry::area(3));
+      }
+  - path: src/geometry.rs
+    code: |
+      mod circle;
+
+      pub use circle::area;
+  - path: src/geometry/circle.rs
+    code: |
+      pub fn area(r: u32) -> u32 {
+          3 * r * r
+      }
+expect:
+  compiles: true
+  stdout: |
+    27
+explain:
+  ko: |-
+    컴파일되고 `27`을 출력합니다.
+
+    `use circle::area;`는 `geometry` module 안에 `area`라는 이름을 만듭니다. 앞에 `pub`을 붙이면 **그 이름이 `geometry`의 공개된 이름**이 됩니다. 이것을 re-export라고 합니다. 바깥에서는 `geometry::area`가 `geometry`에 직접 정의된 것처럼 보입니다.
+
+    `main.rs`가 쓴 경로는 `geometry::area` 두 조각입니다. `circle`은 경로에 나오지 않으므로 `circle`이 private이어도 막히지 않습니다. 반대로 `geometry::circle::area`라고 쓰면 `circle` 조각에서 막힙니다.
+
+    | `main.rs`에서 쓴 경로 | 되는가 |
+    |---|---|
+    | `geometry::area(3)` | 된다 |
+    | `geometry::circle::area(3)` | 안 된다. `circle`이 private이다 |
+
+    library가 자주 쓰는 구조입니다. 파일은 내부 사정에 맞게 나누고, 바깥에 보여 줄 이름만 root에서 `pub use`로 다시 내보냅니다. 그러면 나중에 `circle.rs`를 다른 파일로 옮기거나 쪼개도 `geometry::area`라는 경로는 그대로입니다.
+
+    읽는 쪽에는 비용이 있습니다. `geometry::area`를 찾으러 `geometry.rs`를 열면 `fn area`가 없습니다. **`pub use` 줄**이 있고, 그 줄의 경로를 한 번 더 따라가야 정의가 나옵니다.
+  en: |-
+    It compiles and prints `27`.
+
+    `use circle::area;` creates a name `area` inside the `geometry` module. With `pub` in front, **that name becomes a public name of `geometry`**. This is called a re-export. From outside, `geometry::area` looks as if it were defined directly in `geometry`.
+
+    The path `main.rs` writes is `geometry::area`: two pieces. `circle` is not in the path, so its being private stops nothing. Writing `geometry::circle::area`, on the other hand, stops at the piece `circle`.
+
+    | Path written in `main.rs` | Allowed |
+    |---|---|
+    | `geometry::area(3)` | yes |
+    | `geometry::circle::area(3)` | no: `circle` is private |
+
+    Libraries use this structure a lot. Files are split to suit the implementation, and only the names meant for the outside are exported again from the root with `pub use`. Later, `circle.rs` can be moved or split and the path `geometry::area` stays the same.
+
+    The reader pays for it. Opening `geometry.rs` to find `geometry::area` shows no `fn area`. There is **a `pub use` line**, and its path has to be followed once more to reach the definition.

@@ -1,0 +1,44 @@
+id: modtree-compile-both-files
+kind: compile
+title:
+  ko: timer.rs와 timer/mod.rs
+  en: timer.rs and timer/mod.rs
+prompt:
+  ko: 파일 트리를 잘 보세요. 이 crate는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Look closely at the file tree. Does this crate compile? If not, pick the line rustc reports the error on.
+files:
+  - path: src/main.rs
+    code: |
+      mod timer;
+
+      fn main() {
+          println!("{}", timer::name());
+      }
+  - path: src/timer.rs
+    code: |
+      pub fn name() -> String {
+          String::from("timer.rs")
+      }
+  - path: src/timer/mod.rs
+    code: |
+      pub fn name() -> String {
+          String::from("timer/mod.rs")
+      }
+expect:
+  compiles: false
+  error: E0761
+  file: src/main.rs
+  line: 1
+explain:
+  ko: |-
+    컴파일되지 않습니다. `mod timer;`를 만난 rustc는 두 곳을 찾습니다. `src/timer.rs`와 `src/timer/mod.rs`입니다. 둘은 같은 module `timer`의 파일이 될 수 있는 두 자리이고, **하나만 있어야 합니다.** 둘 다 있으면 rustc는 어느 쪽도 고르지 않고 E0761 에러를 냅니다. 둘 중 하나를 지우면 컴파일됩니다.
+
+    두 방식의 의미는 같습니다. Rust Book은 `timer.rs` 방식을 기본으로 설명하고 `mod.rs`를 예전 방식이라고 부릅니다. 그래도 `mod.rs`는 많은 레포에 남아 있고, 한 레포 안에 두 방식이 섞여 있기도 합니다. 뒤의 문제에서 볼 `hyperfine`이 그렇습니다.
+
+    리뷰에서 `timer.rs`를 `timer/mod.rs`로 옮기는 PR, 또는 그 반대의 PR이라면 옛 파일이 지워졌는지 봅니다.
+  en: |-
+    It does not compile. When rustc meets `mod timer;` it looks in two places: `src/timer.rs` and `src/timer/mod.rs`. Both are places where the file of the one module `timer` may live, and **only one may exist.** With both present rustc picks neither and reports E0761. Delete either one and the crate compiles.
+
+    The two layouts mean the same thing. The Rust Book explains the `timer.rs` layout as the default and calls `mod.rs` the older style. Even so, `mod.rs` is still in many repositories, and one repository can mix both. `hyperfine`, which the next problems use, does.
+
+    In review, when a PR moves `timer.rs` to `timer/mod.rs` or the other way round, check that the old file was deleted.

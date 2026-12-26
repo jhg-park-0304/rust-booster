@@ -131,6 +131,117 @@
         "stdout": "9 [3, 4, 5]"
       }
     },
+    "crate-locate-main-bat": {
+      "hash": "676003236040d66b",
+      "facts": {
+        "kind": "locate",
+        "file": "src/bin/bat/main.rs",
+        "line": 505,
+        "route": [
+          {
+            "step": "root-default",
+            "file": "Cargo.toml",
+            "line": 7,
+            "text": "name = \"bat\"",
+            "name": "bat",
+            "loads": "src/bin/bat/main.rs"
+          },
+          {
+            "step": "def",
+            "file": "src/bin/bat/main.rs",
+            "line": 505,
+            "text": "fn main() {",
+            "name": "main"
+          }
+        ]
+      }
+    },
+    "crate-locate-main-build": {
+      "hash": "cb4a9b17b0bb1759",
+      "facts": {
+        "kind": "locate",
+        "file": "build/main.rs",
+        "line": 6,
+        "route": [
+          {
+            "step": "root",
+            "file": "Cargo.toml",
+            "line": 11,
+            "text": "build = \"build/main.rs\"",
+            "name": "bat",
+            "loads": "build/main.rs"
+          },
+          {
+            "step": "def",
+            "file": "build/main.rs",
+            "line": 6,
+            "text": "fn main() -> anyhow::Result<()> {",
+            "name": "main"
+          }
+        ]
+      }
+    },
+    "crate-locate-main-hyperfine": {
+      "hash": "85d090e2f69a4f26",
+      "facts": {
+        "kind": "locate",
+        "file": "src/main.rs",
+        "line": 88,
+        "route": [
+          {
+            "step": "root-default",
+            "file": "Cargo.toml",
+            "line": 7,
+            "text": "name = \"hyperfine\"",
+            "name": "hyperfine",
+            "loads": "src/main.rs"
+          },
+          {
+            "step": "def",
+            "file": "src/main.rs",
+            "line": 88,
+            "text": "fn main() {",
+            "name": "main"
+          }
+        ]
+      }
+    },
+    "crate-locate-main-rg": {
+      "hash": "0a3231e5839933fa",
+      "facts": {
+        "kind": "locate",
+        "file": "crates/core/main.rs",
+        "line": 43,
+        "route": [
+          {
+            "step": "root",
+            "file": "Cargo.toml",
+            "line": 30,
+            "text": "path = \"crates/core/main.rs\"",
+            "name": "ripgrep",
+            "loads": "crates/core/main.rs"
+          },
+          {
+            "step": "def",
+            "file": "crates/core/main.rs",
+            "line": 43,
+            "text": "fn main() -> ExitCode {",
+            "name": "main"
+          }
+        ]
+      }
+    },
+    "crate-probe-no-main": {
+      "hash": "b7ab03516934fda8",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0601",
+        "primaryLine": 7,
+        "relatedLines": [],
+        "rendered": "error[E0601]: `main` function not found in crate `main`\n --> main.rs:7:2\n  |\n7 | }\n  |  ^ consider adding a `main` function to `main.rs`"
+      }
+    },
     "derive-compile-clone-not-copy": {
       "hash": "5aa7494327ad89dc",
       "facts": {
@@ -217,6 +328,120 @@
       "facts": {
         "kind": "trace",
         "stdout": "User { name: \"ferris\", age: 3 }\nferris 3"
+      }
+    },
+    "enum-compile-arm-types": {
+      "hash": "221089487085c03c",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 10,
+        "relatedLines": [
+          {
+            "line": 9,
+            "label": "this is found to be of type `{integer}`"
+          },
+          {
+            "line": 8,
+            "label": "`match` arms have incompatible types"
+          }
+        ],
+        "rendered": "error[E0308]: `match` arms have incompatible types\n  --> main.rs:10:25\n   |\n 8 |       let wait = match light {\n   |  ________________-\n 9 | |         Light::Red => 30,\n   | |                       -- this is found to be of type `{integer}`\n10 | |         Light::Green => \"go\",\n   | |                         ^^^^ expected integer, found `&str`\n11 | |     };\n   | |_____- `match` arms have incompatible types"
+      }
+    },
+    "enum-compile-compare": {
+      "hash": "b8fa39a65fb51373",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0369",
+        "primaryLine": 8,
+        "relatedLines": [],
+        "rendered": "error[E0369]: binary operation `==` cannot be applied to type `Light`\n --> main.rs:8:14\n  |\n8 |     if light == Light::Red {\n  |        ----- ^^ ---------- Light\n  |        |\n  |        Light\n  |\nnote: an implementation of `PartialEq` might be missing for `Light`\n --> main.rs:1:1\n  |\n1 | enum Light {\n  | ^^^^^^^^^^ must implement `PartialEq`\nhelp: consider annotating `Light` with `#[derive(PartialEq)]`\n  |\n1 + #[derive(PartialEq)]\n2 | enum Light {\n  |"
+      }
+    },
+    "enum-compile-field-access": {
+      "hash": "f1d5b0f88827f543",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0609",
+        "primaryLine": 8,
+        "relatedLines": [],
+        "rendered": "error[E0609]: no field `0` on type `Message`\n --> main.rs:8:28\n  |\n8 |     println!(\"{}\", message.0);\n  |                            ^ unknown field"
+      }
+    },
+    "enum-compile-match-move": {
+      "hash": "b3fcc19680976d6d",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 13,
+        "relatedLines": [
+          {
+            "line": 9,
+            "label": "value moved here"
+          }
+        ],
+        "rendered": "error[E0382]: use of moved value\n  --> main.rs:13:23\n   |\n 9 |         Message::Text(text) => println!(\"first: {text}\"),\n   |                       ---- value moved here\n...\n13 |         Message::Text(text) => println!(\"second: {text}\"),\n   |                       ^^^^ value used here after move\n   |\n   = note: move occurs because value has type `String`, which does not implement the `Copy` trait\nhelp: borrow this binding in the pattern to avoid moving the value\n   |\n 9 |         Message::Text(ref text) => println!(\"first: {text}\"),\n   |                       +++"
+      }
+    },
+    "enum-fix-new-variant": {
+      "hash": "d93e5178590946a1",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0004]: non-exhaustive patterns: `&Status::Deleted` not covered\n  --> main.rs:8:11\n   |\n 8 |     match status {\n   |           ^^^^^^ pattern `&Status::Deleted` not covered\n   |\nnote: `Status` defined here\n  --> main.rs:1:6\n   |\n 1 | enum Status {\n   |      ^^^^^^\n...\n 4 |     Deleted,\n   |     ------- not covered\n   = note: the matched value is of type `&Status`\nhelp: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern or an explicit pattern as shown\n   |\n10 ~         Status::Suspended => false,\n11 ~         &Status::Deleted => todo!(),\n   |"
+      }
+    },
+    "enum-probe-missing-arm": {
+      "hash": "0d07cab01919f35e",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0004",
+        "primaryLine": 8,
+        "relatedLines": [],
+        "rendered": "error[E0004]: non-exhaustive patterns: `Light::Yellow` not covered\n  --> main.rs:8:11\n   |\n 8 |     match light {\n   |           ^^^^^ pattern `Light::Yellow` not covered\n   |\nnote: `Light` defined here\n  --> main.rs:1:6\n   |\n 1 | enum Light {\n   |      ^^^^^\n 2 |     Red,\n 3 |     Yellow,\n   |     ------ not covered\n   = note: the matched value is of type `Light`\nhelp: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern or an explicit pattern as shown\n   |\n10 ~         Light::Green => 45,\n11 ~         Light::Yellow => todo!(),\n   |"
+      }
+    },
+    "enum-trace-match-data": {
+      "hash": "464935f1edeec773",
+      "facts": {
+        "kind": "trace",
+        "stdout": "10\n0\n12"
+      }
+    },
+    "enum-trace-method": {
+      "hash": "cf17e00ee7b25c1e",
+      "facts": {
+        "kind": "trace",
+        "stdout": "51"
+      }
+    },
+    "enums-lab-compare-order": {
+      "hash": "b6022bd9a5ef70aa",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "enums-lab-compare-wildcard": {
+      "hash": "0f02401049083dc9",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "enums-lab-design-find-age": {
+      "hash": "6490aa8a86e526f7",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "enums-lab-review-price": {
+      "hash": "9eb38b01ab224368",
+      "facts": {
+        "kind": "review"
       }
     },
     "flow-compile-if-no-else": {
@@ -366,6 +591,65 @@
         "stdout": "log 3\n()"
       }
     },
+    "iflet-compile-expression": {
+      "hash": "67d3abcfcee4e2b8",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "8\n-1\n0"
+      }
+    },
+    "iflet-compile-let-else-diverge": {
+      "hash": "2769b0468a9ce38f",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 2,
+        "relatedLines": [],
+        "rendered": "error[E0308]: `else` clause of `let...else` does not diverge\n --> main.rs:2:30\n  |\n2 |       let Some(age) = age else {\n  |  ______________________________^\n3 | |         println!(\"no age given\");\n4 | |     };\n  | |_____^ expected `!`, found `()`\n  |\n  = note:   expected type `!`\n          found unit type `()`\n  = help: try adding a diverging expression, such as `return` or `panic!(..)`\n  = help: ...or use `match` instead of `let...else`"
+      }
+    },
+    "iflet-compile-scope": {
+      "hash": "40bf61117f7440fd",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0425",
+        "primaryLine": 6,
+        "relatedLines": [],
+        "rendered": "error[E0425]: cannot find value `max` in this scope\n --> main.rs:6:20\n  |\n6 |     println!(\"max {max}\");\n  |                    ^^^ not found in this scope\n  |\nhelp: consider importing this function\n  |\n1 + use std::cmp::max;\n  |"
+      }
+    },
+    "iflet-fix-port": {
+      "hash": "46c88ec874a70d73",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0005]: refutable pattern in local binding\n --> main.rs:2:9\n  |\n2 |     let Some(port) = port;\n  |         ^^^^^^^^^^ pattern `None` not covered\n  |\n  = note: `let` bindings require an \"irrefutable pattern\", like a `struct` or an `enum` with only one variant\n  = note: for more information, visit https://doc.rust-lang.org/book/ch19-02-refutability.html\n  = note: the matched value is of type `Option<u16>`\nhelp: you might want to use `let...else` to handle the variant that isn't matched\n  |\n2 |     let Some(port) = port else { todo!() };\n  |                           ++++++++++++++++"
+      }
+    },
+    "iflet-probe-basic": {
+      "hash": "e5c15c96775f23c6",
+      "facts": {
+        "kind": "trace",
+        "stdout": "max 3\ndone"
+      }
+    },
+    "iflet-trace-else": {
+      "hash": "548badd9e07b6e3e",
+      "facts": {
+        "kind": "trace",
+        "stdout": "quarter from Alaska\nquarter from Texas\nothers 2"
+      }
+    },
+    "iflet-trace-let-else": {
+      "hash": "d6c70ecf94500710",
+      "facts": {
+        "kind": "trace",
+        "stdout": "adult\nunknown\nminor"
+      }
+    },
     "lab-compare-config": {
       "hash": "86a92ee9b6cd0e21",
       "facts": {
@@ -373,7 +657,7 @@
       }
     },
     "lab-compare-level": {
-      "hash": "05900f3afb46b2e8",
+      "hash": "7c344d16a835d9a6",
       "facts": {
         "kind": "compare"
       }
@@ -394,6 +678,13 @@
       "hash": "44ceecd5b6d60d42",
       "facts": {
         "kind": "review"
+      }
+    },
+    "match-trace-catch-all": {
+      "hash": "16768595fe1179d5",
+      "facts": {
+        "kind": "trace",
+        "stdout": "1 11"
       }
     },
     "method-compile-assoc": {
@@ -516,6 +807,208 @@
         "stdout": "4 6\n6 8"
       }
     },
+    "mods-lab-compare-facade": {
+      "hash": "1e084cbc3b37c815",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "mods-lab-compare-field": {
+      "hash": "1e278c419fe3e58c",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "mods-lab-design-shared": {
+      "hash": "7d0b5b24e97aadd0",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "mods-lab-review-token": {
+      "hash": "144a4652558630b7",
+      "facts": {
+        "kind": "review"
+      }
+    },
+    "modtree-compile-both-files": {
+      "hash": "747b5b73bc074284",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0761",
+        "primaryLine": 1,
+        "primaryFile": "src/main.rs",
+        "relatedLines": [],
+        "rendered": "error[E0761]: file for module `timer` found at both \"src/timer.rs\" and \"src/timer/mod.rs\"\n --> src/main.rs:1:1\n  |\n1 | mod timer;\n  | ^^^^^^^^^^\n  |\n  = help: delete or rename one of them to remove the ambiguity"
+      }
+    },
+    "modtree-compile-mod-twice": {
+      "hash": "5c4a6bb545686283",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0583",
+        "primaryLine": 1,
+        "primaryFile": "src/server.rs",
+        "relatedLines": [],
+        "rendered": "error[E0583]: file not found for module `config`\n --> src/server.rs:1:1\n  |\n1 | mod config;\n  | ^^^^^^^^^^^\n  |\n  = help: to create the module `config`, create file \"src/server/config.rs\" or \"src/server/config/mod.rs\"\n  = note: if there is a `mod config` elsewhere in the crate already, import it with `use crate::...` instead"
+      }
+    },
+    "modtree-compile-orphan": {
+      "hash": "3527733634eccc65",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "1100"
+      }
+    },
+    "modtree-fix-wire": {
+      "hash": "ca5e1ed07d0290a2",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0433]: cannot find module or crate `report` in this scope\n --> src/main.rs:1:5\n  |\n1 | use report::summary::line;\n  |     ^^^^^^ use of unresolved module or unlinked crate `report`\n  |\nhelp: to make use of source file src/report.rs, use `mod report` in this file to declare the module\n  |\n1 + mod report;\n  |"
+      }
+    },
+    "modtree-locate-crate-path": {
+      "hash": "f922a1c238015dc2",
+      "facts": {
+        "kind": "locate",
+        "file": "src/parameter/mod.rs",
+        "line": 23,
+        "route": [
+          {
+            "step": "start",
+            "file": "src/benchmark/mod.rs",
+            "line": 22,
+            "text": "use crate::parameter::ParameterNameAndValue;"
+          },
+          {
+            "step": "mod",
+            "file": "src/main.rs",
+            "line": 28,
+            "text": "pub mod parameter;",
+            "name": "parameter",
+            "loads": "src/parameter/mod.rs"
+          },
+          {
+            "step": "def",
+            "file": "src/parameter/mod.rs",
+            "line": 23,
+            "text": "pub type ParameterNameAndValue<'a> = (&'a str, ParameterValue);",
+            "name": "ParameterNameAndValue"
+          }
+        ]
+      }
+    },
+    "modtree-locate-declaration": {
+      "hash": "fc4348fed77a76a0",
+      "facts": {
+        "kind": "locate",
+        "file": "src/benchmark/mod.rs",
+        "line": 2,
+        "route": [
+          {
+            "step": "mod",
+            "file": "src/benchmark/mod.rs",
+            "line": 2,
+            "text": "pub mod executor;",
+            "name": "executor",
+            "loads": "src/benchmark/executor.rs"
+          }
+        ]
+      }
+    },
+    "modtree-locate-metadata": {
+      "hash": "a91db498e9251239",
+      "facts": {
+        "kind": "locate",
+        "file": "src/export/json/metadata.rs",
+        "line": 4,
+        "route": [
+          {
+            "step": "start",
+            "file": "src/export/json.rs",
+            "line": 13,
+            "text": "use metadata::Metadata;"
+          },
+          {
+            "step": "mod",
+            "file": "src/export/json.rs",
+            "line": 12,
+            "text": "mod metadata;",
+            "name": "metadata",
+            "loads": "src/export/json/metadata.rs"
+          },
+          {
+            "step": "def",
+            "file": "src/export/json/metadata.rs",
+            "line": 4,
+            "text": "pub(super) struct Metadata {",
+            "name": "Metadata"
+          }
+        ]
+      }
+    },
+    "modtree-locate-scheduler": {
+      "hash": "6e15e15b3a830da8",
+      "facts": {
+        "kind": "locate",
+        "file": "src/benchmark/scheduler.rs",
+        "line": 11,
+        "route": [
+          {
+            "step": "start",
+            "file": "src/main.rs",
+            "line": 9,
+            "text": "use benchmark::scheduler::Scheduler;"
+          },
+          {
+            "step": "mod",
+            "file": "src/main.rs",
+            "line": 19,
+            "text": "pub mod benchmark;",
+            "name": "benchmark",
+            "loads": "src/benchmark/mod.rs"
+          },
+          {
+            "step": "mod",
+            "file": "src/benchmark/mod.rs",
+            "line": 4,
+            "text": "pub mod scheduler;",
+            "name": "scheduler",
+            "loads": "src/benchmark/scheduler.rs"
+          },
+          {
+            "step": "def",
+            "file": "src/benchmark/scheduler.rs",
+            "line": 11,
+            "text": "pub struct Scheduler<'a> {",
+            "name": "Scheduler"
+          }
+        ]
+      }
+    },
+    "modtree-probe-undeclared": {
+      "hash": "37e04859a1d07b15",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0433",
+        "primaryLine": 2,
+        "primaryFile": "src/main.rs",
+        "relatedLines": [],
+        "rendered": "error[E0433]: cannot find module or crate `greet` in this scope\n --> src/main.rs:2:20\n  |\n2 |     println!(\"{}\", greet::hello(\"Ferris\"));\n  |                    ^^^^^ use of unresolved module or unlinked crate `greet`\n  |\nhelp: to make use of source file src/greet.rs, use `mod greet` in this file to declare the module\n  |\n1 + mod greet;\n  |"
+      }
+    },
+    "modtree-trace-three-forms": {
+      "hash": "fbbb42f0fdc4df23",
+      "facts": {
+        "kind": "trace",
+        "stdout": "main\ntext\nshapes\ncircle"
+      }
+    },
     "move-compile-branch": {
       "hash": "2cbf75277e9daf69",
       "facts": {
@@ -573,7 +1066,7 @@
       }
     },
     "move-probe-int": {
-      "hash": "5c54ce1a1041705e",
+      "hash": "474bc11b1b90f4d9",
       "facts": {
         "kind": "compile",
         "compiles": true,
@@ -615,6 +1108,436 @@
         "stdout": "got a\ndrop a\nend of main\ndrop b"
       }
     },
+    "option-compile-match-ref": {
+      "hash": "524a7c4f7b4099a0",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "hello ferris\nSome(\"ferris\")"
+      }
+    },
+    "option-compile-no-none": {
+      "hash": "b0b58049e78aec82",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0004",
+        "primaryLine": 2,
+        "relatedLines": [],
+        "rendered": "error[E0004]: non-exhaustive patterns: `None` not covered\n   --> main.rs:2:11\n    |\n  2 |     match x {\n    |           ^ pattern `None` not covered\n    |\nnote: `Option<i32>` defined here\n   --> <rust-src>/library/core/src/option.rs:600:1\n    |\n600 | pub enum Option<T> {\n    | ^^^^^^^^^^^^^^^^^^\n...\n604 |     None,\n    |     ---- not covered\n    = note: the matched value is of type `Option<i32>`\nhelp: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern or an explicit pattern as shown\n    |\n  3 ~         Some(n) => n * 2,\n  4 ~         None => todo!(),\n    |"
+      }
+    },
+    "option-compile-some-wrap": {
+      "hash": "62a76d633a5257e4",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 3,
+        "relatedLines": [
+          {
+            "line": 1,
+            "label": "expected `Option<i32>` because of return type"
+          }
+        ],
+        "rendered": "error[E0308]: mismatched types\n --> main.rs:3:9\n  |\n1 | fn half(n: i32) -> Option<i32> {\n  |                    ----------- expected `Option<i32>` because of return type\n2 |     if n % 2 == 0 {\n3 |         n / 2\n  |         ^^^^^ expected `Option<i32>`, found `i32`\n  |\n  = note: expected enum `Option<i32>`\n             found type `i32`\nhelp: try wrapping the expression in `Some`\n  |\n3 |         Some(n / 2)\n  |         +++++     +"
+      }
+    },
+    "option-fix-first-even": {
+      "hash": "238df5b47ba6a491",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0308]: mismatched types\n --> main.rs:2:5\n  |\n1 |   fn first_even(numbers: &[i32]) -> Option<i32> {\n  |                                     ----------- expected `Option<i32>` because of return type\n2 | /     for n in numbers {\n3 | |         if n % 2 == 0 {\n4 | |             return Some(*n);\n5 | |         }\n6 | |     }\n  | |_____^ expected `Option<i32>`, found `()`\n  |\n  = note:   expected enum `Option<i32>`\n          found unit type `()`\n  = note: `for` loops evaluate to unit type `()`\nhelp: try adding an expression at the end of the block\n  |\n6 ~     }\n7 +     None\n  |\n6 ~     }\n7 +     Some(())\n  |"
+      }
+    },
+    "option-panic-domain": {
+      "hash": "23c293b71919639a",
+      "facts": {
+        "kind": "panic",
+        "cases": {
+          "normal": {
+            "panics": false,
+            "stdout": "[b.com]"
+          },
+          "no-at": {
+            "panics": true,
+            "stdout": "",
+            "message": "called `Option::unwrap()` on a `None` value"
+          },
+          "at-last": {
+            "panics": false,
+            "stdout": "[]"
+          },
+          "only-at": {
+            "panics": false,
+            "stdout": "[]"
+          },
+          "empty": {
+            "panics": true,
+            "stdout": "",
+            "message": "called `Option::unwrap()` on a `None` value"
+          },
+          "two-ats": {
+            "panics": false,
+            "stdout": "[b@c]"
+          }
+        }
+      }
+    },
+    "option-probe-arg": {
+      "hash": "8b5f70cefe1d7bf3",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 7,
+        "relatedLines": [],
+        "rendered": "error[E0308]: mismatched types\n --> main.rs:7:27\n  |\n7 |     println!(\"{}\", double(found));\n  |                    ------ ^^^^^ expected `i32`, found `Option<i32>`\n  |                    |\n  |                    arguments to this function are incorrect\n  |\n  = note: expected type `i32`\n             found enum `Option<i32>`\nnote: function defined here\n --> main.rs:1:4\n  |\n1 | fn double(n: i32) -> i32 {\n  |    ^^^^^^ ------\nhelp: consider using `Option::expect` to unwrap the `Option<i32>` value, panicking if the value is an `Option::None`\n  |\n7 |     println!(\"{}\", double(found.expect(\"REASON\")));\n  |                                +++++++++++++++++"
+      }
+    },
+    "option-trace-match": {
+      "hash": "86ca500b71b01a9e",
+      "facts": {
+        "kind": "trace",
+        "stdout": "Some(6) None\nSome(7)"
+      }
+    },
+    "option-trace-unwrap-or": {
+      "hash": "9ef917df40f96778",
+      "facts": {
+        "kind": "trace",
+        "stdout": "13 2"
+      }
+    },
+    "path-compile-relative": {
+      "hash": "858eb3b4e242cdee",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0433",
+        "primaryLine": 2,
+        "primaryFile": "src/shop/cart.rs",
+        "relatedLines": [],
+        "rendered": "error[E0433]: cannot find module or crate `shop` in this scope\n --> src/shop/cart.rs:2:21\n  |\n2 |     price + price * shop::tax::rate() / 100\n  |                     ^^^^ use of unresolved module or unlinked crate `shop`\n  |\n  = help: you might be missing a crate named `shop`\nhelp: consider importing this module\n  |\n1 + use crate::shop::tax;\n  |\nhelp: if you import `tax`, refer to it directly\n  |\n2 -     price + price * shop::tax::rate() / 100\n2 +     price + price * tax::rate() / 100\n  |"
+      }
+    },
+    "path-locate-body-path": {
+      "hash": "cd83cefc64cd636e",
+      "facts": {
+        "kind": "locate",
+        "file": "src/shell_syntax.rs",
+        "line": 8,
+        "route": [
+          {
+            "step": "start",
+            "file": "src/main.rs",
+            "line": 50,
+            "text": "if shell_syntax::starts_with_assignment(&command_line) {"
+          },
+          {
+            "step": "mod",
+            "file": "src/main.rs",
+            "line": 30,
+            "text": "pub mod shell_syntax;",
+            "name": "shell_syntax",
+            "loads": "src/shell_syntax.rs"
+          },
+          {
+            "step": "def",
+            "file": "src/shell_syntax.rs",
+            "line": 8,
+            "text": "pub fn starts_with_assignment(command: &str) -> bool {",
+            "name": "starts_with_assignment"
+          }
+        ]
+      }
+    },
+    "path-locate-super-sibling": {
+      "hash": "13bd6ff42da9390f",
+      "facts": {
+        "kind": "locate",
+        "file": "src/export/markup.rs",
+        "line": 7,
+        "route": [
+          {
+            "step": "start",
+            "file": "src/export/asciidoc.rs",
+            "line": 1,
+            "text": "use super::markup::Alignment;"
+          },
+          {
+            "step": "mod",
+            "file": "src/export/mod.rs",
+            "line": 8,
+            "text": "mod markup;",
+            "name": "markup",
+            "loads": "src/export/markup.rs"
+          },
+          {
+            "step": "def",
+            "file": "src/export/markup.rs",
+            "line": 7,
+            "text": "pub enum Alignment {",
+            "name": "Alignment"
+          }
+        ]
+      }
+    },
+    "path-trace-self-super": {
+      "hash": "9f3da67596445ee8",
+      "facts": {
+        "kind": "trace",
+        "stdout": "main\nkitchen\noven oven kitchen main"
+      }
+    },
+    "pkg-locate-bin-declaration": {
+      "hash": "15fd6097a9f2b44d",
+      "facts": {
+        "kind": "locate",
+        "file": "src/bin/bat/main.rs",
+        "line": 3,
+        "route": [
+          {
+            "step": "mod",
+            "file": "src/bin/bat/main.rs",
+            "line": 3,
+            "text": "mod app;",
+            "name": "app",
+            "loads": "src/bin/bat/app.rs"
+          }
+        ]
+      }
+    },
+    "pkg-locate-bin-root": {
+      "hash": "2c7f8e4a58ff8478",
+      "facts": {
+        "kind": "locate",
+        "file": "crates/core/main.rs",
+        "line": 17,
+        "route": [
+          {
+            "step": "mod",
+            "file": "crates/core/main.rs",
+            "line": 17,
+            "text": "mod search;",
+            "name": "search",
+            "loads": "crates/core/search.rs"
+          }
+        ]
+      }
+    },
+    "pkg-locate-build-script": {
+      "hash": "30371211b92c0714",
+      "facts": {
+        "kind": "locate",
+        "file": "build/main.rs",
+        "line": 3,
+        "route": [
+          {
+            "step": "mod",
+            "file": "build/main.rs",
+            "line": 3,
+            "text": "mod syntax_mapping;",
+            "name": "syntax_mapping",
+            "loads": "build/syntax_mapping.rs"
+          }
+        ]
+      }
+    },
+    "pkg-locate-dep-reexport": {
+      "hash": "42394e6e1a216c4e",
+      "facts": {
+        "kind": "locate",
+        "file": "crates/ignore/src/walk.rs",
+        "line": 1369,
+        "route": [
+          {
+            "step": "start",
+            "file": "crates/core/main.rs",
+            "line": 7,
+            "text": "use ignore::WalkState;"
+          },
+          {
+            "step": "crate",
+            "file": "Cargo.toml",
+            "line": 58,
+            "text": "ignore = { version = \"0.4.35\", path = \"crates/ignore\" }",
+            "name": "ignore",
+            "loads": "crates/ignore/src/lib.rs"
+          },
+          {
+            "step": "re-export",
+            "file": "crates/ignore/src/lib.rs",
+            "line": 54,
+            "text": "WalkParallel, WalkState,",
+            "name": "WalkState"
+          },
+          {
+            "step": "mod",
+            "file": "crates/ignore/src/lib.rs",
+            "line": 64,
+            "text": "mod walk;",
+            "name": "walk",
+            "loads": "crates/ignore/src/walk.rs"
+          },
+          {
+            "step": "def",
+            "file": "crates/ignore/src/walk.rs",
+            "line": 1369,
+            "text": "pub enum WalkState {",
+            "name": "WalkState"
+          }
+        ]
+      }
+    },
+    "pkg-locate-facade": {
+      "hash": "7cb0b3fbe886a9be",
+      "facts": {
+        "kind": "locate",
+        "file": "crates/matcher/src/lib.rs",
+        "line": 546,
+        "route": [
+          {
+            "step": "start",
+            "file": "crates/core/search.rs",
+            "line": 12,
+            "text": "use {grep::matcher::Matcher, termcolor::WriteColor};"
+          },
+          {
+            "step": "crate",
+            "file": "Cargo.toml",
+            "line": 57,
+            "text": "grep = { version = \"0.4.2\", path = \"crates/grep\" }",
+            "name": "grep",
+            "loads": "crates/grep/src/lib.rs"
+          },
+          {
+            "step": "re-export",
+            "file": "crates/grep/src/lib.rs",
+            "line": 16,
+            "text": "pub extern crate grep_matcher as matcher;",
+            "name": "matcher"
+          },
+          {
+            "step": "crate",
+            "file": "crates/grep/Cargo.toml",
+            "line": 18,
+            "text": "grep-matcher = { version = \"0.1.10\", path = \"../matcher\" }",
+            "name": "grep_matcher",
+            "loads": "crates/matcher/src/lib.rs"
+          },
+          {
+            "step": "def",
+            "file": "crates/matcher/src/lib.rs",
+            "line": 546,
+            "text": "pub trait Matcher {",
+            "name": "Matcher"
+          }
+        ]
+      }
+    },
+    "pkg-locate-lib-from-bin": {
+      "hash": "7441a3c6916906c0",
+      "facts": {
+        "kind": "locate",
+        "file": "src/config.rs",
+        "line": 129,
+        "route": [
+          {
+            "step": "start",
+            "file": "src/bin/bat/main.rs",
+            "line": 363,
+            "text": "let pager = bat::config::get_pager_executable("
+          },
+          {
+            "step": "crate",
+            "file": "Cargo.toml",
+            "line": 7,
+            "text": "name = \"bat\"",
+            "name": "bat",
+            "loads": "src/lib.rs"
+          },
+          {
+            "step": "mod",
+            "file": "src/lib.rs",
+            "line": 30,
+            "text": "pub mod config;",
+            "name": "config",
+            "loads": "src/config.rs"
+          },
+          {
+            "step": "def",
+            "file": "src/config.rs",
+            "line": 129,
+            "text": "pub fn get_pager_executable(config_pager: Option<&str>) -> Option<String> {",
+            "name": "get_pager_executable"
+          }
+        ]
+      }
+    },
+    "pkg-locate-workspace-dep": {
+      "hash": "abb29a312c7b6074",
+      "facts": {
+        "kind": "locate",
+        "file": "crates/matcher/src/lib.rs",
+        "line": 195,
+        "route": [
+          {
+            "step": "start",
+            "file": "crates/searcher/src/sink.rs",
+            "line": 3,
+            "text": "use grep_matcher::LineTerminator;"
+          },
+          {
+            "step": "crate",
+            "file": "crates/searcher/Cargo.toml",
+            "line": 20,
+            "text": "grep-matcher = { version = \"0.1.10\", path = \"../matcher\" }",
+            "name": "grep_matcher",
+            "loads": "crates/matcher/src/lib.rs"
+          },
+          {
+            "step": "def",
+            "file": "crates/matcher/src/lib.rs",
+            "line": 195,
+            "text": "pub struct LineTerminator(LineTerminatorImp);",
+            "name": "LineTerminator"
+          }
+        ]
+      }
+    },
+    "pkg-probe-two-configs": {
+      "hash": "ecfe4c6ed8df5b9a",
+      "facts": {
+        "kind": "locate",
+        "file": "src/bin/bat/config.rs",
+        "line": 25,
+        "route": [
+          {
+            "step": "start",
+            "file": "src/bin/bat/main.rs",
+            "line": 25,
+            "text": "config::{config_file, generate_config_file},"
+          },
+          {
+            "step": "mod",
+            "file": "src/bin/bat/main.rs",
+            "line": 8,
+            "text": "mod config;",
+            "name": "config",
+            "loads": "src/bin/bat/config.rs"
+          },
+          {
+            "step": "def",
+            "file": "src/bin/bat/config.rs",
+            "line": 25,
+            "text": "pub fn config_file() -> PathBuf {",
+            "name": "config_file"
+          }
+        ]
+      }
+    },
     "slices-compile-clear": {
       "hash": "19a6a09d219897b3",
       "facts": {
@@ -643,7 +1566,7 @@
       }
     },
     "slices-panic-first-two": {
-      "hash": "6a3bf6c267b98643",
+      "hash": "d684cd367d6ed8ca",
       "facts": {
         "kind": "panic",
         "cases": {
@@ -790,7 +1713,7 @@
       }
     },
     "struct-trace-update": {
-      "hash": "bfce4706b41052f1",
+      "hash": "34d0fa77709b0575",
       "facts": {
         "kind": "trace",
         "stdout": "localhost 8081 true\n8080 false"
@@ -919,6 +1842,214 @@
         "stdout": "3 -1.5 x\n4 tue 3"
       }
     },
+    "use-compile-facade": {
+      "hash": "07be8a5d0781f3ef",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "27"
+      }
+    },
+    "use-compile-same-name": {
+      "hash": "4323b0e4af06bd86",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0252",
+        "primaryLine": 4,
+        "primaryFile": "src/main.rs",
+        "relatedLines": [
+          {
+            "line": 3,
+            "label": "previous import of the value `area` here",
+            "file": "src/main.rs"
+          }
+        ],
+        "rendered": "error[E0252]: the name `area` is defined multiple times\n --> src/main.rs:4:5\n  |\n3 | use shapes::circle::area;\n  |     -------------------- previous import of the value `area` here\n4 | use shapes::square::area;\n  |     ^^^^^^^^^^^^^^^^^^^^ `area` reimported here\n  |\n  = note: `area` must be defined only once in the value namespace of this module\nhelp: you can use `as` to change the binding name of the import\n  |\n4 | use shapes::square::area as other_area;\n  |                          +++++++++++++"
+      }
+    },
+    "use-fix-child-scope": {
+      "hash": "c36e3ba4687cd10a",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0425]: cannot find function `celsius` in this scope\n --> src/label.rs:2:27\n  |\n2 |     format!(\"oven: {} C\", celsius(fahrenheit))\n  |                           ^^^^^^^ not found in this scope\n  |\nhelp: consider importing this function through its public re-export\n  |\n1 + use crate::celsius;\n  |"
+      }
+    },
+    "use-locate-body-name": {
+      "hash": "19e3d6c3e470420f",
+      "facts": {
+        "kind": "locate",
+        "file": "src/export/mod.rs",
+        "line": 66,
+        "route": [
+          {
+            "step": "start",
+            "file": "src/main.rs",
+            "line": 73,
+            "text": "let export_manager = ExportManager::from_cli_arguments(&cli_arguments, &options.metrics)?;"
+          },
+          {
+            "step": "mod",
+            "file": "src/main.rs",
+            "line": 23,
+            "text": "pub mod export;",
+            "name": "export",
+            "loads": "src/export/mod.rs"
+          },
+          {
+            "step": "def",
+            "file": "src/export/mod.rs",
+            "line": 66,
+            "text": "pub struct ExportManager {",
+            "name": "ExportManager"
+          }
+        ]
+      }
+    },
+    "use-locate-glob": {
+      "hash": "8133c74f1bd63eb0",
+      "facts": {
+        "kind": "locate",
+        "file": "src/error.rs",
+        "line": 54,
+        "route": [
+          {
+            "step": "start",
+            "file": "src/bin/bat/main.rs",
+            "line": 277,
+            "text": "fn set_terminal_title_to(new_terminal_title: String) -> Result<()> {"
+          },
+          {
+            "step": "crate",
+            "file": "Cargo.toml",
+            "line": 7,
+            "text": "name = \"bat\"",
+            "name": "bat",
+            "loads": "src/lib.rs"
+          },
+          {
+            "step": "mod",
+            "file": "src/lib.rs",
+            "line": 34,
+            "text": "pub mod error;",
+            "name": "error",
+            "loads": "src/error.rs"
+          },
+          {
+            "step": "def",
+            "file": "src/error.rs",
+            "line": 54,
+            "text": "pub type Result<T> = std::result::Result<T, Error>;",
+            "name": "Result"
+          }
+        ]
+      }
+    },
+    "use-locate-nested": {
+      "hash": "7ceb59b112292395",
+      "facts": {
+        "kind": "locate",
+        "file": "src/output/progress_bar.rs",
+        "line": 52,
+        "route": [
+          {
+            "step": "start",
+            "file": "src/benchmark/mod.rs",
+            "line": 18,
+            "text": "finish_initial_measurement, get_progress_bar, set_benchmark_header, start_initial_measurement,"
+          },
+          {
+            "step": "mod",
+            "file": "src/main.rs",
+            "line": 27,
+            "text": "pub mod output;",
+            "name": "output",
+            "loads": "src/output/mod.rs"
+          },
+          {
+            "step": "mod",
+            "file": "src/output/mod.rs",
+            "line": 1,
+            "text": "pub mod progress_bar;",
+            "name": "progress_bar",
+            "loads": "src/output/progress_bar.rs"
+          },
+          {
+            "step": "def",
+            "file": "src/output/progress_bar.rs",
+            "line": 52,
+            "text": "pub fn get_progress_bar(length: u64, msg: &str, option: OutputStyleOption) -> ProgressBar {",
+            "name": "get_progress_bar"
+          }
+        ]
+      }
+    },
+    "use-locate-reexport": {
+      "hash": "3d9d948dde48ae94",
+      "facts": {
+        "kind": "locate",
+        "file": "src/pretty_printer.rs",
+        "line": 38,
+        "route": [
+          {
+            "step": "start",
+            "file": "examples/simple.rs",
+            "line": 2,
+            "text": "use bat::PrettyPrinter;"
+          },
+          {
+            "step": "crate",
+            "file": "Cargo.toml",
+            "line": 7,
+            "text": "name = \"bat\"",
+            "name": "bat",
+            "loads": "src/lib.rs"
+          },
+          {
+            "step": "re-export",
+            "file": "src/lib.rs",
+            "line": 59,
+            "text": "pub use pretty_printer::{Input, PrettyPrinter, Syntax};",
+            "name": "PrettyPrinter"
+          },
+          {
+            "step": "mod",
+            "file": "src/lib.rs",
+            "line": 47,
+            "text": "mod pretty_printer;",
+            "name": "pretty_printer",
+            "loads": "src/pretty_printer.rs"
+          },
+          {
+            "step": "def",
+            "file": "src/pretty_printer.rs",
+            "line": 38,
+            "text": "pub struct PrettyPrinter<'a> {",
+            "name": "PrettyPrinter"
+          }
+        ]
+      }
+    },
+    "use-probe-child-scope": {
+      "hash": "b06cc1e7f1da80bd",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0425",
+        "primaryLine": 2,
+        "primaryFile": "src/report.rs",
+        "relatedLines": [],
+        "rendered": "error[E0425]: cannot find function `money` in this scope\n --> src/report.rs:2:25\n  |\n2 |     format!(\"total {}\", money(cents))\n  |                         ^^^^^ not found in this scope\n  |\nhelp: consider importing this function through its public re-export\n  |\n1 + use crate::money;\n  |"
+      }
+    },
+    "use-trace-forms": {
+      "hash": "05d4d50a79ce6009",
+      "facts": {
+        "kind": "trace",
+        "stdout": "27\n18\n9\n12"
+      }
+    },
     "vars-compile-const": {
       "hash": "24002e6e6d9411df",
       "facts": {
@@ -997,6 +2128,88 @@
       "facts": {
         "kind": "trace",
         "stdout": "3 6"
+      }
+    },
+    "vis-compile-child-sees-parent": {
+      "hash": "1c0f62f65eeac532",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "2200"
+      }
+    },
+    "vis-compile-private-field": {
+      "hash": "dd4b3aab5d0d8416",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0451",
+        "primaryLine": 6,
+        "primaryFile": "src/main.rs",
+        "relatedLines": [],
+        "rendered": "error[E0451]: field `balance` of struct `Account` is private\n --> src/main.rs:6:60\n  |\n6 |     let b = account::Account { owner: String::from(\"kim\"), balance: 50 };\n  |                                                            ^^^^^^^ private field"
+      }
+    },
+    "vis-compile-private-mod": {
+      "hash": "af2a9cc1a4797973",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0603",
+        "primaryLine": 5,
+        "primaryFile": "src/main.rs",
+        "relatedLines": [],
+        "rendered": "error[E0603]: module `disk` is private\n --> src/main.rs:5:29\n  |\n5 |     println!(\"{}\", storage::disk::read());\n  |                             ^^^^  ---- function `read` is not publicly re-exported\n  |                             |\n  |                             private module\n  |\nnote: the module `disk` is defined here\n --> src/storage.rs:1:1\n  |\n1 | mod disk;\n  | ^^^^^^^^^"
+      }
+    },
+    "vis-compile-pub-super": {
+      "hash": "69c06f90c0d27069",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0603",
+        "primaryLine": 5,
+        "primaryFile": "src/main.rs",
+        "relatedLines": [],
+        "rendered": "error[E0603]: function `width` is private\n --> src/main.rs:5:35\n  |\n5 |     println!(\"{}\", report::table::width());\n  |                                   ^^^^^ private function\n  |\nnote: the function `width` is defined here\n --> src/report/table.rs:1:1\n  |\n1 | pub(super) fn width() -> u32 {\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+      }
+    },
+    "vis-fix-expose-minimal": {
+      "hash": "b92c34a43fbfb81f",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0624]: method `count` is private\n  --> src/main.rs:6:26\n   |\n 6 |     println!(\"{}\", stock.count());\n   |                          ^^^^^ private method\n   |\n  ::: src/inventory.rs:14:5\n   |\n14 |     fn count(&self) -> u32 {\n   |     ---------------------- private method defined here"
+      }
+    },
+    "vis-locate-pub-crate": {
+      "hash": "115bba327c1d401a",
+      "facts": {
+        "kind": "locate",
+        "file": "src/lib.rs",
+        "line": 48,
+        "route": [
+          {
+            "step": "mod",
+            "file": "src/lib.rs",
+            "line": 48,
+            "text": "pub(crate) mod printer;",
+            "name": "printer",
+            "loads": "src/printer.rs"
+          }
+        ]
+      }
+    },
+    "vis-probe-private-fn": {
+      "hash": "72a5b5bb444be2e0",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0603",
+        "primaryLine": 5,
+        "primaryFile": "src/main.rs",
+        "relatedLines": [],
+        "rendered": "error[E0603]: function `fee` is private\n --> src/main.rs:5:29\n  |\n5 |     println!(\"{}\", account::fee(balance));\n  |                             ^^^ private function\n  |\nnote: the function `fee` is defined here\n --> src/account.rs:5:1\n  |\n5 | fn fee(amount: u32) -> u32 {\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^"
       }
     }
   }

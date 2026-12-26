@@ -1,0 +1,76 @@
+id: option-trace-unwrap-or
+kind: trace
+title:
+  ko: 점수 합계와 응답 수
+  en: Total score and number of answers
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+notes:
+  ko: |-
+    - `score.unwrap_or(10)`은 `Some(n)`이면 `n`, `None`이면 10입니다.
+    - `score.is_some()`은 `Some`이면 `true`입니다.
+  en: |-
+    - `score.unwrap_or(10)` is `n` for `Some(n)` and 10 for `None`.
+    - `score.is_some()` is `true` for a `Some`.
+code: |
+  fn main() {
+      let scores = [Some(3), None, Some(0)];
+      let mut total = 0;
+      let mut answered = 0;
+      for score in scores {
+          total += score.unwrap_or(10);
+          if score.is_some() {
+              answered += 1;
+          }
+      }
+      println!("{total} {answered}");
+  }
+expect:
+  stdout: |
+    13 2
+explain:
+  ko: |-
+    | `score` | `unwrap_or(10)` | `is_some()` |
+    |---|---|---|
+    | `Some(3)` | 3 | `true` |
+    | `None` | 10 | `false` |
+    | `Some(0)` | 0 | `true` |
+
+    합계는 `3 + 10 + 0`으로 13이고, 응답한 것은 2개입니다.
+
+    핵심은 세 번째 줄입니다. **`Some(0)`은 "0이라는 값이 있다"이고 `None`과 다릅니다.** Python으로 같은 일을 흔히 쓰는 방식으로 옮기면 결과가 달라집니다.
+
+    ```python
+    for score in [3, None, 0]:
+        total += score or 10      # 0도 10이 된다
+        if score:                 # 0은 거짓이다
+            answered += 1
+    # 23 1
+    ```
+
+    Python의 `if score:`와 `score or 10`은 `None`과 `0`을 구분하지 않습니다. 0점을 받은 사람이 응답하지 않은 것으로 처리됩니다. Rust의 `Option`은 "값이 0이다"와 "값이 없다"를 타입 수준에서 구분하므로 이 실수를 할 수 없습니다.
+
+    반대 방향도 봐 둡니다. `unwrap_or(10)`은 `None`을 10이라는 값으로 **바꿔 버립니다.** 그 뒤로는 원래 값이 없었다는 사실이 사라집니다. 기본값을 채우는 코드를 보면, 그 뒤에서 "없음"을 구분해야 하는 곳이 없는지 확인합니다.
+  en: |-
+    | `score` | `unwrap_or(10)` | `is_some()` |
+    |---|---|---|
+    | `Some(3)` | 3 | `true` |
+    | `None` | 10 | `false` |
+    | `Some(0)` | 0 | `true` |
+
+    The total is `3 + 10 + 0`, which is 13, and two were answered.
+
+    The key is the third row. **`Some(0)` means "there is a value, and it is 0", which is not `None`.** Carried over to Python in the way it is commonly written, the result changes.
+
+    ```python
+    for score in [3, None, 0]:
+        total += score or 10      # 0 becomes 10 as well
+        if score:                 # 0 is falsy
+            answered += 1
+    # 23 1
+    ```
+
+    Python's `if score:` and `score or 10` do not tell `None` from `0`. Someone who scored 0 is treated as not having answered. Rust's `Option` separates "the value is 0" from "there is no value" at the type level, so this mistake cannot be made.
+
+    Look at the other direction too. `unwrap_or(10)` **turns** a `None` **into** the value 10. After that, the fact that there was no value is gone. When code fills in a default, check that nothing later needs to tell "absent" apart.

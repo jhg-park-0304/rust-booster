@@ -1,0 +1,63 @@
+id: vis-compile-child-sees-parent
+kind: compile
+title:
+  ko: 부모의 private 함수
+  en: A private function of the parent
+prompt:
+  ko: '`billing.rs`의 `tax_rate`에는 `pub`이 없습니다. 자식 module인 `invoice.rs`가 그것을 부릅니다. 세 파일을 열어 보세요. 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.'
+  en: '`tax_rate` in `billing.rs` has no `pub`. The child module `invoice.rs` calls it. Open the three files. Does it compile? If not, pick the line rustc reports the error on.'
+files:
+  - path: src/main.rs
+    code: |
+      mod billing;
+
+      fn main() {
+          println!("{}", billing::invoice::total(2000));
+      }
+  - path: src/billing.rs
+    code: |
+      pub mod invoice;
+
+      fn tax_rate() -> u32 {
+          10
+      }
+  - path: src/billing/invoice.rs
+    code: |
+      pub fn total(price: u32) -> u32 {
+          price + price * super::tax_rate() / 100
+      }
+expect:
+  compiles: true
+  stdout: |
+    2200
+explain:
+  ko: |-
+    컴파일되고 `2200`을 출력합니다.
+
+    private의 정확한 뜻은 "**정의된 module과 그 아래의 모든 module에서 보인다**"입니다. "정의된 파일에서만 보인다"가 아닙니다.
+
+    | 어디서 `billing::tax_rate`를 쓰는가 | 되는가 |
+    |---|---|
+    | `billing` 안 | 된다 |
+    | `billing::invoice` (자식) | 된다 |
+    | `main.rs` (부모) | 안 된다 |
+    | `billing`의 형제 module | 안 된다 |
+
+    방향이 한쪽입니다. 자식은 조상의 private을 볼 수 있고, 부모는 자식의 private을 볼 수 없습니다. 자식 module은 부모의 구현을 나눠 담은 곳이라고 보기 때문입니다.
+
+    리뷰에서 "이 함수는 private이니 이 파일 밖에서는 못 쓴다"고 단정하면 틀릴 수 있습니다. 그 module 아래에 자식 module이 있는지 같이 봅니다.
+  en: |-
+    It compiles and prints `2200`.
+
+    What private means exactly is "**visible in the module that defines it and in every module below that one**". It does not mean "visible only in the file that defines it".
+
+    | Where `billing::tax_rate` is used | Allowed |
+    |---|---|
+    | inside `billing` | yes |
+    | `billing::invoice` (a child) | yes |
+    | `main.rs` (the parent) | no |
+    | a sibling module of `billing` | no |
+
+    It goes one way. A child sees the private items of its ancestors; a parent does not see the private items of its children. A child module is treated as a place that holds part of its parent's implementation.
+
+    Saying in review "this function is private, so nothing outside this file can use it" can be wrong. Check whether the module has child modules.

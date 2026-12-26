@@ -1,0 +1,16 @@
+id: ch06-if-let
+title:
+  ko: if let과 let else
+  en: if let and let else
+book:
+  section: "6.3"
+  url: https://doc.rust-lang.org/book/ch06-03-if-let.html
+probes:
+  - iflet-probe-basic
+problems:
+  - iflet-trace-else
+  - iflet-trace-let-else
+  - iflet-compile-let-else-diverge
+  - iflet-compile-scope
+  - iflet-compile-expression
+  - iflet-fix-port

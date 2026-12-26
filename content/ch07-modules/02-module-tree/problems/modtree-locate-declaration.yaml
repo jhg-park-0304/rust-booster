@@ -1,0 +1,37 @@
+id: modtree-locate-declaration
+kind: locate
+title:
+  ko: executor.rs를 crate에 넣는 줄
+  en: The line that puts executor.rs in the crate
+prompt:
+  ko: |-
+    `src/benchmark/executor.rs`는 파일이 있다는 이유만으로 crate에 들어온 것이 아닙니다. **이 파일을 crate의 일부로 만드는 `mod` 선언 줄**을 찾아 클릭하세요.
+  en: |-
+    `src/benchmark/executor.rs` is not in the crate merely because the file exists. Find and click **the `mod` declaration line that makes this file part of the crate**.
+repo: hyperfine
+start:
+  file: src/benchmark/executor.rs
+  line: 1
+find:
+  what: declaration
+  file: src/benchmark/executor.rs
+expect:
+  file: src/benchmark/mod.rs
+  line: 2
+explain:
+  ko: |-
+    이번에는 파일에서 거꾸로 올라갑니다.
+
+    `src/benchmark/executor.rs`는 `executor`라는 module의 파일이고, `src/benchmark/` 안에 있으니 부모는 `benchmark`입니다. 선언은 **항상 부모 module의 파일**에 있습니다. `benchmark`의 파일은 `src/benchmark.rs` 또는 `src/benchmark/mod.rs`인데, 이 레포에는 뒤의 것이 있고 그 2번째 줄이 `pub mod executor;`입니다.
+
+    `executor.rs` 안에는 자기 자신을 선언하는 줄이 없습니다. 파일은 자신이 어떤 module인지 스스로 말하지 않습니다. 부모의 `mod` 줄과 파일의 위치가 그것을 정합니다.
+
+    이 줄을 지우면 `executor.rs`는 디스크에 남아 있어도 crate의 일부가 아니게 되고, `executor::...`를 쓰는 곳은 이름을 찾지 못합니다. 그래서 파일을 지우거나 옮기거나 이름을 바꾸는 PR을 리뷰할 때는 `mod` 줄이 같이 바뀌었는지 봅니다.
+  en: |-
+    This time the walk goes backwards, from the file up.
+
+    `src/benchmark/executor.rs` is the file of a module named `executor`, and it sits in `src/benchmark/`, so its parent is `benchmark`. The declaration is **always in the parent module's file**. The file of `benchmark` is `src/benchmark.rs` or `src/benchmark/mod.rs`; this repository has the second, and its line 2 says `pub mod executor;`.
+
+    `executor.rs` has no line that declares itself. A file does not say which module it is. The parent's `mod` line and the file's location decide that.
+
+    Delete that line and `executor.rs` stays on disk but is no longer part of the crate, and every place that uses `executor::...` fails to find the name. So when a PR deletes, moves or renames a file, check that the `mod` line changed with it.

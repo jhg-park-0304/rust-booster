@@ -1,0 +1,93 @@
+id: vis-fix-expose-minimal
+kind: fix
+title:
+  ko: 필요한 만큼만 공개하기
+  en: Make public only what is needed
+prompt:
+  ko: '`main.rs`가 재고 수량을 출력하려고 하지만 컴파일되지 않습니다. `src/inventory.rs`만 고쳐서 아래 내용이 출력되게 하세요. 수량은 `inventory` module만 바꿀 수 있어야 합니다.'
+  en: '`main.rs` wants to print the stock count but does not compile. Fix only `src/inventory.rs` so that it prints the output below. Only the `inventory` module may change the count.'
+files:
+  - path: src/main.rs
+    code: |
+      mod inventory;
+
+      fn main() {
+          let mut stock = inventory::Stock::new(5);
+          stock.remove(2);
+          println!("{}", stock.count());
+      }
+  - path: src/inventory.rs
+    code: |
+      pub struct Stock {
+          count: u32,
+      }
+
+      impl Stock {
+          pub fn new(count: u32) -> Stock {
+              Stock { count }
+          }
+
+          pub fn remove(&mut self, n: u32) {
+              self.count -= n;
+          }
+
+          fn count(&self) -> u32 {
+              self.count
+          }
+      }
+edit: src/inventory.rs
+starter:
+  error: E0624
+expect:
+  stdout: |
+    3
+solution: |
+  pub struct Stock {
+      count: u32,
+  }
+
+  impl Stock {
+      pub fn new(count: u32) -> Stock {
+          Stock { count }
+      }
+
+      pub fn remove(&mut self, n: u32) {
+          self.count -= n;
+      }
+
+      pub fn count(&self) -> u32 {
+          self.count
+      }
+  }
+forbid:
+  - pattern: 'pub(\([a-z]+\))?\s+count\s*:'
+    message:
+      ko: 'field `count`는 private으로 둡니다. field를 공개하면 바깥에서 수량을 바꿀 수 있습니다.'
+      en: Keep the field `count` private. A public field lets code outside change the count.
+explain:
+  ko: |-
+    method `count`에 `pub`이 빠져 있었습니다. `fn count`를 `pub fn count`로 바꾸면 됩니다.
+
+    method도 함수와 같은 규칙을 따릅니다. `impl` 블록 안에서 `pub`을 붙이지 않은 method는 그 타입이 정의된 module과 그 아래에서만 부를 수 있습니다. method일 때 rustc의 에러 번호는 E0624입니다.
+
+    field를 `pub count: u32`로 바꿔도 `main.rs`는 값을 읽을 수 있게 됩니다. 하지만 그러면 `stock.count = 999;`도 컴파일됩니다. 읽기만 필요한데 쓰기까지 열어 준 것입니다.
+
+    | 공개한 것 | 바깥에서 읽기 | 바깥에서 바꾸기 |
+    |---|---|---|
+    | `pub fn count(&self) -> u32` | 된다 | 안 된다 |
+    | `pub count: u32` | 된다 | 된다 |
+
+    AI가 쓴 코드에서 "컴파일 에러가 나서 `pub`을 붙였다"는 변경을 보면, 붙인 곳이 필요한 최소인지 봅니다. field에 `pub`을 붙이는 것이 가장 빨리 에러를 없애는 방법이라 자주 그렇게 고쳐집니다.
+  en: |-
+    The method `count` was missing `pub`. Change `fn count` to `pub fn count`.
+
+    Methods follow the same rule as functions. A method without `pub` in an `impl` block can be called only in the module that defines the type and below it. For a method, rustc's error number is E0624.
+
+    Changing the field to `pub count: u32` would also let `main.rs` read the value. But then `stock.count = 999;` compiles too. Only reading was needed, and writing was opened along with it.
+
+    | What is public | Read from outside | Change from outside |
+    |---|---|---|
+    | `pub fn count(&self) -> u32` | yes | no |
+    | `pub count: u32` | yes | yes |
+
+    When AI-written code shows a change like "added `pub` because of a compile error", check that the `pub` is the least that was needed. Putting `pub` on a field is the fastest way to make the error go away, so that is often what gets done.

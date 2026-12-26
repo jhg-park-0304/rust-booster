@@ -1,0 +1,63 @@
+id: pkg-locate-facade
+kind: locate
+title:
+  ko: crate를 다시 내보내는 crate
+  en: A crate that re-exports crates
+prompt:
+  ko: '`crates/core/search.rs`의 12번째 줄은 `grep::matcher::Matcher`를 가져옵니다. **`Matcher`가 정의된 줄**을 찾아 클릭하세요. 이름으로 파일을 짐작하지 말고 `Cargo.toml`과 `lib.rs`를 차례로 읽어 보세요.'
+  en: 'Line 12 of `crates/core/search.rs` brings in `grep::matcher::Matcher`. Find and click **the line where `Matcher` is defined**. Do not guess the file from names; read each `Cargo.toml` and `lib.rs` in turn.'
+notes:
+  ko: |-
+    - `use {a::X, b::Y};`는 `use a::X;`와 `use b::Y;`를 한 줄에 적은 것입니다.
+    - `pub extern crate a as b;`는 dependency인 crate `a`를 `b`라는 이름으로 이 crate의 root에서 다시 내보냅니다. 바깥에서는 `이crate::b::...`라고 씁니다.
+    - `pub trait`은 타입들이 공통으로 가질 method를 정하는 선언입니다. 10장에서 다룹니다. 여기서는 정의 줄이라는 것만 알면 됩니다.
+  en: |-
+    - `use {a::X, b::Y};` writes `use a::X;` and `use b::Y;` on one line.
+    - `pub extern crate a as b;` exports the dependency crate `a` again from this crate's root under the name `b`. Code outside writes `this_crate::b::...`.
+    - `pub trait` declares methods that several types share. Chapter 10 covers it. Here it is enough to know that it is the definition.
+repo: ripgrep
+start:
+  file: crates/core/search.rs
+  line: 12
+find:
+  what: definition
+  file: crates/core/search.rs
+  line: 12
+  name: Matcher
+  via:
+    - file: Cargo.toml
+      line: 57
+    - file: crates/grep/src/lib.rs
+      line: 16
+    - file: crates/grep/Cargo.toml
+      line: 18
+expect:
+  file: crates/matcher/src/lib.rs
+  line: 546
+explain:
+  ko: |-
+    `matcher`라는 디렉터리가 있으니 거기일 것이라고 짐작하면 이번에는 맞습니다. 하지만 근거를 따라가 보면 crate를 **둘** 지나갑니다.
+
+    1. **`grep`.** `search.rs`는 맨 위 package에 속합니다. 맨 위 `Cargo.toml`의 57번째 줄에 `grep = { version = "0.4.2", path = "crates/grep" }`가 있습니다. root는 `crates/grep/src/lib.rs`입니다.
+    2. **`grep::matcher`.** 그 `lib.rs`에는 `mod matcher;`가 없습니다. 16번째 줄에 `pub extern crate grep_matcher as matcher;`가 있습니다. `matcher`는 module이 아니라 **다른 crate `grep_matcher`에 붙인 이름**입니다.
+    3. **`grep_matcher`.** 이번에는 `grep` package의 dependency를 봅니다. `crates/grep/Cargo.toml`의 18번째 줄에 `grep-matcher = { version = "0.1.10", path = "../matcher" }`가 있습니다. root는 `crates/matcher/src/lib.rs`입니다.
+    4. **`Matcher`.** 그 파일의 546번째 줄에 `pub trait Matcher`가 있습니다.
+
+    `crates/grep/src/lib.rs`에는 함수도 타입도 없습니다. 다른 crate들을 한 이름 아래에 모아 다시 내보내는 일만 합니다. 이런 crate를 facade라고 부릅니다. 사용하는 쪽은 `grep` 하나만 dependency로 적으면 됩니다. 실제로 맨 위 `Cargo.toml`에는 `grep-matcher`가 없습니다.
+
+    dependency는 **그 줄이 적힌 package의 `Cargo.toml`에서** 찾는다는 것이 여기서 드러납니다. 1번은 맨 위 `Cargo.toml`에서, 3번은 `crates/grep/Cargo.toml`에서 찾았습니다. `search.rs`의 코드에서 `grep_matcher::Matcher`라고 직접 쓰면 컴파일되지 않습니다. 맨 위 package의 dependency가 아니기 때문입니다.
+
+    같은 타입이 `crates/searcher`에서는 `grep_matcher::Matcher`로, `crates/core`에서는 `grep::matcher::Matcher`로 불립니다. 한 레포 안에서 같은 것이 두 경로로 나온다면 re-export나 facade가 있는 것입니다.
+  en: |-
+    Guessing "there is a directory called `matcher`, so it must be there" happens to be right this time. But following the evidence takes you through **two** crates.
+
+    1. **`grep`.** `search.rs` belongs to the top-level package. Line 57 of the top-level `Cargo.toml` says `grep = { version = "0.4.2", path = "crates/grep" }`. The root is `crates/grep/src/lib.rs`.
+    2. **`grep::matcher`.** That `lib.rs` has no `mod matcher;`. Line 16 says `pub extern crate grep_matcher as matcher;`. `matcher` is not a module but **a name given to another crate, `grep_matcher`**.
+    3. **`grep_matcher`.** Now look at the dependencies of the `grep` package. Line 18 of `crates/grep/Cargo.toml` says `grep-matcher = { version = "0.1.10", path = "../matcher" }`. The root is `crates/matcher/src/lib.rs`.
+    4. **`Matcher`.** Line 546 of that file holds `pub trait Matcher`.
+
+    `crates/grep/src/lib.rs` has no function and no type. All it does is gather other crates under one name and export them again. Such a crate is called a facade. A user lists only `grep` as a dependency; indeed the top-level `Cargo.toml` has no `grep-matcher`.
+
+    This shows that a dependency is looked up in **the `Cargo.toml` of the package that holds the line**. Step 1 looked in the top-level `Cargo.toml`, step 3 in `crates/grep/Cargo.toml`. Writing `grep_matcher::Matcher` directly in `search.rs` would not compile, because it is not a dependency of the top-level package.
+
+    The same type is called `grep_matcher::Matcher` in `crates/searcher` and `grep::matcher::Matcher` in `crates/core`. When one thing shows up under two paths in a repository, a re-export or a facade is involved.

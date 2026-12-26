@@ -1,0 +1,50 @@
+id: modtree-locate-metadata
+kind: locate
+title:
+  ko: json.rs의 자식 module
+  en: The child module of json.rs
+prompt:
+  ko: '`src/export/json.rs`의 13번째 줄은 `Metadata`를 가져옵니다. **`Metadata`가 정의된 줄**을 찾아 클릭하세요.'
+  en: 'Line 13 of `src/export/json.rs` brings in `Metadata`. Find and click **the line where `Metadata` is defined**.'
+notes:
+  ko: |-
+    - `pub(super)`는 `pub`보다 좁게 공개하는 표시입니다. 7.3에서 다룹니다. 이 문제에서는 무시해도 됩니다.
+  en: |-
+    - `pub(super)` makes something public to a narrower audience than `pub`. It is covered in 7.3 and can be ignored here.
+repo: hyperfine
+start:
+  file: src/export/json.rs
+  line: 13
+find:
+  what: definition
+  file: src/export/json.rs
+  line: 13
+  name: Metadata
+expect:
+  file: src/export/json/metadata.rs
+  line: 4
+explain:
+  ko: |-
+    `json.rs`의 12번째 줄에 `mod metadata;`가 있습니다. `metadata`는 `json`의 자식입니다. `json` module의 파일이 `src/export/json.rs`이므로 그 자식의 파일은 옆의 `json/` 디렉터리 안, `src/export/json/metadata.rs`입니다. `src/export/metadata.rs`가 아닙니다.
+
+    규칙은 하나입니다. **`mod x;`가 적힌 module의 자식 디렉터리에서 `x.rs` 또는 `x/mod.rs`를 찾습니다.** 자식 디렉터리가 어디인지는 그 module의 파일이 무엇이냐에 달려 있습니다.
+
+    | `mod x;`가 적힌 파일 | 자식 디렉터리 |
+    |---|---|
+    | crate root (`src/main.rs`) | `src/` |
+    | `src/export/mod.rs` | `src/export/` |
+    | `src/export/json.rs` | `src/export/json/` |
+
+    이 레포의 `export`는 `mod.rs` 방식이고 그 안의 `json`은 `json.rs` + `json/` 방식입니다. 한 디렉터리 안에 두 방식이 같이 있습니다. 어느 방식인지는 디렉터리 모양으로 추측하지 말고 `mod` 선언이 적힌 파일을 보고 판단합니다.
+  en: |-
+    Line 12 of `json.rs` says `mod metadata;`. `metadata` is a child of `json`. The file of the `json` module is `src/export/json.rs`, so its child's file sits in the `json/` directory beside it: `src/export/json/metadata.rs`. Not `src/export/metadata.rs`.
+
+    There is one rule. **rustc looks for `x.rs` or `x/mod.rs` in the child directory of the module that says `mod x;`.** Where that child directory is depends on which file the module is.
+
+    | File that says `mod x;` | Child directory |
+    |---|---|
+    | the crate root (`src/main.rs`) | `src/` |
+    | `src/export/mod.rs` | `src/export/` |
+    | `src/export/json.rs` | `src/export/json/` |
+
+    In this repository `export` uses the `mod.rs` layout while `json` inside it uses `json.rs` plus `json/`. Both layouts sit in one directory. Do not guess the layout from the shape of the directory; read it from the file that holds the `mod` declaration.

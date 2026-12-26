@@ -1,0 +1,49 @@
+id: enum-compile-field-access
+kind: compile
+title:
+  ko: variant 안의 값 꺼내기
+  en: Getting at the value inside a variant
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  enum Message {
+      Text(String),
+      Quit,
+  }
+
+  fn main() {
+      let message = Message::Text(String::from("hi"));
+      println!("{}", message.0);
+  }
+expect:
+  compiles: false
+  error: E0609
+  line: 8
+explain:
+  ko: |-
+    tuple struct라면 `message.0`으로 읽을 수 있지만 enum은 안 됩니다. `message`의 타입은 `Message`이고, `Message`는 `Text`일 수도 `Quit`일 수도 있습니다. `Quit`에는 `.0`이 없습니다.
+
+    7번째 줄에서 방금 `Text`로 만들었다는 것은 사람 눈에는 보이지만, 컴파일러가 보는 것은 **타입**입니다. 타입이 `Message`인 값에서 문자열을 꺼내려면 먼저 어느 variant인지 확인해야 합니다.
+
+    ```rust
+    match &message {
+        Message::Text(text) => println!("{text}"),
+        Message::Quit => println!("quit"),
+    }
+    ```
+
+    이것이 struct와 enum의 차이입니다. struct는 모든 field가 **항상** 있으므로 바로 읽습니다. enum은 지금 어느 variant인지에 따라 있는 데이터가 다르므로, 확인과 꺼내기를 따로 할 수 없게 되어 있습니다. "확인하지 않고 꺼내는" 코드를 쓸 수 없다는 뜻입니다.
+  en: |-
+    A tuple struct could be read with `message.0`, but an enum cannot. The type of `message` is `Message`, and a `Message` may be a `Text` or a `Quit`. A `Quit` has no `.0`.
+
+    That it was just built as a `Text` on line 7 is visible to a person, but what the compiler looks at is the **type**. To take the string out of a value of type `Message`, first check which variant it is.
+
+    ```rust
+    match &message {
+        Message::Text(text) => println!("{text}"),
+        Message::Quit => println!("quit"),
+    }
+    ```
+
+    This is the difference between a struct and an enum. A struct **always** has all of its fields, so they are read directly. An enum holds different data depending on which variant it currently is, so checking and taking out cannot be done separately. Code that takes the data out without checking cannot be written.

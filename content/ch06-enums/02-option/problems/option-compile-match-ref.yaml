@@ -1,0 +1,43 @@
+id: option-compile-match-ref
+kind: compile
+title:
+  ko: match한 뒤에 다시 쓰기
+  en: Using it again after the match
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  fn main() {
+      let name: Option<String> = Some(String::from("ferris"));
+      match &name {
+          Some(n) => println!("hello {n}"),
+          None => println!("hello stranger"),
+      }
+      println!("{name:?}");
+  }
+expect:
+  compiles: true
+  stdout: |
+    hello ferris
+    Some("ferris")
+explain:
+  ko: |-
+    컴파일되고 두 줄을 출력합니다. 3번째 줄이 `match name`이 아니라 `match &name`이기 때문입니다.
+
+    `&name`을 `match`하면 4번째 줄의 `n`은 `String`이 아니라 `&String`을 받습니다. 문자열은 `name` 안에 그대로 있고, 7번째 줄에서 다시 쓸 수 있습니다.
+
+    3번째 줄에서 `&`를 빼면 `n`이 문자열을 move해서 가져가고, 7번째 줄이 "partially moved value" 에러가 됩니다. 앞 단원의 `Message::Text(text)`와 같은 일입니다.
+
+    `Option<i32>`였다면 `&` 없이도 컴파일됩니다. `i32`는 `Copy`라서 `n`이 복사본을 받기 때문입니다. 그래서 숫자로 된 예제만 보다가 `Option<String>`을 처음 다룰 때 이 에러를 만나게 됩니다. `Option` 안에 든 타입이 `Copy`인지 아닌지가 `&`의 필요 여부를 정합니다.
+
+    7번째 줄의 출력에서 문자열에 따옴표가 붙은 것은 `{:?}`가 안쪽 `String`도 `Debug` 형식으로 출력하기 때문입니다.
+  en: |-
+    It compiles and prints two lines, because line 3 is `match &name` and not `match name`.
+
+    Matching on `&name` makes `n` on line 4 receive a `&String`, not a `String`. The string stays inside `name` and can be used again on line 7.
+
+    Drop the `&` on line 3 and `n` takes the string by move, making line 7 a "partially moved value" error. It is the same thing that happened with `Message::Text(text)` in the previous lesson.
+
+    With an `Option<i32>` it would compile without the `&`, since `i32` is `Copy` and `n` would receive a copy. That is why this error tends to appear the first time someone who has only seen numeric examples handles an `Option<String>`. Whether the type inside the `Option` is `Copy` decides whether the `&` is needed.
+
+    The quotes around the string in line 7's output are there because `{:?}` prints the inner `String` in `Debug` format too.

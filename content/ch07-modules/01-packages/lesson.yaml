@@ -1,0 +1,14 @@
+id: ch07-packages
+title:
+  ko: Package와 crate
+  en: Packages and crates
+book:
+  section: "7.1"
+  url: https://doc.rust-lang.org/book/ch07-01-packages-and-crates.html
+probes:
+  - crate-probe-no-main
+problems:
+  - crate-locate-main-hyperfine
+  - crate-locate-main-build
+  - crate-locate-main-bat
+  - crate-locate-main-rg

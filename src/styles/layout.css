@@ -198,6 +198,11 @@
   margin-inline: auto;
 }
 
+/* Problems with a file tree beside the code get a wider column. */
+.page[data-wide] {
+  --page-w: 1180px;
+}
+
 .workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

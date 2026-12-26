@@ -1,0 +1,57 @@
+id: pkg-locate-lib-from-bin
+kind: locate
+title:
+  ko: 실행 파일이 library를 부른다
+  en: The executable calls the library
+prompt:
+  ko: '같은 `src/bin/bat/main.rs`의 363번째 줄은 `bat::config::get_pager_executable(...)`를 부릅니다. **`get_pager_executable`이 정의된 줄**을 찾아 클릭하세요.'
+  en: 'Line 363 of the same `src/bin/bat/main.rs` calls `bat::config::get_pager_executable(...)`. Find and click **the line where `get_pager_executable` is defined**.'
+repo: bat
+start:
+  file: src/bin/bat/main.rs
+  line: 363
+find:
+  what: definition
+  file: src/bin/bat/main.rs
+  line: 363
+  name: get_pager_executable
+expect:
+  file: src/config.rs
+  line: 129
+explain:
+  ko: |-
+    경로의 첫 조각 `bat`은 이 crate 안의 module이 아닙니다. `main.rs`에 `mod bat;`는 없습니다. **다른 crate의 이름**입니다.
+
+    `Cargo.toml`의 7번째 줄이 `name = "bat"`입니다. package 이름이 `bat`이고, 그 package의 library crate가 같은 이름을 씁니다. library crate의 root는 정해진 자리인 `src/lib.rs`입니다.
+
+    거기서부터는 같은 방법입니다. `src/lib.rs`의 30번째 줄에 `pub mod config;`가 있고, root에 적힌 선언이므로 파일은 `src/config.rs`입니다. 129번째 줄에 `pub fn get_pager_executable`이 있습니다.
+
+    실행 파일 crate는 같은 package의 library crate를 **바깥 사용자와 똑같은 방식으로** 씁니다. `mod`로 묶여 있지 않고, package 이름으로 시작하는 경로로 부르며, `pub`인 것만 쓸 수 있습니다. `bat`이 `pub(crate) mod printer;`로 선언한 것은 같은 레포의 `main.rs`에서도 쓸 수 없습니다.
+
+    경로의 첫 조각을 보고 어디서 찾을지 정합니다.
+
+    | 첫 조각 | 찾는 곳 |
+    |---|---|
+    | `crate`, `self`, `super` | 지금 crate 안 |
+    | 지금 module에 있는 이름 | 지금 crate 안 (`mod` 선언이나 `use` 줄) |
+    | package 자신의 이름 | 같은 package의 `src/lib.rs` |
+    | `std` | 표준 library |
+    | 그 밖의 이름 | `Cargo.toml`의 `[dependencies]` |
+  en: |-
+    The first piece of the path, `bat`, is not a module of this crate: `main.rs` has no `mod bat;`. It is **the name of another crate**.
+
+    Line 7 of `Cargo.toml` says `name = "bat"`. The package is named `bat`, and the package's library crate goes by the same name. The root of a library crate is at a fixed place, `src/lib.rs`.
+
+    From there it is the same method. Line 30 of `src/lib.rs` says `pub mod config;`; the declaration is in the root, so the file is `src/config.rs`. Line 129 holds `pub fn get_pager_executable`.
+
+    The executable crate uses the library crate of its own package **exactly as an outside user would**. It is not tied to it by `mod`; it reaches it through a path that starts with the package name, and it can use only what is `pub`. What `bat` declares as `pub(crate) mod printer;` cannot be used from `main.rs` in the same repository either.
+
+    The first piece of a path tells you where to look.
+
+    | First piece | Where to look |
+    |---|---|
+    | `crate`, `self`, `super` | inside the current crate |
+    | a name in the current module | inside the current crate (a `mod` declaration or a `use` line) |
+    | the package's own name | `src/lib.rs` of the same package |
+    | `std` | the standard library |
+    | any other name | `[dependencies]` in `Cargo.toml` |

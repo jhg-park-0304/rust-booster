@@ -1,0 +1,77 @@
+id: crate-locate-main-build
+kind: locate
+title:
+  ko: 컴파일하기 전에 실행되는 프로그램
+  en: The program that runs before compiling
+prompt:
+  ko: |-
+    `bat`은 문법 강조를 해 주는 `cat`입니다. `cargo build`를 하면 Cargo는 bat의 코드를 컴파일하기 전에 작은 프로그램 하나를 먼저 컴파일해서 실행합니다. build script입니다.
+
+    `Cargo.toml`을 읽고 **build script의 `main` 함수가 정의된 줄**을 찾아 클릭하세요.
+  en: |-
+    `bat` is a `cat` with syntax highlighting. On `cargo build`, before compiling bat's own code, Cargo first compiles and runs one small program: the build script.
+
+    Read `Cargo.toml`, then find and click **the line where the build script's `main` function is defined**.
+notes:
+  ko: |-
+    - `fn main() -> 타입`처럼 `main`이 값을 돌려주는 경우도 있습니다. 여기서는 무시해도 됩니다.
+  en: |-
+    - A `main` may return a value, as in `fn main() -> Type`. It can be ignored here.
+repo: bat
+start:
+  file: Cargo.toml
+  line: 1
+find:
+  what: entry
+  file: build/main.rs
+  via:
+    file: Cargo.toml
+    line: 11
+expect:
+  file: build/main.rs
+  line: 6
+explain:
+  ko: |-
+    `build/main.rs`의 6번째 줄 `fn main() -> anyhow::Result<()> {`입니다.
+
+    build script의 정해진 자리는 package 맨 위의 `build.rs`입니다. 이 레포에는 그 파일이 없습니다. `Cargo.toml`의 11번째 줄이 다른 자리를 적어 두었습니다.
+
+    ```toml
+    build = "build/main.rs"
+    ```
+
+    정해진 자리에 파일이 없으면 `Cargo.toml`에 적혀 있습니다. 반대로 `Cargo.toml`에 적혀 있으면 정해진 자리는 쓰이지 않습니다.
+
+    이름만 보고 찾으면 틀리기 쉽습니다. 이 레포에서 `main.rs`라는 이름의 파일은 둘이고, `fn main`이 있는 파일은 아홉 개입니다.
+
+    | 파일 | 무엇의 root인가 |
+    |---|---|
+    | `build/main.rs` | build script |
+    | `src/bin/bat/main.rs` | 실행 파일 `bat` |
+    | `examples/*.rs` 일곱 개 | 예제. 파일마다 crate 하나 |
+
+    `build/` 디렉터리의 다른 파일들(`application.rs`, `syntax_mapping.rs`, `util.rs`)은 root가 아닙니다. `build/main.rs`에서 이어지는 build script crate의 일부입니다.
+
+    build script는 빌드하는 사람의 컴퓨터에서 실행되는 코드입니다. 낯선 레포를 빌드하기 전에, 그리고 `build.rs`를 고친 PR을 리뷰할 때 먼저 열어 볼 파일입니다.
+  en: |-
+    It is line 6 of `build/main.rs`, `fn main() -> anyhow::Result<()> {`.
+
+    The conventional place for a build script is `build.rs` at the top of the package. This repository has no such file. Line 11 of `Cargo.toml` names another place.
+
+    ```toml
+    build = "build/main.rs"
+    ```
+
+    When the conventional place holds no file, `Cargo.toml` says where it is. And when `Cargo.toml` says so, the conventional place is not used.
+
+    Going by names alone goes wrong easily. This repository has two files called `main.rs`, and nine files with a `fn main`.
+
+    | File | Root of what |
+    |---|---|
+    | `build/main.rs` | the build script |
+    | `src/bin/bat/main.rs` | the executable `bat` |
+    | seven `examples/*.rs` files | examples, one crate per file |
+
+    The other files in `build/` (`application.rs`, `syntax_mapping.rs`, `util.rs`) are not roots. They are part of the build script crate, which `build/main.rs` leads to.
+
+    A build script is code that runs on the machine of whoever builds. It is the file to open first before building an unfamiliar repository, and when reviewing a PR that changes `build.rs`.

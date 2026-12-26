@@ -1,0 +1,67 @@
+id: iflet-probe-basic
+kind: trace
+title:
+  ko: Some일 때만 실행하기
+  en: Running only for Some
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+notes:
+  ko: |-
+    - `if let PATTERN = 값 { ... }`은 값이 pattern에 맞을 때만 block을 실행합니다.
+  en: |-
+    - `if let PATTERN = value { ... }` runs the block only when the value fits the pattern.
+code: |
+  fn main() {
+      let limit: Option<u8> = Some(3);
+      if let Some(max) = limit {
+          println!("max {max}");
+      }
+
+      let other: Option<u8> = None;
+      if let Some(max) = other {
+          println!("max {max}");
+      }
+      println!("done");
+  }
+expect:
+  stdout: |
+    max 3
+    done
+explain:
+  ko: |-
+    `if let Some(max) = limit`은 두 가지를 한 번에 합니다. `limit`가 `Some`인지 확인하고, 맞으면 안의 값을 `max`라는 이름으로 꺼냅니다. `match`의 arm 하나를 따로 떼어 쓴 것입니다.
+
+    - 3번째 줄: `limit`는 `Some(3)`이므로 block이 실행되고 `max 3`이 출력됩니다.
+    - 8번째 줄: `other`는 `None`이라 pattern에 맞지 않습니다. block을 건너뛰고, **아무 일도 일어나지 않습니다.**
+
+    `=`가 하나라는 점에 주의하세요. 비교(`==`)가 아니라 "오른쪽 값을 왼쪽 pattern에 맞춰 본다"입니다.
+
+    같은 코드를 `match`로 쓰면 이렇습니다.
+
+    ```rust
+    match limit {
+        Some(max) => println!("max {max}"),
+        None => (),
+    }
+    ```
+
+    `if let`은 `None => ()` arm을 적지 않아도 되게 해 줍니다. 편리하지만, `None`인 경우에 무엇을 할지 **묻지 않고 넘어간다**는 뜻이기도 합니다.
+  en: |-
+    `if let Some(max) = limit` does two things at once. It checks whether `limit` is a `Some` and, if so, takes the value inside out under the name `max`. It is a single `match` arm written on its own.
+
+    - Line 3: `limit` is `Some(3)`, so the block runs and prints `max 3`.
+    - Line 8: `other` is `None`, which does not fit the pattern. The block is skipped and **nothing happens.**
+
+    Note that there is one `=`. This is not a comparison (`==`); it means "try the value on the right against the pattern on the left".
+
+    The same code as a `match` looks like this.
+
+    ```rust
+    match limit {
+        Some(max) => println!("max {max}"),
+        None => (),
+    }
+    ```
+
+    `if let` saves writing the `None => ()` arm. That is convenient, and it also means the question of what to do for `None` **is passed over without being asked.**

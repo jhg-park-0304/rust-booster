@@ -1,0 +1,17 @@
+id: ch06-enums
+title:
+  ko: enum과 match
+  en: Enums and match
+book:
+  section: "6.1"
+  url: https://doc.rust-lang.org/book/ch06-01-defining-an-enum.html
+probes:
+  - enum-probe-missing-arm
+problems:
+  - enum-trace-match-data
+  - enum-trace-method
+  - enum-compile-field-access
+  - enum-compile-compare
+  - enum-compile-match-move
+  - enum-compile-arm-types
+  - enum-fix-new-variant

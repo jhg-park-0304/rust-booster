@@ -1,0 +1,20 @@
+id: ch07-paths-privacy
+title:
+  ko: 경로와 visibility
+  en: Paths and visibility
+book:
+  section: "7.3"
+  url: https://doc.rust-lang.org/book/ch07-03-paths-for-referring-to-an-item-in-the-module-tree.html
+probes:
+  - vis-probe-private-fn
+problems:
+  - path-trace-self-super
+  - path-compile-relative
+  - vis-compile-child-sees-parent
+  - vis-compile-private-mod
+  - vis-compile-pub-super
+  - vis-compile-private-field
+  - path-locate-body-path
+  - path-locate-super-sibling
+  - vis-locate-pub-crate
+  - vis-fix-expose-minimal

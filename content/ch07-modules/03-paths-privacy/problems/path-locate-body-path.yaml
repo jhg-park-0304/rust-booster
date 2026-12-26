@@ -1,0 +1,37 @@
+id: path-locate-body-path
+kind: locate
+title:
+  ko: use 없이 쓴 경로
+  en: A path written without use
+prompt:
+  ko: '`hyperfine`의 `src/main.rs` 50번째 줄은 함수 본문 안에서 `shell_syntax::starts_with_assignment`를 부릅니다. 이 이름에 대한 `use` 줄은 없습니다. **`starts_with_assignment`가 정의된 줄**을 찾아 클릭하세요.'
+  en: 'Line 50 of `src/main.rs` in `hyperfine` calls `shell_syntax::starts_with_assignment` inside a function body. There is no `use` line for this name. Find and click **the line where `starts_with_assignment` is defined**.'
+repo: hyperfine
+start:
+  file: src/main.rs
+  line: 50
+find:
+  what: definition
+  file: src/main.rs
+  line: 50
+  name: starts_with_assignment
+expect:
+  file: src/shell_syntax.rs
+  line: 8
+explain:
+  ko: |-
+    경로 `shell_syntax::starts_with_assignment`에는 `crate::`도 `super::`도 없습니다. 그러면 **지금 module**에서 출발합니다. 50번째 줄이 있는 파일은 `src/main.rs`, 곧 crate root입니다.
+
+    root에서 `shell_syntax`라는 이름을 찾으면 30번째 줄에 `pub mod shell_syntax;`가 있습니다. root에 적힌 `mod` 선언이므로 파일은 `src/shell_syntax.rs`이고, 그 8번째 줄에 `pub fn starts_with_assignment`가 있습니다.
+
+    경로를 쓰는 데 `use`가 꼭 필요한 것은 아닙니다. `use`는 긴 경로에 짧은 이름을 붙이는 편의 기능이고(7.4), 이름을 찾는 규칙은 경로만으로 정해집니다.
+
+    같은 줄이 `src/benchmark/mod.rs`에 적혀 있었다면 컴파일되지 않았을 것입니다. `benchmark` module 안에는 `shell_syntax`라는 이름이 없기 때문입니다. 거기서는 `crate::shell_syntax::...`라고 적어야 합니다.
+  en: |-
+    The path `shell_syntax::starts_with_assignment` has neither `crate::` nor `super::` in front. So it starts at **the current module**. The file holding line 50 is `src/main.rs`, the crate root.
+
+    Looking for the name `shell_syntax` in the root finds `pub mod shell_syntax;` on line 30. The declaration is in the root, so the file is `src/shell_syntax.rs`, and its line 8 holds `pub fn starts_with_assignment`.
+
+    A path does not need `use` to be written. `use` is a convenience that gives a long path a short name (7.4); the rules for finding a name are settled by the path alone.
+
+    Had the same line been written in `src/benchmark/mod.rs`, it would not compile, because the `benchmark` module has no name `shell_syntax`. There it has to be `crate::shell_syntax::...`.

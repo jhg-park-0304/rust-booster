@@ -1,0 +1,111 @@
+id: mods-lab-design-shared
+kind: design
+title:
+  ko: 설정 코드를 어디에 둘 것인가
+  en: Where to put the configuration code
+prompt:
+  ko: |-
+    `reporter`라는 package를 만들고 있습니다. 설정을 읽는 `config` module(`Config` struct와 `load` 함수)을 어디에 둘지 정해야 합니다. 요구사항은 다음과 같습니다.
+
+    - `reporter`에는 명령줄 실행 파일이 있다. root는 `src/main.rs`다.
+    - `config`를 쓰는 곳은 셋이다. 실행 파일, `tests/` 디렉터리의 통합 테스트, 같은 workspace의 다른 package `dashboard`.
+    - `load`가 돌려준 `Config` 값을 인자로 받는 함수가 여러 곳에 있다.
+
+    세 가지 배치 중 하나를 고르고 이유를 쓰세요.
+  en: |-
+    You are building a package called `reporter` and have to decide where the `config` module (a `Config` struct and a `load` function) goes. The requirements are:
+
+    - `reporter` has a command line executable whose root is `src/main.rs`.
+    - Three places use `config`: the executable, the integration tests in `tests/`, and `dashboard`, another package of the same workspace.
+    - Functions in several places take the `Config` value that `load` returns as an argument.
+
+    Pick one of the three layouts and say why.
+options:
+  - id: A
+    title:
+      ko: 실행 파일 crate 안에 둔다
+      en: Keep it inside the executable crate
+    code: |
+      // src/main.rs
+      mod config;
+
+      // src/config.rs
+      pub struct Config { /* ... */ }
+      pub fn load() -> Config { /* ... */ }
+  - id: B
+    title:
+      ko: library crate에 두고 실행 파일은 package 이름으로 부른다
+      en: Put it in a library crate and let the executable call it by the package name
+    code: |
+      // src/lib.rs
+      pub mod config;
+
+      // src/main.rs
+      use reporter::config::Config;
+
+      // src/config.rs
+      pub struct Config { /* ... */ }
+      pub fn load() -> Config { /* ... */ }
+  - id: C
+    title:
+      ko: library와 실행 파일 양쪽에서 같은 파일을 선언한다
+      en: Declare the same file in both the library and the executable
+    code: |
+      // src/lib.rs
+      pub mod config;
+
+      // src/main.rs
+      mod config;
+      use config::Config;
+
+      // src/config.rs
+      pub struct Config { /* ... */ }
+      pub fn load() -> Config { /* ... */ }
+best: B
+rubric:
+  - id: binary-cannot-be-used
+    point:
+      ko: "A에서 `config`는 binary crate의 module이다. 다른 crate는 binary crate의 것을 가져다 쓸 수 없으므로 `tests/`의 통합 테스트도, `dashboard`도 `config`를 쓸 수 없다. 쓰는 곳 셋 중 둘을 만족하지 못한다."
+      en: "In A, `config` is a module of the binary crate. Other crates cannot use anything from a binary crate, so neither the integration tests in `tests/` nor `dashboard` can use `config`. Two of the three users are left out."
+  - id: library-is-shared
+    point:
+      ko: "B에서 `config`는 library crate `reporter`에 한 번만 있다. 실행 파일은 `reporter::config`로, 통합 테스트도 `reporter::config`로, `dashboard`는 `Cargo.toml`에 `reporter`를 dependency로 적고 같은 경로로 쓴다. 셋이 모두 같은 `Config` 타입을 쓰므로 값을 서로 넘길 수 있다."
+      en: "In B, `config` exists once, in the library crate `reporter`. The executable uses `reporter::config`, the integration tests use `reporter::config`, and `dashboard` lists `reporter` as a dependency in its `Cargo.toml` and uses the same path. All three use the same `Config` type, so values can be passed between them."
+  - id: declared-twice-is-two-types
+    point:
+      ko: "C는 `config.rs`를 library crate와 binary crate에서 각각 한 번씩, 모두 두 번 컴파일한다. 실행 파일의 `crate::config::Config`와 library의 `reporter::config::Config`는 이름만 같은 서로 다른 타입이다. library 함수가 돌려준 `Config`를 실행 파일 쪽 함수에 넘기면 타입이 맞지 않아 컴파일되지 않는다. `Config`를 여러 곳에서 주고받는다는 요구사항과 충돌한다."
+      en: "C compiles `config.rs` twice, once in the library crate and once in the binary crate. The executable's `crate::config::Config` and the library's `reporter::config::Config` are different types that merely share a name. Passing a `Config` returned by a library function to a function on the executable side is a type mismatch and does not compile. That clashes with the requirement that `Config` values are passed around."
+  - id: thin-main
+    core: false
+    point:
+      ko: "B에서는 실행 파일이 library의 `pub`인 것만 쓸 수 있으므로 무엇을 공개할지 정해야 한다. 그 대신 `main.rs`는 인자를 읽고 library를 부르는 얇은 코드가 되고, 로직은 전부 테스트할 수 있는 곳에 놓인다."
+      en: "In B the executable can use only what is `pub` in the library, so what to publish has to be decided. In return `main.rs` becomes thin code that reads arguments and calls the library, and all the logic sits where it can be tested."
+explain:
+  ko: |-
+    B가 요구사항에 맞습니다.
+
+    | | 통합 테스트와 `dashboard`가 쓸 수 있는가 | `Config` 타입의 수 |
+    |---|---|---|
+    | A | 없다. binary crate의 것은 밖에서 쓸 수 없다 | 1 |
+    | B | 있다. `reporter::config` | 1 |
+    | C | 있다. library 쪽 것을 | **2** |
+
+    C는 가장 알아채기 어려운 실수입니다. `mod config;`를 두 root에 적으면 "같은 파일을 같이 쓴다"처럼 보이지만, rustc는 crate마다 그 파일을 따로 컴파일합니다. 결과는 이름과 내용이 같은 두 개의 다른 타입입니다. 실행 파일 안에서만 쓰는 동안에는 문제가 드러나지 않다가, library 함수가 만든 값을 실행 파일의 함수에 넘기는 순간 "expected `config::Config`, found `reporter::config::Config`"라는 에러가 납니다. 이름이 같아서 에러 메시지도 읽기 어렵습니다. rustc 1.96은 여기에 "there are multiple different versions of crate `reporter`"라는 note까지 붙이는데, 원인은 버전이 아니라 두 번 적은 `mod config;`입니다.
+
+    Python에서 오면 C가 자연스러워 보입니다. `import config`는 누가 몇 번을 하든 같은 module 객체를 줍니다. Rust의 `mod`는 가져오기가 아니라 **선언**이고, 선언한 crate마다 module이 하나씩 생깁니다.
+
+    실행 파일과 library가 한 package에 있으면 규칙은 하나입니다. **module은 library에 선언하고, 실행 파일은 package 이름으로 부른다.** bat의 `src/bin/bat/main.rs`가 `bat::config::Config`를 쓰는 것이 이 구조입니다.
+  en: |-
+    B fits the requirements.
+
+    | | Can the integration tests and `dashboard` use it | Number of `Config` types |
+    |---|---|---|
+    | A | no: nothing in a binary crate can be used from outside | 1 |
+    | B | yes: `reporter::config` | 1 |
+    | C | yes: the library's | **2** |
+
+    C is the mistake that is hardest to notice. Writing `mod config;` in two roots looks like "sharing one file", but rustc compiles the file separately for each crate. The result is two different types with the same name and contents. Nothing shows while the executable uses only its own; the moment a value made by a library function is passed to a function of the executable, the error is "expected `config::Config`, found `reporter::config::Config`". The names being equal makes the message hard to read, too. rustc 1.96 even adds the note "there are multiple different versions of crate `reporter`", but the cause is not versions: it is `mod config;` written twice.
+
+    Coming from Python, C looks natural. `import config` gives the same module object however many times and from wherever it is done. Rust's `mod` is not an import but **a declaration**, and each crate that declares it gets a module of its own.
+
+    With an executable and a library in one package there is one rule: **declare modules in the library, and let the executable call them by the package name.** `src/bin/bat/main.rs` in bat using `bat::config::Config` is this structure.

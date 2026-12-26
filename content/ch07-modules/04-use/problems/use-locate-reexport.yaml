@@ -1,0 +1,59 @@
+id: use-locate-reexport
+kind: locate
+title:
+  ko: lib.rs에 없는 PrettyPrinter
+  en: The PrettyPrinter that is not in lib.rs
+prompt:
+  ko: |-
+    `examples/simple.rs`는 bat library를 가져다 쓰는 가장 짧은 예제입니다. 2번째 줄이 `use bat::PrettyPrinter;`입니다. **`PrettyPrinter`가 정의된 줄**을 찾아 클릭하세요.
+  en: |-
+    `examples/simple.rs` is the shortest example of a program that uses the bat library. Its line 2 is `use bat::PrettyPrinter;`. Find and click **the line where `PrettyPrinter` is defined**.
+notes:
+  ko: |-
+    - `bat::`로 시작하는 경로는 bat의 library crate를 가리킵니다. 7.1에서 본 것처럼 그 crate의 root는 `src/lib.rs`입니다.
+  en: |-
+    - A path that starts with `bat::` points into bat's library crate, whose root is `src/lib.rs`, as 7.1 showed.
+repo: bat
+start:
+  file: examples/simple.rs
+  line: 2
+find:
+  what: definition
+  file: examples/simple.rs
+  line: 2
+  name: PrettyPrinter
+  via:
+    - file: src/lib.rs
+      line: 59
+expect:
+  file: src/pretty_printer.rs
+  line: 38
+explain:
+  ko: |-
+    경로는 `bat::PrettyPrinter` 두 조각뿐입니다. 그대로 읽으면 `PrettyPrinter`는 crate root인 `src/lib.rs`에 있어야 합니다. 그런데 `lib.rs`에는 `struct PrettyPrinter`가 없습니다.
+
+    대신 59번째 줄에 이것이 있습니다.
+
+    ```rust
+    pub use pretty_printer::{Input, PrettyPrinter, Syntax};
+    ```
+
+    re-export입니다. `pretty_printer::PrettyPrinter`를 root의 공개된 이름으로 다시 내보냅니다. 여기서 경로를 한 번 더 따라갑니다. `pretty_printer`는 47번째 줄의 `mod pretty_printer;`가 선언했고 파일은 `src/pretty_printer.rs`이며, 그 38번째 줄에 `pub struct PrettyPrinter`가 있습니다.
+
+    47번째 줄에는 `pub`이 없습니다. 그래서 바깥에서는 `bat::pretty_printer::PrettyPrinter`라고 쓸 수 없고, `bat::PrettyPrinter`가 유일한 경로입니다. bat의 개발자는 `pretty_printer.rs`를 다른 파일로 옮기거나 쪼개도 됩니다. 59번째 줄만 맞게 고치면 사용자의 코드는 바뀌지 않습니다.
+
+    낯선 library에서 `crate이름::타입`이 root 파일에 없으면 **root의 `pub use` 줄**을 찾습니다. public API 목록이 거기에 모여 있는 경우가 많습니다.
+  en: |-
+    The path is just two pieces: `bat::PrettyPrinter`. Read literally, `PrettyPrinter` should be in the crate root, `src/lib.rs`. But `lib.rs` has no `struct PrettyPrinter`.
+
+    Line 59 has this instead.
+
+    ```rust
+    pub use pretty_printer::{Input, PrettyPrinter, Syntax};
+    ```
+
+    It is a re-export: `pretty_printer::PrettyPrinter` is exported again as a public name of the root. Follow the path once more from here. `pretty_printer` is declared by `mod pretty_printer;` on line 47, its file is `src/pretty_printer.rs`, and line 38 of that file holds `pub struct PrettyPrinter`.
+
+    Line 47 has no `pub`. So code outside cannot write `bat::pretty_printer::PrettyPrinter`; `bat::PrettyPrinter` is the only path. bat's developers may move or split `pretty_printer.rs`. As long as line 59 is kept right, users' code does not change.
+
+    In an unfamiliar library, when `crate_name::Type` is not in the root file, look for **`pub use` lines in the root**. The list of the public API is often gathered there.

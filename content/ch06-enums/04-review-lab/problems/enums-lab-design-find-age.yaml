@@ -1,0 +1,99 @@
+id: enums-lab-design-find-age
+kind: design
+title:
+  ko: 못 찾았을 때 돌려줄 것
+  en: What to return when nothing is found
+prompt:
+  ko: |-
+    사용자 목록에서 이름으로 사용자를 찾아 나이를 돌려주는 함수를 만들려 합니다.
+
+    - 못 찾는 것은 정상적인 경우이고 자주 일어난다. 탈퇴한 사용자를 조회하는 요청이 많다.
+    - 태어난 직후에 등록하는 서비스라서 나이 0은 유효한 값이다.
+    - 이 함수는 평균 나이 계산, 화면 표시 등 여러 곳에서 호출된다. 지난 분기에 못 찾은 경우를 확인하지 않은 호출 때문에 평균이 틀리게 나온 적이 있다.
+
+    가장 적절한 시그니처를 고르고 이유를 쓰세요. 고르지 않은 안이 왜 맞지 않는지도 함께 쓰면 좋습니다.
+  en: |-
+    A function is needed that finds a user by name in a list and returns their age.
+
+    - Not finding the user is a normal case and happens often. Many requests look up users who have left.
+    - The service registers people right after birth, so an age of 0 is a valid value.
+    - The function is called from many places: computing the average age, display, and more. Last quarter a call that did not check for "not found" produced a wrong average.
+
+    Pick the most suitable signature and say why. It helps to also say why the ones you did not pick do not fit.
+options:
+  - id: A
+    title:
+      ko: 못 찾으면 0을 돌려준다
+      en: Return 0 when not found
+    code: |
+      fn find_age(users: &[User], name: &str) -> u32
+  - id: B
+    title:
+      ko: 못 찾으면 -1을 돌려준다
+      en: Return -1 when not found
+    code: |
+      fn find_age(users: &[User], name: &str) -> i32
+  - id: C
+    title:
+      ko: 못 찾으면 None을 돌려준다
+      en: Return None when not found
+    code: |
+      fn find_age(users: &[User], name: &str) -> Option<u32>
+  - id: D
+    title:
+      ko: 못 찾으면 panic한다
+      en: Panic when not found
+    code: |
+      fn find_age(users: &[User], name: &str) -> u32
+best: C
+rubric:
+  - id: zero-is-a-real-age
+    point:
+      ko: "A는 못 찾았을 때 0을 돌려주는데, 0은 유효한 나이다. 호출하는 쪽은 \"0살인 사용자를 찾았다\"와 \"못 찾았다\"를 구분할 방법이 없다."
+      en: "A returns 0 when nothing is found, and 0 is a valid age. The caller has no way to tell \"found a user aged 0\" from \"found nothing\"."
+  - id: sentinel-needs-remembering
+    point:
+      ko: "B의 -1은 유효한 나이와 겹치지 않지만, 확인하는 일은 호출하는 사람의 기억에 달려 있다. 확인을 빠뜨려도 컴파일되고 -1이 그대로 평균에 더해진다. 지난 분기 사고가 그대로 다시 일어날 수 있다. -1을 담으려고 나이의 타입을 `i32`로 바꿔야 하는 것도 대가다."
+      en: "B's -1 does not collide with a valid age, but checking for it depends on the caller remembering. A call that skips the check compiles, and -1 is added straight into the average. Last quarter's incident can happen again unchanged. Having to change the age's type to `i32` to hold -1 is a cost too."
+  - id: option-forces-handling
+    point:
+      ko: "C의 `Option<u32>`는 `u32`와 다른 타입이라서 그대로 더하거나 출력할 수 없다. 호출하는 쪽이 `None`인 경우를 처리해야만 컴파일된다. 확인을 빠뜨린 호출이 컴파일 에러가 되므로 지난 분기와 같은 실수를 할 수 없다. 못 찾을 수 있다는 사실도 시그니처에 보인다."
+      en: "C's `Option<u32>` is a different type from `u32`, so it cannot be added or printed as it stands. A call compiles only once the caller handles the `None` case. A call that skips the check is a compile error, so last quarter's mistake cannot be made. That the lookup may fail also shows in the signature."
+  - id: panic-is-for-bugs
+    point:
+      ko: "D는 정상적이고 자주 일어나는 경우에 프로그램을 죽인다. panic은 일어나서는 안 되는 버그를 위한 것이다. 탈퇴한 사용자를 조회하는 요청마다 서버가 죽게 된다."
+      en: "D kills the program in a case that is normal and frequent. A panic is for bugs that should never happen. The server would die on every request that looks up a user who has left."
+  - id: caller-chooses-default
+    core: false
+    point:
+      ko: "C에서는 못 찾았을 때 무엇을 할지를 호출하는 쪽이 정한다. 평균 계산은 그 사용자를 건너뛰고, 화면은 `unknown`을 보여 줄 수 있다. 기본값이 필요하면 `unwrap_or`로 호출하는 줄에 드러나게 쓴다. A와 B는 그 결정을 함수 안에서 한 가지로 정해 버린다."
+      en: "With C the caller decides what to do when nothing is found. The average can skip that user and the display can show `unknown`. If a default is wanted, `unwrap_or` puts it in plain sight on the calling line. A and B fix that decision inside the function, one way for everyone."
+explain:
+  ko: |-
+    **C가 맞습니다.** 요구사항 하나가 선택지 하나씩을 지웁니다.
+
+    | 요구사항 | 탈락하는 안 | 이유 |
+    |---|---|---|
+    | 나이 0은 유효하다 | A | 0이 두 가지 뜻을 가진다 |
+    | 확인을 빠뜨린 사고가 있었다 | A, B | 확인하지 않아도 컴파일된다 |
+    | 못 찾는 것은 정상이다 | D | 정상적인 경우에 panic한다 |
+
+    A와 B처럼 "없음"을 뜻하도록 정해 둔 특별한 값을 sentinel이라고 부릅니다. sentinel의 문제는 그 값이 **보통 값과 타입이 같다**는 것입니다. `-1`은 `i32`이고, `i32`는 더할 수 있으므로, 컴파일러는 `-1`을 평균에 더하는 코드를 막을 이유가 없습니다.
+
+    `Option`은 "없음"을 **다른 타입**으로 만듭니다. 그래서 확인을 빠뜨린 코드가 컴파일되지 않습니다.
+
+    A와 D는 시그니처가 완전히 같습니다. `-> u32`만 봐서는 못 찾았을 때 0이 오는지 panic하는지 알 수 없습니다. 시그니처를 리뷰할 때는 "이 함수가 실패할 수 있는가"를 묻고, 그렇다면 반환 타입에 그것이 보이는지 확인합니다. 보이지 않으면 함수는 실패를 숨기고 있는 것입니다.
+  en: |-
+    **C is right.** Each requirement removes an option.
+
+    | Requirement | Removes | Why |
+    |---|---|---|
+    | An age of 0 is valid | A | 0 would mean two things |
+    | A skipped check caused an incident | A, B | it compiles without the check |
+    | Not finding is normal | D | it panics in a normal case |
+
+    A special value agreed to mean "nothing", as in A and B, is called a sentinel. The trouble with a sentinel is that it **has the same type as ordinary values**. `-1` is an `i32`, an `i32` can be added, and so the compiler has no reason to reject code that adds `-1` into an average.
+
+    `Option` makes "nothing" **a different type**. That is why code that skips the check does not compile.
+
+    A and D have exactly the same signature. From `-> u32` alone there is no telling whether a failed lookup gives 0 or a panic. When reviewing a signature, ask whether the function can fail and, if so, whether the return type shows it. If it does not, the function is hiding its failures.

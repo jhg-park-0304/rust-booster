@@ -1,0 +1,13 @@
+id: ch06
+number: 6
+title:
+  ko: Enum과 pattern matching
+  en: Enums and Pattern Matching
+summary:
+  ko: 값이 여러 경우 중 하나일 때 enum으로 표현하고 match로 나눠 처리한다. 컴파일러가 빠뜨린 경우를 잡아 주는 곳과, `_`나 `unwrap`으로 그 검사를 꺼 버린 곳을 읽어낸다.
+  en: When a value is one of several cases, express it as an enum and handle each case with match. Read where the compiler catches a missing case, and where `_` or `unwrap` switched that check off.
+lessons:
+  - 01-enums
+  - 02-option
+  - 03-if-let
+  - 04-review-lab

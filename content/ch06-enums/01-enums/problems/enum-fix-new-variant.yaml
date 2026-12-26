@@ -1,0 +1,94 @@
+id: enum-fix-new-variant
+kind: fix
+title:
+  ko: 새로 추가된 Deleted
+  en: The newly added Deleted
+prompt:
+  ko: |-
+    계정 상태에 `Deleted`가 새로 추가되었습니다. 삭제된 계정은 로그인할 수 없어야 합니다. 이 코드는 컴파일되지 않습니다. 고쳐서 아래 내용이 출력되게 하세요.
+  en: |-
+    `Deleted` has just been added to the account statuses. A deleted account must not be able to log in. This code does not compile. Fix it so that it prints the output below.
+code: |
+  enum Status {
+      Active,
+      Suspended,
+      Deleted,
+  }
+
+  fn can_login(status: &Status) -> bool {
+      match status {
+          Status::Active => true,
+          Status::Suspended => false,
+      }
+  }
+
+  fn main() {
+      let statuses = [Status::Active, Status::Suspended, Status::Deleted];
+      for status in &statuses {
+          println!("{}", can_login(status));
+      }
+  }
+starter:
+  error: E0004
+expect:
+  stdout: |
+    true
+    false
+    false
+solution: |
+  enum Status {
+      Active,
+      Suspended,
+      Deleted,
+  }
+
+  fn can_login(status: &Status) -> bool {
+      match status {
+          Status::Active => true,
+          Status::Suspended => false,
+          Status::Deleted => false,
+      }
+  }
+
+  fn main() {
+      let statuses = [Status::Active, Status::Suspended, Status::Deleted];
+      for status in &statuses {
+          println!("{}", can_login(status));
+      }
+  }
+forbid:
+  - pattern: '\b_\s*=>'
+    message:
+      ko: "이 문제에서는 `_ =>`를 쓰지 말고 `Status::Deleted`를 직접 적어 주세요."
+      en: "In this problem, write `Status::Deleted` out; do not use `_ =>`."
+explain:
+  ko: |-
+    `Status::Deleted => false,` 한 줄을 `match`에 추가하면 됩니다.
+
+    이 에러는 enum이 일을 제대로 하고 있다는 증거입니다. 누군가 `Deleted`를 추가했을 때 컴파일러가 `can_login`을 찾아와서 "삭제된 계정은 로그인할 수 있는가"를 물었습니다. 이 검사가 없었다면 그 질문은 누군가 떠올려야만 나왔을 것입니다.
+
+    rustc는 두 가지 방법을 제안합니다. 빠진 variant를 직접 적는 것과 wildcard pattern `_`를 쓰는 것입니다.
+
+    ```rust
+    match status {
+        Status::Active => true,
+        _ => false,
+    }
+    ```
+
+    `_`는 "나머지 전부"입니다. 이렇게 써도 지금은 같은 결과가 나오지만, **다음에 추가되는 variant는 컴파일러에게 묻지 않고 `false`가 됩니다.** 방금 도움을 받은 그 검사를 끄는 것입니다. variant가 몇 개 안 되는 enum이라면 전부 적는 쪽이 안전합니다. `_`는 다음 단원에서 다룹니다.
+  en: |-
+    Add one line to the `match`: `Status::Deleted => false,`.
+
+    This error is evidence of the enum doing its job. When someone added `Deleted`, the compiler came to `can_login` and asked whether a deleted account may log in. Without the check, that question would have been asked only if someone thought of it.
+
+    rustc offers two ways: writing the missing variant out, or using the wildcard pattern `_`.
+
+    ```rust
+    match status {
+        Status::Active => true,
+        _ => false,
+    }
+    ```
+
+    `_` means "everything else". It gives the same result today, but **the next variant to be added becomes `false` without the compiler asking.** It switches off the very check that just helped. For an enum with only a few variants, writing them all out is the safer choice. `_` is covered in the next lesson.

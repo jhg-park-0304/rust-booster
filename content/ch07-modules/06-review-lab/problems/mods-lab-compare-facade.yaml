@@ -1,0 +1,158 @@
+id: mods-lab-compare-facade
+kind: compare
+title:
+  ko: 다른 팀이 쓰는 module
+  en: A module other teams use
+prompt:
+  ko: |-
+    `metrics`는 여러 팀이 가져다 쓰는 module입니다. 요구사항은 다음과 같습니다.
+
+    - 다른 팀의 코드 30곳이 `Counter`를 쓴다. 쓰는 것은 `Counter`뿐이다.
+    - 다음 분기에 `counter` module을 여러 파일로 쪼개고 이름도 바꿀 예정이다. 그때 다른 팀의 코드를 고치지 않고 싶다.
+    - 숫자를 문자열로 만드는 `pad`의 폭과 형식은 내부 사정에 따라 바뀐다. 다른 팀이 `pad`에 의존하면 안 된다.
+
+    두 구현은 같은 결과를 출력합니다. 이 요구사항에 맞는 쪽을 고르고 이유를 쓰세요.
+  en: |-
+    `metrics` is a module several teams use. The requirements are:
+
+    - Thirty places in other teams' code use `Counter`. `Counter` is all they use.
+    - Next quarter the `counter` module will be split into several files and renamed. Other teams' code should not have to change then.
+    - The width and format of `pad`, which turns a number into text, change with internal needs. Other teams must not depend on `pad`.
+
+    Both implementations print the same result. Pick the one that fits these requirements and say why.
+notes:
+  ko: |-
+    - 실제 코드에서는 module마다 파일이 따로 있습니다. 한 화면에서 보려고 `mod 이름 { ... }` 블록으로 적었습니다.
+    - `{n:>6}`은 `n`을 여섯 칸에 오른쪽으로 붙여 출력합니다.
+  en: |-
+    - In real code each module is a file of its own. They are written as `mod name { ... }` blocks to fit on one screen.
+    - `{n:>6}` prints `n` right-aligned in six columns.
+variants:
+  - id: A
+    code: |
+      mod metrics {
+          pub mod counter {
+              pub struct Counter {
+                  count: u32,
+              }
+
+              impl Counter {
+                  pub fn new() -> Counter {
+                      Counter { count: 0 }
+                  }
+
+                  pub fn add(&mut self, n: u32) {
+                      self.count += n;
+                  }
+
+                  pub fn render(&self) -> String {
+                      text::pad(self.count)
+                  }
+              }
+
+              pub mod text {
+                  pub fn pad(n: u32) -> String {
+                      format!("{n:>6}")
+                  }
+              }
+          }
+      }
+
+      fn main() {
+          let mut requests = metrics::counter::Counter::new();
+          requests.add(42);
+          println!("[{}]", requests.render());
+      }
+  - id: B
+    code: |
+      mod metrics {
+          mod counter {
+              pub struct Counter {
+                  count: u32,
+              }
+
+              impl Counter {
+                  pub fn new() -> Counter {
+                      Counter { count: 0 }
+                  }
+
+                  pub fn add(&mut self, n: u32) {
+                      self.count += n;
+                  }
+
+                  pub fn render(&self) -> String {
+                      text::pad(self.count)
+                  }
+              }
+
+              mod text {
+                  pub fn pad(n: u32) -> String {
+                      format!("{n:>6}")
+                  }
+              }
+          }
+
+          pub use counter::Counter;
+      }
+
+      fn main() {
+          let mut requests = metrics::Counter::new();
+          requests.add(42);
+          println!("[{}]", requests.render());
+      }
+expect:
+  stdout: |
+    [    42]
+best: B
+rubric:
+  - id: path-is-a-promise
+    point:
+      ko: "A에서 다른 팀이 쓰는 경로는 `metrics::counter::Counter`이고, 그 안에 module 이름 `counter`가 들어 있다. module을 쪼개거나 이름을 바꾸면 그 경로가 사라져서 30곳이 컴파일되지 않는다. B는 `metrics::Counter`만 공개하므로 내부 구조를 바꿔도 `pub use` 한 줄만 고치면 된다. 다른 팀의 코드를 고치지 않고 싶다는 요구사항에 맞는다."
+      en: "In A the path other teams write is `metrics::counter::Counter`, which contains the module name `counter`. Splitting or renaming the module removes that path, and thirty places stop compiling. B makes only `metrics::Counter` public, so the internal layout can change and only the one `pub use` line needs fixing. That fits the wish not to touch other teams' code."
+  - id: internals-are-reachable
+    point:
+      ko: "A는 `pub mod counter`, `pub mod text`, `pub fn pad`가 이어져 있어서 누구나 `metrics::counter::text::pad`를 부를 수 있다. 의존하지 말라는 것은 약속일 뿐이고, 누군가 쓰기 시작하면 `pad`를 바꿀 때 그 코드가 깨진다. B는 `counter`와 `text`가 private이라서 `metrics` 밖에서는 경로가 `counter`에서 막힌다. 컴파일러가 막아 준다."
+      en: "In A, `pub mod counter`, `pub mod text` and `pub fn pad` form a chain, so anyone can call `metrics::counter::text::pad`. \"Do not depend on it\" is only a promise, and once someone uses it, changing `pad` breaks their code. In B `counter` and `text` are private, so from outside `metrics` the path stops at `counter`. The compiler enforces it."
+  - id: reader-cost
+    core: false
+    point:
+      ko: "B는 읽는 사람이 `metrics::Counter`의 정의를 찾을 때 `pub use` 줄을 한 번 더 따라가야 한다. 공개하는 이름이 적고 사용자가 많을수록 이 비용은 치를 만하다."
+      en: "B makes a reader looking for the definition of `metrics::Counter` follow the `pub use` line one more step. The fewer the public names and the more the users, the more that cost is worth paying."
+  - id: pub-is-api
+    core: false
+    point:
+      ko: "`pub`으로 닿을 수 있는 경로는 전부 public API다. A는 의도한 것(`Counter`)보다 넓게 공개했고, B는 공개한 것과 의도한 것이 일치한다."
+      en: "Every path reachable through `pub` is public API. A makes more public than was intended (`Counter`); in B what is public matches what was intended."
+explain:
+  ko: |-
+    B가 요구사항에 맞습니다.
+
+    A와 B에서 `Counter`와 `pad`의 코드는 한 글자도 다르지 않습니다. 다른 것은 **module 선언의 `pub`과** `pub use` 한 줄입니다.
+
+    | 바깥에서 쓴 경로 | A | B |
+    |---|---|---|
+    | `metrics::Counter` | 없다 | 된다 |
+    | `metrics::counter::Counter` | 된다 | 안 된다. `counter`가 private이다 |
+    | `metrics::counter::text::pad` | 된다 | 안 된다 |
+
+    `pub`으로 닿을 수 있는 경로는 모두 사용자와의 약속입니다. A는 `Counter` 하나를 공개하려다가 module 이름 두 개와 함수 하나를 같이 약속했습니다. 다음 분기에 `counter`를 쪼개면 그 약속이 깨집니다.
+
+    B는 파일 구조와 공개 경로를 분리합니다. bat의 `lib.rs`에서 본 `mod pretty_printer;`와 `pub use pretty_printer::PrettyPrinter;`가 같은 구조입니다.
+
+    리뷰에서 `pub mod`를 볼 때 묻는 것은 이것입니다. **이 module의 이름과 그 안의 모든 `pub` item을 바깥에 약속하려는 것인가.** 아니라면 `mod`로 두고 필요한 이름만 `pub use`로 내보냅니다.
+  en: |-
+    B fits the requirements.
+
+    The code of `Counter` and `pad` is the same in A and B, letter for letter. What differs is **the `pub` on the module declarations** and one `pub use` line.
+
+    | Path written outside | A | B |
+    |---|---|---|
+    | `metrics::Counter` | does not exist | works |
+    | `metrics::counter::Counter` | works | no: `counter` is private |
+    | `metrics::counter::text::pad` | works | no |
+
+    Every path reachable through `pub` is a promise to users. Meaning to publish one thing, `Counter`, A also promised two module names and a function. Splitting `counter` next quarter breaks that promise.
+
+    B separates the file layout from the public paths. `mod pretty_printer;` with `pub use pretty_printer::PrettyPrinter;`, seen in bat's `lib.rs`, is the same structure.
+
+    The question to ask on seeing `pub mod` in review: **is the intent to promise this module's name and every `pub` item in it to the outside?** If not, keep it `mod` and export just the names that are needed with `pub use`.

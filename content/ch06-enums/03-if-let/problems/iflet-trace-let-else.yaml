@@ -1,0 +1,61 @@
+id: iflet-trace-let-else
+kind: trace
+title:
+  ko: 나이가 없으면 일찍 끝내기
+  en: Leaving early when there is no age
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+code: |
+  fn describe(age: Option<u32>) -> String {
+      let Some(age) = age else {
+          return String::from("unknown");
+      };
+      if age >= 18 {
+          String::from("adult")
+      } else {
+          String::from("minor")
+      }
+  }
+
+  fn main() {
+      println!("{}", describe(Some(30)));
+      println!("{}", describe(None));
+      println!("{}", describe(Some(7)));
+  }
+expect:
+  stdout: |
+    adult
+    unknown
+    minor
+explain:
+  ko: |-
+    2번째 줄이 `let else`입니다. 이렇게 읽습니다.
+
+    - `age`가 `Some`이면 안의 값을 꺼내 `age`라는 이름에 넣고 **다음 줄로 계속 갑니다.**
+    - 아니면 `else` block을 실행합니다. 여기서는 `"unknown"`을 돌려주고 함수를 끝냅니다.
+
+    `if let`과 다른 점은 꺼낸 이름이 block 안이 아니라 **그 뒤의 코드 전체**에서 쓰인다는 것입니다. 5번째 줄의 `age`는 `Option<u32>`가 아니라 `u32`입니다. 같은 이름을 다시 썼으므로 shadowing입니다.
+
+    | 호출 | 2번째 줄 | 결과 |
+    |---|---|---|
+    | `describe(Some(30))` | `age`는 30. 계속 간다 | `adult` |
+    | `describe(None)` | `else`로 가서 `return` | `unknown` |
+    | `describe(Some(7))` | `age`는 7. 계속 간다 | `minor` |
+
+    같은 함수를 `if let`으로 쓰면 본문 전체가 한 단계 안쪽으로 들어갑니다. 확인할 값이 셋이면 세 단계가 됩니다. `let else`는 "안 되는 경우를 먼저 내보내고, 되는 경우를 들여쓰기 없이 이어 쓴다"는 모양을 만들어 줍니다.
+  en: |-
+    Line 2 is a `let else`. Read it like this.
+
+    - If `age` is a `Some`, take the value out, put it under the name `age` and **carry on to the next line.**
+    - Otherwise run the `else` block. Here it returns `"unknown"` and ends the function.
+
+    What differs from `if let` is that the name taken out is usable not inside a block but in **all the code after it**. `age` on line 5 is a `u32`, not an `Option<u32>`. The same name is used again, so this is shadowing.
+
+    | Call | Line 2 | Result |
+    |---|---|---|
+    | `describe(Some(30))` | `age` is 30. Carries on | `adult` |
+    | `describe(None)` | goes to the `else` and returns | `unknown` |
+    | `describe(Some(7))` | `age` is 7. Carries on | `minor` |
+
+    Written with `if let`, the whole body moves one level inwards. With three values to check that becomes three levels. `let else` gives the shape "send the failing cases out first, then write the working case on without indentation".

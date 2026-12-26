@@ -1,8 +1,9 @@
 import { Check, MousePointerClick } from 'lucide-react';
 import { useRef, useState } from 'react';
-import type { CompileProblem } from '../../shared/types.ts';
+import type { CompileProblem, FileLine } from '../../shared/types.ts';
 import { CodeBlock, type LineMark } from '../components/CodeBlock.tsx';
 import { useApp } from '../state.tsx';
+import { CrateBrowser } from './CrateBrowser.tsx';
 import type { FormProps } from './ProblemView.tsx';
 
 export function CompileForm({ problem, step, busy, onSubmit }: FormProps<CompileProblem>) {
@@ -11,16 +12,24 @@ export function CompileForm({ problem, step, busy, onSubmit }: FormProps<Compile
   const reveal = step.reveal?.kind === 'compile' ? step.reveal : undefined;
   const [compiles, setCompiles] = useState<boolean | null>(answered?.compiles ?? null);
   const [line, setLine] = useState<number | undefined>(answered?.line);
+  // Only crates of several files have a file to pick; a single file has none.
+  const [file, setFile] = useState<string | undefined>(answered?.file);
   const [reason, setReason] = useState(answered?.reason ?? '');
+  const { files } = problem;
+  const SINGLE = '';
 
   // Once answered, the code shows where rustc points and why.
-  let marks: Record<number, LineMark> | undefined;
+  let marksByFile: Record<string, Record<number, LineMark>> | undefined;
   if (reveal && !reveal.compiles) {
-    marks = {};
-    for (const related of reveal.relatedLines) marks[related.line] = { tone: 'related', note: related.label };
-    if (reveal.primaryLine) marks[reveal.primaryLine] = { tone: 'error', note: t('errorLine') };
-    if (answered?.line && !marks[answered.line]) marks[answered.line] = { tone: 'chosen', note: t('yourLine') };
+    const marks: Record<string, Record<number, LineMark>> = {};
+    const at = (f: string | undefined) => (marks[f ?? SINGLE] ??= {});
+    for (const related of reveal.relatedLines) at(related.file)[related.line] = { tone: 'related', note: related.label };
+    if (reveal.primaryLine) at(reveal.primaryFile)[reveal.primaryLine] = { tone: 'error', note: t('errorLine') };
+    if (answered?.line && !at(answered.file)[answered.line])
+      at(answered.file)[answered.line] = { tone: 'chosen', note: t('yourLine') };
+    marksByFile = marks;
   }
+  const pickedPlace: FileLine | undefined = file !== undefined && line !== undefined ? { file, line } : undefined;
 
   const picking = !answered && compiles === false;
   const needsLine = picking && line === undefined;
@@ -34,9 +43,31 @@ export function CompileForm({ problem, step, busy, onSubmit }: FormProps<Compile
   return (
     <>
       <div ref={codeRef} className="pick-target" data-picking={needsLine || undefined}>
+        {files ? (
+          <CrateBrowser
+            files={files}
+            // After the answer, open on the line rustc reports.
+            initial={
+              reveal && !reveal.compiles && reveal.primaryFile
+                ? { file: reveal.primaryFile, line: reveal.primaryLine }
+                : undefined
+            }
+            marks={marksByFile}
+            onPick={
+              picking
+                ? (at) => {
+                    setFile(at.file);
+                    setLine(at.line);
+                    setNudge(false);
+                  }
+                : undefined
+            }
+            picked={picking ? pickedPlace : undefined}
+          />
+        ) : (
         <CodeBlock
           code={problem.code}
-          marks={marks}
+          marks={marksByFile?.[SINGLE]}
           onLineClick={
             picking
               ? (n) => {
@@ -48,6 +79,7 @@ export function CompileForm({ problem, step, busy, onSubmit }: FormProps<Compile
           selectedLine={picking ? line : undefined}
           lineLabel={(n) => t('lineRef', { lines: n })}
         />
+        )}
       </div>
       <form
         className="answer"
@@ -65,6 +97,7 @@ export function CompileForm({ problem, step, busy, onSubmit }: FormProps<Compile
             kind: 'compile',
             compiles,
             line: compiles ? undefined : line,
+            file: compiles ? undefined : file,
             reason: reason.trim() || undefined,
           });
         }}
@@ -101,7 +134,11 @@ export function CompileForm({ problem, step, busy, onSubmit }: FormProps<Compile
         {picking && (
           <p className="pick-callout" data-done={line !== undefined || undefined} role="status">
             {line === undefined ? <MousePointerClick size={16} aria-hidden /> : <Check size={16} aria-hidden />}
-            {line === undefined ? t('pickLine') : t('pickedLine', { line })}
+            {line === undefined
+              ? t('pickLine')
+              : file !== undefined
+                ? t('locatePicked', { file, line })
+                : t('pickedLine', { line })}
           </p>
         )}
 

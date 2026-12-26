@@ -5,6 +5,7 @@ import type {
   Locale,
   Meta,
   ProblemState,
+  RepoFile,
   RustRun,
   Settings,
   SubmitResponse,
@@ -45,6 +46,11 @@ export const api = {
     request<{ state: ProblemState }>('POST', `/problems/${id}/reason-feedback`, { locale }),
   reset: (id: string) => request<{ ok: true }>('POST', `/problems/${id}/reset`, {}),
   run: (code: string) => request<RustRun>('POST', '/run', { code }),
+  repoFile: (repo: string, path: string, problemId: string) =>
+    request<RepoFile>(
+      'GET',
+      `/repos/${encodeURIComponent(repo)}/file?path=${encodeURIComponent(path)}&problem=${encodeURIComponent(problemId)}`,
+    ),
 };
 
 /** Streams a tutor reply, calling `onDelta` for each piece of text. */

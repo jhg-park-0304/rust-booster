@@ -1,0 +1,65 @@
+id: iflet-compile-scope
+kind: compile
+title:
+  ko: if let 밖에서 쓰기
+  en: Using it outside the if let
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  fn main() {
+      let limit: Option<u8> = Some(3);
+      if let Some(max) = limit {
+          println!("limit is set");
+      }
+      println!("max {max}");
+  }
+expect:
+  compiles: false
+  error: E0425
+  line: 6
+explain:
+  ko: |-
+    `max`는 3번째 줄의 pattern이 만든 이름이고, **`if let`의 block 안에서만** 존재합니다. 6번째 줄에서는 그런 이름이 없습니다.
+
+    당연한 규칙입니다. `limit`가 `None`이었다면 block은 실행되지 않고 `max`에 들어갈 값도 없습니다. 그 경우에도 6번째 줄은 실행됩니다. 값이 있을 때만 존재하는 이름을, 값이 없을 수도 있는 곳에서 쓸 수는 없습니다.
+
+    Python에서는 `if` 안에서 처음 대입한 변수를 `if` 밖에서 읽을 수 있습니다. 조건이 거짓이었다면 실행 중에 `NameError`가 납니다(함수 안에서는 `UnboundLocalError`). Rust는 같은 실수를 컴파일할 때 잡습니다.
+
+    꺼낸 값을 뒤에서 계속 쓰려면 두 가지 방법이 있습니다.
+
+    ```rust
+    // 없으면 끝낸다
+    let Some(max) = limit else {
+        return;
+    };
+    println!("max {max}");
+
+    // 없으면 기본값을 쓴다
+    let max = limit.unwrap_or(10);
+    println!("max {max}");
+    ```
+
+    어느 쪽이든 **없는 경우에 무엇을 할지**를 정해야 `max`를 밖에서 쓸 수 있습니다.
+  en: |-
+    `max` is a name made by the pattern on line 3, and it exists **only inside the block of the `if let`**. On line 6 there is no such name.
+
+    The rule is a natural one. Had `limit` been `None`, the block would not run and there would be no value for `max`. Line 6 runs in that case too. A name that exists only when a value is there cannot be used where the value may be absent.
+
+    In Python a variable first assigned inside an `if` can be read outside it; when the condition was false, that is a `NameError` at run time (an `UnboundLocalError` inside a function). Rust catches the same mistake at compile time.
+
+    There are two ways to keep using the value afterwards.
+
+    ```rust
+    // leave if it is absent
+    let Some(max) = limit else {
+        return;
+    };
+    println!("max {max}");
+
+    // use a default if it is absent
+    let max = limit.unwrap_or(10);
+    println!("max {max}");
+    ```
+
+    Either way, `max` can be used outside only once you have decided **what to do in the absent case**.

@@ -360,8 +360,11 @@ button.code-line:focus-visible {
   position: sticky;
   left: 0;
   width: fit-content;
-  max-width: min(64ch, 100cqw);
+  max-width: min(90ch, 100cqw);
   padding: 1px 16px 5px 3.4em;
+  /* Korean wraps between words, not inside one; a long path may still break. */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   color: var(--tone);
   font-family: var(--font-sans);
   font-size: 12.5px;
@@ -891,4 +894,398 @@ button.code-line:focus-visible {
     width: 44px;
     height: 44px;
   }
+}
+
+/* ---------- Code links ---------- */
+
+.code-line[data-tone='target'],
+.code-note[data-tone='target'] {
+  --tone: var(--ok);
+  --tone-soft: var(--ok-soft);
+}
+
+.code-link {
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline dotted var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.code-link:focus-visible {
+  outline-offset: 1px;
+}
+
+@media (hover: hover) {
+  .code-link:hover {
+    background: var(--accent-soft);
+    text-decoration: underline solid var(--accent);
+  }
+
+  .code-ext:hover {
+    text-decoration: underline dotted var(--border-strong);
+    text-underline-offset: 3px;
+    cursor: help;
+  }
+}
+
+.code[data-fill] {
+  display: flex;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+
+.code[data-fill] .code-scroll {
+  flex: 1;
+  overflow: auto;
+}
+
+/* ---------- File tree ---------- */
+
+.tree,
+.tree ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tree {
+  padding: 8px 6px;
+  font-size: 13.5px;
+}
+
+.tree-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 2px 8px 2px calc(6px + var(--depth) * 14px);
+  border-radius: var(--r-sm);
+  color: var(--text-2);
+  cursor: pointer;
+  user-select: none;
+}
+
+.tree-item[aria-selected='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.tree-item:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .tree-item:not([aria-selected='true']):hover {
+    background: var(--line-hover);
+    color: var(--text);
+  }
+}
+
+.tree-twist {
+  display: grid;
+  flex: none;
+  width: 13px;
+  place-items: center;
+  transition: transform 120ms var(--ease-out);
+}
+
+.tree-twist[data-open] {
+  transform: rotate(90deg);
+}
+
+.tree-icon {
+  flex: none;
+  color: var(--text-3);
+}
+
+.tree-item[aria-selected='true'] .tree-icon {
+  color: inherit;
+}
+
+.tree-name {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-badge {
+  display: grid;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  place-items: center;
+}
+
+/* ---------- Project browser ---------- */
+
+.browser {
+  container-type: inline-size;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--code-bg);
+  overflow: hidden;
+}
+
+.browser-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.browser-source {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  color: var(--text-3);
+}
+
+.browser-source a {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.browser-lock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+}
+
+.browser-lock[data-open] {
+  color: var(--ok);
+}
+
+.browser-main {
+  display: grid;
+  grid-template-columns: minmax(150px, 220px) minmax(0, 1fr);
+  height: clamp(380px, 64vh, 680px);
+}
+
+.browser[data-compact] .browser-main {
+  height: auto;
+  min-height: 240px;
+}
+
+.browser-tree {
+  overflow: auto;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.browser-pane {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+/* A frame drawn over the pane, so the bars and the code inside cannot cover it. */
+.browser-pane[data-picking] {
+  position: relative;
+}
+
+.browser-pane[data-picking]::after {
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--accent);
+  content: '';
+  pointer-events: none;
+}
+
+.browser-pane[data-picking] .ln {
+  color: var(--accent);
+}
+
+.browser-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.browser-bar .icon-button {
+  flex: none;
+  margin-bottom: 4px;
+}
+
+.browser-tabs {
+  display: flex;
+  min-width: 0;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.browser-tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
+  color: var(--text-2);
+}
+
+.browser-tab[data-active] {
+  border-color: var(--border);
+  background: var(--code-bg);
+  color: var(--text);
+}
+
+.browser-tab button {
+  min-height: 30px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.browser-tab .browser-tab-close {
+  display: grid;
+  min-width: 24px;
+  padding: 0;
+  color: var(--text-3);
+  place-items: center;
+}
+
+@media (hover: hover) {
+  .browser-tab:not([data-active]):hover {
+    background: var(--line-hover);
+  }
+
+  .browser-tab .browser-tab-close:hover {
+    color: var(--text);
+  }
+}
+
+.browser-path {
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.browser-code {
+  flex: 1;
+  min-height: 0;
+}
+
+.browser[data-compact] .browser-code > .code {
+  border: 0;
+  border-radius: 0;
+}
+
+.browser-code > .editor {
+  height: 100%;
+}
+
+.browser-loading,
+.browser-code > .form-error {
+  margin: 16px;
+}
+
+/* Too narrow for a tree beside the code: stack them. */
+@container (max-width: 560px) {
+  .browser-main,
+  .browser[data-compact] .browser-main {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+
+  .browser-tree {
+    max-height: 190px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  /* `flex: 1` would ignore the height and let the whole file stretch the page. */
+  .browser:not([data-compact]) .browser-code {
+    flex: none;
+    height: 56vh;
+  }
+}
+
+/* ---------- Route to a definition ---------- */
+
+.route {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  counter-reset: hop;
+  list-style: none;
+}
+
+.route li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 10px;
+  align-items: baseline;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  counter-increment: hop;
+}
+
+.route li[data-step='def'] {
+  border-color: var(--ok);
+}
+
+.route li::before {
+  content: counter(hop) '.';
+  grid-row: span 3;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.route-place {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.route-code {
+  overflow-x: auto;
+  font-size: 13px;
+  white-space: pre;
+}
+
+.route-note {
+  color: var(--text-2);
+  font-size: 13.5px;
 }

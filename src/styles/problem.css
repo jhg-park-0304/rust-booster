@@ -376,6 +376,11 @@
   min-width: 0;
 }
 
+/* A crate needs the full width for its tree; the output goes underneath. */
+.fix-grid[data-crate] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .fix-side {
   display: grid;
   gap: 16px;

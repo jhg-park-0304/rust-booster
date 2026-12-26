@@ -1,0 +1,62 @@
+id: vis-locate-pub-crate
+kind: locate
+title:
+  ko: 바깥에서 쓸 수 있는 module인가
+  en: Can code outside use this module
+prompt:
+  ko: |-
+    `bat`은 파일을 색을 입혀 보여 주는 도구이고, 다른 프로그램이 가져다 쓰는 library이기도 합니다. library의 crate root는 `src/lib.rs`입니다.
+
+    `src/printer.rs`에는 `pub struct`가 여럿 있습니다. bat을 가져다 쓰는 다른 프로그램이 `bat::printer::...`라고 쓸 수 있을까요? **그것을 결정하는 줄**, 곧 `printer` module을 선언하는 줄을 찾아 클릭하세요.
+  en: |-
+    `bat` is a tool that shows files with syntax highlighting, and also a library other programs use. The crate root of the library is `src/lib.rs`.
+
+    `src/printer.rs` has several `pub struct`s. Can another program that uses bat write `bat::printer::...`? Find and click **the line that decides it**: the line that declares the `printer` module.
+notes:
+  ko: |-
+    - 7.1에서 본 것처럼 이 package에는 crate가 여럿 있습니다. 이 문제는 `src/lib.rs`에서 시작하는 library crate만 봅니다.
+  en: |-
+    - As 7.1 showed, this package holds several crates. This problem looks only at the library crate that starts at `src/lib.rs`.
+repo: bat
+start:
+  file: src/printer.rs
+  line: 136
+find:
+  what: declaration
+  file: src/printer.rs
+expect:
+  file: src/lib.rs
+  line: 48
+explain:
+  ko: |-
+    `src/lib.rs`의 48번째 줄은 `pub(crate) mod printer;`입니다. `printer` module은 **bat library crate 안에서만** 보입니다. 다른 프로그램은 `bat::printer::...`라고 쓸 수 없습니다.
+
+    `printer.rs` 안의 `pub struct SimplePrinter`에 `pub`이 붙어 있어도 마찬가지입니다. 경로의 조각마다 볼 권한이 있어야 하는데, 바깥 crate에서는 `printer` 조각에서 막힙니다.
+
+    `lib.rs`의 `mod` 선언들을 보면 세 종류가 섞여 있습니다.
+
+    | 선언 | 누가 쓸 수 있는가 |
+    |---|---|
+    | `pub mod controller;` | bat을 가져다 쓰는 모든 프로그램 |
+    | `pub(crate) mod printer;` | bat library 안의 모든 module |
+    | `mod decorations;` | `lib.rs`와 그 아래. 이 crate에서는 결과적으로 crate 전체다 |
+
+    library의 crate root에 적힌 `mod` 선언 목록이 그 library의 공개 범위를 정합니다. 어떤 타입이 library의 public API인지 알고 싶으면 그 타입의 `pub`만 보지 말고 **root까지의 경로에 있는 모든 `mod` 선언**을 봅니다.
+
+    리뷰에서 `pub(crate) mod`를 `pub mod`로 바꾸는 한 줄짜리 diff는 그 module의 모든 `pub` item을 한꺼번에 public API로 만듭니다. 한번 공개한 것은 사용자가 생기면 되돌리기 어렵습니다.
+  en: |-
+    Line 48 of `src/lib.rs` is `pub(crate) mod printer;`. The `printer` module is visible **only inside the bat library crate**. Another program cannot write `bat::printer::...`.
+
+    That holds even though `pub struct SimplePrinter` inside `printer.rs` has `pub`. Every piece of a path needs to be visible, and from another crate the path stops at the piece `printer`.
+
+    The `mod` declarations in `lib.rs` come in three kinds.
+
+    | Declaration | Who may use it |
+    |---|---|
+    | `pub mod controller;` | every program that uses bat |
+    | `pub(crate) mod printer;` | every module inside the bat library |
+    | `mod decorations;` | `lib.rs` and below, which in this crate ends up being the whole crate |
+
+    The list of `mod` declarations in a library's crate root sets what the library makes public. To know whether a type is part of a library's public API, do not look only at the type's own `pub`; look at **every `mod` declaration on the path up to the root**.
+
+    In review, a one-line diff that turns `pub(crate) mod` into `pub mod` makes every `pub` item of that module public API at once. Once something is public and has users, it is hard to take back.

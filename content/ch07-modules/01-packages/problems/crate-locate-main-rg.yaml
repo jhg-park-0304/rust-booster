@@ -1,0 +1,85 @@
+id: crate-locate-main-rg
+kind: locate
+title:
+  ko: src도 없는 레포
+  en: A repository with no src at all
+prompt:
+  ko: |-
+    `ripgrep`은 파일 내용을 빠르게 검색하는 도구의 레포입니다. 사용자가 실행하는 명령의 이름은 `rg`입니다. 맨 위에 `Cargo.toml`이 있지만 `src/` 디렉터리가 없습니다.
+
+    **`rg` 명령의 `main` 함수가 정의된 줄**을 찾아 클릭하세요.
+  en: |-
+    `ripgrep` is the repository of a tool that searches file contents fast. The command users run is called `rg`. There is a `Cargo.toml` at the top, but no `src/` directory.
+
+    Find and click **the line where the `main` function of the `rg` command is defined**.
+notes:
+  ko: |-
+    - TOML에서 `[[bin]]`은 "실행 파일 하나"를 설명하는 구획입니다. 다음 구획이 시작되기 전까지의 줄이 그 실행 파일에 대한 설정입니다.
+    - `[workspace]` 구획은 이 문제에서 무시해도 됩니다.
+  en: |-
+    - In TOML, `[[bin]]` opens a section describing "one executable". The lines up to the next section are settings for that executable.
+    - The `[workspace]` section can be ignored in this problem.
+repo: ripgrep
+start:
+  file: Cargo.toml
+  line: 1
+find:
+  what: entry
+  file: crates/core/main.rs
+  via:
+    file: Cargo.toml
+    line: 30
+expect:
+  file: crates/core/main.rs
+  line: 43
+explain:
+  ko: |-
+    `crates/core/main.rs`의 43번째 줄 `fn main() -> ExitCode {`입니다.
+
+    `Cargo.toml`의 28번째 줄부터 31번째 줄이 답을 적어 두었습니다.
+
+    ```toml
+    [[bin]]
+    bench = false
+    path = "crates/core/main.rs"
+    name = "rg"
+    ```
+
+    | 줄 | 읽는 법 |
+    |---|---|
+    | 2 | `name = "ripgrep"`. package 이름 |
+    | 30 | `path = "crates/core/main.rs"`. 실행 파일의 root |
+    | 31 | `name = "rg"`. 실행 파일의 이름. package 이름과 다르다 |
+
+    `[[bin]]`이 있으면 package 이름, 명령 이름, 디렉터리 이름이 서로 달라도 됩니다. 그래서 `src/`가 없어도 되고, `ripgrep`이라는 package가 `rg`라는 명령을 만듭니다.
+
+    `crates/core`라는 디렉터리 이름만 보면 별개의 package처럼 보이지만 그 안에는 `Cargo.toml`이 없습니다. `crates/core/main.rs`는 맨 위 package `ripgrep`의 실행 파일 root입니다. 디렉터리 구조는 짐작의 근거이고, 확인은 `Cargo.toml`에서 합니다.
+
+    맨 위의 `build.rs`에도 `fn main()`이 있습니다(1번째 줄). 23번째 줄의 `build = "build.rs"`가 가리키는 build script입니다.
+
+    낯선 Rust 레포에서 "이 프로그램은 어디서 시작하는가"를 찾는 순서는 항상 같습니다. `Cargo.toml`에서 `[[bin]]`의 `path`를 찾고, 없으면 `src/main.rs`와 `src/bin/`을 봅니다.
+  en: |-
+    It is line 43 of `crates/core/main.rs`, `fn main() -> ExitCode {`.
+
+    Lines 28 to 31 of `Cargo.toml` spell out the answer.
+
+    ```toml
+    [[bin]]
+    bench = false
+    path = "crates/core/main.rs"
+    name = "rg"
+    ```
+
+    | Line | How to read it |
+    |---|---|
+    | 2 | `name = "ripgrep"`: the package name |
+    | 30 | `path = "crates/core/main.rs"`: the root of the executable |
+    | 31 | `name = "rg"`: the name of the executable, which differs from the package name |
+
+    With `[[bin]]`, the package name, the command name and the directory name may all differ. That is why there need be no `src/`, and why a package called `ripgrep` produces a command called `rg`.
+
+    The directory name `crates/core` suggests a package of its own, but there is no `Cargo.toml` inside it. `crates/core/main.rs` is the executable root of the top-level package `ripgrep`. A directory layout is grounds for a guess; `Cargo.toml` is where it is confirmed.
+
+    The top-level `build.rs` has a `fn main()` as well (line 1). It is the build script that `build = "build.rs"` on line 23 points to.
+
+    The order for finding "where does this program start" in an unfamiliar Rust repository is always the same: look for the `path` of a `[[bin]]` in `Cargo.toml`, and failing that, look at `src/main.rs` and `src/bin/`.

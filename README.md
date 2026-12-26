@@ -8,7 +8,7 @@ When AI writes most of the code, the skill that matters is reviewing it: predict
 
 It is a web app you run on your own machine. Explanations are available in Korean (with Rust terms kept in English) and in English.
 
-> Status: prototype. Chapter 3 (variables, types, functions, control flow), chapter 4 (ownership, borrowing, slices) and chapter 5 (structs, derive, methods) are complete, 88 problems in all. The other chapters are not written yet.
+> Status: prototype. Chapter 3 (variables, types, functions, control flow), chapter 4 (ownership, borrowing, slices), chapter 5 (structs, derive, methods) and chapter 6 (enums, `Option`, `match`, `if let`) are complete. Chapter 7 (packages, crates, modules) is complete as well, and is read inside real repositories. 163 problems in all. The other chapters are not written yet.
 
 ## How a lesson works
 
@@ -18,16 +18,18 @@ It is a web app you run on your own machine. Explanations are available in Korea
 
 | Stage | You do | Checked by |
 | --- | --- | --- |
-| 1 Trace | Predict the output | rustc |
+| 1 Trace / Locate | Predict the output, or find where a name is defined in a real repository | rustc / rust-analyzer index |
 | 2 Compile? / Fix | Say whether it compiles and where it fails, or make it compile | rustc |
 | 3 Panic? | Pick the inputs that panic | rustc |
 | 4 Compare | Choose between two working versions and say why | rustc + LLM |
 | 5 Review | Write review comments on working code | LLM against a rubric |
 | 6 Design | Choose a signature for given requirements and say why | LLM against a rubric |
 
+From chapter 7 on, problems can span several files, and Locate problems open a read-only snapshot of a real repository in an explorer. Go to definition is switched off until you submit, because predicting where it lands is the exercise. Afterwards the app shows the route: each `mod` declaration and the file it loads, each `Cargo.toml` line that names another crate, and each `pub use` the path goes through.
+
 A tutor panel beside the lesson knows which screen you are on. Before you submit it gives hints only; afterwards it can discuss the answer.
 
-Every fact in the answer keys (output, error code, error line, panic message) comes from running the real compiler, never from a model. The LLM only judges your written reasoning against a fixed rubric. Without an LLM the app still works: you grade written answers yourself against the same rubric.
+Every fact in the answer keys (output, error code, error line, panic message, where a name is defined) comes from running the real compiler or from a rust-analyzer index, never from a model. The LLM only judges your written reasoning against a fixed rubric. Without an LLM the app still works: you grade written answers yourself against the same rubric.
 
 ## Requirements
 
@@ -58,7 +60,7 @@ Content lives in `content/<chapter>/<lesson>/`:
 - `lesson.yaml`: title, Book section, and the order of problems
 - `card.ko.md`, `card.en.md`: the concept card
 - `python.ko.md`, `python.en.md`: the "coming from Python" note (optional)
-- `problems/<id>.yaml`: one problem each, with the answer the author expects
+- `problems/<id>.yaml`: one problem each, with the answer the author expects. A problem holds either one snippet (`code`) or a small crate (`files`, rooted at `src/main.rs`)
 
 After any change run:
 
@@ -68,12 +70,46 @@ pnpm verify
 
 This compiles and runs every snippet, checks each stated answer against what rustc really does, and writes `content/facts.json`. The server refuses to start if a problem has changed since it was last verified.
 
+It also stops on `**bold**` that would show as asterisks. Markdown does not close bold text when the closing `**` follows punctuation and a letter comes right after, which is what a Korean particle does: write `**"..."를**`, not `**"..."**를`.
+
+### Repository snapshots
+
+Locate problems point into `content/repos/<id>/`:
+
+- `repo.yaml`: name, URL, the exact commit, and the license
+- `files/`: the `.rs` files and `Cargo.toml` manifests at that commit, unchanged. Other files of the repository are left out
+- `index.json`: where every name is defined, built once by the author
+
+To add or refresh a snapshot, run [rust-analyzer](https://rust-analyzer.github.io) on a checkout of that commit and convert its output:
+
+```sh
+rust-analyzer scip .                    # in the checkout; writes index.scip
+pnpm index-repo <id> path/to/index.scip
+pnpm verify
+```
+
+A Locate problem asks for one of three things (`find.what`): the `definition` of a name written at a given place, the `mod` `declaration` that makes a file part of a crate, or the `entry` point (`main`) of the crate that starts at a given root file. For `entry`, `via` is the `Cargo.toml` line that names the root; without it, the verifier checks that no line names the root and that it sits in one of Cargo's conventional places.
+
+A Locate problem that asks for a definition reached through a re-export or another crate lists those stops under `find.via`: the `pub use` (or `pub extern crate`) line, or the `Cargo.toml` line that names the crate. `pnpm verify` checks every stop against the index and builds the route from them.
+
+Indexing can compile and run the build scripts of the repository and its dependencies, so do it only for code you trust. Learners need neither rust-analyzer nor the dependencies: the app reads `index.json`.
+
 ## Layout
 
 ```
-content/   lessons and verified facts
+content/   lessons, repository snapshots, verified facts
 server/    Hono API: answer checking, rustc runner, LLM providers, progress
 shared/    types shared by server and web
 src/       React app
-scripts/   content verification
+scripts/   content verification, repository indexing
 ```
+
+## Third-party code
+
+`content/repos/` holds parts of three repositories, each at one commit, for learners to read. Only the `.rs` files and `Cargo.toml` manifests are included, unchanged. The license texts are kept beside each snapshot.
+
+| Snapshot | Repository | Commit | License |
+|---|---|---|---|
+| `content/repos/hyperfine/` | [sharkdp/hyperfine](https://github.com/sharkdp/hyperfine) | `c516152` | MIT OR Apache-2.0 |
+| `content/repos/bat/` | [sharkdp/bat](https://github.com/sharkdp/bat) | `fe0ba83` | MIT OR Apache-2.0 |
+| `content/repos/ripgrep/` | [BurntSushi/ripgrep](https://github.com/BurntSushi/ripgrep) | `496a9db` | Unlicense OR MIT |

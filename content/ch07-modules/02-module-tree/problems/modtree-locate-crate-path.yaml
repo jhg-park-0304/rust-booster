@@ -1,0 +1,46 @@
+id: modtree-locate-crate-path
+kind: locate
+title:
+  ko: 'crate::로 시작하는 경로'
+  en: 'A path that starts with crate::'
+prompt:
+  ko: '`src/benchmark/mod.rs`의 22번째 줄은 `crate::parameter::ParameterNameAndValue`를 가져옵니다. **`ParameterNameAndValue`가 정의된 줄**을 찾아 클릭하세요.'
+  en: 'Line 22 of `src/benchmark/mod.rs` brings in `crate::parameter::ParameterNameAndValue`. Find and click **the line where `ParameterNameAndValue` is defined**.'
+notes:
+  ko: |-
+    - `crate::`로 시작하는 경로는 지금 파일이 어디에 있든 crate root에서 출발합니다. 이 crate의 root는 `src/main.rs`입니다.
+    - `pub type A = B;`는 타입 `B`에 `A`라는 이름을 하나 더 붙입니다.
+  en: |-
+    - A path that starts with `crate::` begins at the crate root, wherever the current file is. This crate's root is `src/main.rs`.
+    - `pub type A = B;` gives the type `B` one more name, `A`.
+repo: hyperfine
+start:
+  file: src/benchmark/mod.rs
+  line: 22
+find:
+  what: definition
+  file: src/benchmark/mod.rs
+  line: 22
+  name: ParameterNameAndValue
+expect:
+  file: src/parameter/mod.rs
+  line: 23
+explain:
+  ko: |-
+    `crate::`는 crate root, 곧 `src/main.rs`에서 출발하라는 뜻입니다. 지금 보고 있는 파일이 `src/benchmark/` 안에 있다는 사실은 이 경로와 관계가 없습니다.
+
+    1. `parameter`: `main.rs`의 28번째 줄 `pub mod parameter;`입니다. `src/parameter.rs`는 없고 `src/parameter/mod.rs`가 있습니다.
+    2. `ParameterNameAndValue`: 그 파일의 23번째 줄입니다.
+
+    `src/parameter/` 안에는 `range_step.rs`와 `tokenize.rs`도 있습니다. 하지만 경로에 `range_step`이나 `tokenize`가 없으므로 그 파일로 내려가지 않습니다. `parameter` module 자신의 내용은 `mod.rs`에 있습니다.
+
+    경로의 조각 수가 내려가는 단계 수입니다. `crate::parameter::X`는 한 단계, `crate::parameter::tokenize::X`는 두 단계입니다. 디렉터리에 파일이 몇 개 있든 경로에 적힌 만큼만 내려갑니다.
+  en: |-
+    `crate::` means: start at the crate root, which is `src/main.rs`. That the file you are reading sits in `src/benchmark/` has nothing to do with this path.
+
+    1. `parameter`: line 28 of `main.rs`, `pub mod parameter;`. There is no `src/parameter.rs`; there is `src/parameter/mod.rs`.
+    2. `ParameterNameAndValue`: line 23 of that file.
+
+    `src/parameter/` also holds `range_step.rs` and `tokenize.rs`. But the path names neither `range_step` nor `tokenize`, so you do not go down into those files. The `parameter` module's own contents are in `mod.rs`.
+
+    The number of pieces in a path is the number of steps down. `crate::parameter::X` is one step, `crate::parameter::tokenize::X` is two. However many files a directory holds, you go down only as far as the path says.

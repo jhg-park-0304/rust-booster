@@ -1,0 +1,50 @@
+id: modtree-probe-undeclared
+kind: compile
+title:
+  ko: 옆에 있는 greet.rs
+  en: The greet.rs next door
+prompt:
+  ko: 이 crate는 파일이 둘입니다. 왼쪽 파일 트리에서 두 파일을 모두 열어 보세요. 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: This crate has two files. Open both from the file tree on the left. Does it compile? If not, pick the line rustc reports the error on.
+notes:
+  ko: |-
+    - rustc에는 `src/main.rs` 하나만 넘깁니다. 이 파일을 crate root라고 합니다.
+    - `greet::hello(...)`는 `greet` 안에 있는 `hello`를 부릅니다. `String::from(...)`과 같은 모양입니다.
+    - `pub fn`의 `pub`은 이 함수를 다른 module에서 쓸 수 있게 합니다. 자세한 규칙은 7.3에서 다룹니다.
+  en: |-
+    - rustc is given `src/main.rs` only. That file is called the crate root.
+    - `greet::hello(...)` calls `hello` inside `greet`. It has the same shape as `String::from(...)`.
+    - The `pub` in `pub fn` lets other modules use the function. The full rules come in 7.3.
+files:
+  - path: src/main.rs
+    code: |
+      fn main() {
+          println!("{}", greet::hello("Ferris"));
+      }
+  - path: src/greet.rs
+    code: |
+      pub fn hello(name: &str) -> String {
+          format!("Hello, {name}!")
+      }
+expect:
+  compiles: false
+  error: E0433
+  file: src/main.rs
+  line: 2
+explain:
+  ko: |-
+    컴파일되지 않습니다. 파일이 `src/` 안에 있다는 것만으로는 crate의 일부가 되지 않습니다.
+
+    rustc는 crate root인 `src/main.rs`부터 읽고, 거기서 **`mod` 선언을 만날 때만** 다른 파일을 엽니다. `main.rs`에 `mod greet;`가 없으므로 `greet.rs`는 한 번도 읽히지 않았고, 2번째 줄의 `greet`는 없는 이름입니다. rustc도 이 실수를 알아보고 에러 아래에 "`src/greet.rs`를 쓰려면 이 파일에 `mod greet`를 선언하라"고 적어 줍니다.
+
+    Python에서는 `main.py` 옆에 `greet.py`가 있으면 `import greet` 한 줄로 끝납니다. `import`가 파일을 찾아 줍니다. Rust에서 파일을 찾는 일은 `mod`가 하고, 그 선언은 부모 module에 한 번만 적습니다.
+
+    리뷰할 때는 새 `.rs` 파일이 추가된 PR에 그 파일을 선언하는 `mod` 줄이 같이 들어 있는지 봅니다.
+  en: |-
+    It does not compile. A file does not become part of the crate just by sitting in `src/`.
+
+    rustc starts reading at the crate root, `src/main.rs`, and opens another file **only when it meets a `mod` declaration**. `main.rs` has no `mod greet;`, so `greet.rs` was never read, and `greet` on line 2 is a name that does not exist. rustc recognises the mistake and says so under the error: to use `src/greet.rs`, declare `mod greet` in this file.
+
+    In Python, with `greet.py` next to `main.py`, one line of `import greet` is enough. `import` finds the file. In Rust, finding the file is the job of `mod`, and that declaration is written once, in the parent module.
+
+    In review, when a PR adds a new `.rs` file, check that the `mod` line declaring it is in the same diff.

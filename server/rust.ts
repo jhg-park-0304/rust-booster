@@ -3,7 +3,7 @@
 // point) comes from here, never from a model.
 
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -13,7 +13,17 @@ const COMPILE_TIMEOUT_MS = 60_000;
 const RUN_TIMEOUT_MS = 5_000;
 const MAX_OUTPUT_BYTES = 64 * 1024;
 
+export interface SourceFile {
+  path: string;
+  code: string;
+}
+
+/** One file, or a crate of several files whose root is `entry`. */
+export type Source = string | { files: SourceFile[]; entry: string };
+
 export interface Span {
+  /** `main.rs` for single-file programs, else the path inside the crate. */
+  file: string;
   line: number;
   label?: string;
   primary: boolean;
@@ -106,7 +116,7 @@ export function hideToolchainPath(text: string): string {
   return text.replace(/(?:[A-Za-z]:)?[^\s:'"`]*[\\/]lib[\\/]rustlib[\\/]src[\\/]rust[\\/]/g, '<rust-src>/');
 }
 
-function parseDiagnostics(stderr: string): Diagnostic[] {
+function parseDiagnostics(stderr: string, paths: Set<string>): Diagnostic[] {
   const out: Diagnostic[] = [];
   for (const line of stderr.split('\n')) {
     if (!line.startsWith('{')) continue;
@@ -125,8 +135,13 @@ function parseDiagnostics(stderr: string): Diagnostic[] {
       message: raw.message,
       rendered: hideToolchainPath(raw.rendered ?? '').trimEnd(),
       spans: raw.spans
-        .filter((s) => s.file_name === 'main.rs')
-        .map((s) => ({ line: s.line_start, label: s.label ?? undefined, primary: s.is_primary })),
+        .filter((s) => paths.has(s.file_name))
+        .map((s) => ({
+          file: s.file_name,
+          line: s.line_start,
+          label: s.label ?? undefined,
+          primary: s.is_primary,
+        })),
     });
   }
   return out;
@@ -150,17 +165,29 @@ async function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
   }
 }
 
-async function compileIn(dir: string, code: string): Promise<CompileResult> {
-  await writeFile(path.join(dir, 'main.rs'), code);
+const SAFE_PATH = /^[A-Za-z0-9_][A-Za-z0-9_./-]*$/;
+
+async function compileIn(dir: string, source: Source): Promise<CompileResult> {
+  const files = typeof source === 'string' ? [{ path: 'main.rs', code: source }] : source.files;
+  const entry = typeof source === 'string' ? 'main.rs' : source.entry;
+  for (const file of files) {
+    // Paths come from content or from a problem definition, never from the
+    // learner, but nothing may be written outside the temporary directory.
+    if (!SAFE_PATH.test(file.path) || file.path.split('/').includes('..'))
+      throw new Error(`unsafe file path: ${file.path}`);
+    const target = path.join(dir, file.path);
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(target, file.code);
+  }
   const proc = await exec(
     'rustc',
-    ['--edition', EDITION, '--error-format=json', '-C', 'debuginfo=0', '-o', binName, 'main.rs'],
+    ['--edition', EDITION, '--error-format=json', '-C', 'debuginfo=0', '-o', binName, entry],
     dir,
     COMPILE_TIMEOUT_MS,
   );
   if (proc.spawnError) throw new Error(`could not run rustc: ${proc.spawnError}`);
   if (proc.timedOut) throw new Error('rustc timed out');
-  const diagnostics = parseDiagnostics(proc.stderr);
+  const diagnostics = parseDiagnostics(proc.stderr, new Set(files.map((f) => f.path)));
   return {
     ok: proc.exitCode === 0,
     diagnostics,
@@ -174,13 +201,13 @@ export interface BuildAndRun {
   run?: RunResult;
 }
 
-export function compileOnly(code: string): Promise<CompileResult> {
-  return withTempDir((dir) => compileIn(dir, code));
+export function compileOnly(source: Source): Promise<CompileResult> {
+  return withTempDir((dir) => compileIn(dir, source));
 }
 
-export function compileAndRun(code: string): Promise<BuildAndRun> {
+export function compileAndRun(source: Source): Promise<BuildAndRun> {
   return withTempDir(async (dir) => {
-    const compile = await compileIn(dir, code);
+    const compile = await compileIn(dir, source);
     if (!compile.ok) return { compile };
     const proc = await exec(path.join(dir, binName), [], dir, RUN_TIMEOUT_MS);
     if (proc.spawnError) throw new Error(`could not run the compiled program: ${proc.spawnError}`);

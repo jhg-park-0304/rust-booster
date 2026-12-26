@@ -1,0 +1,59 @@
+id: iflet-compile-let-else-diverge
+kind: compile
+title:
+  ko: 메시지만 출력하는 else
+  en: An else that only prints a message
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  fn describe(age: Option<u32>) -> String {
+      let Some(age) = age else {
+          println!("no age given");
+      };
+      if age >= 18 {
+          String::from("adult")
+      } else {
+          String::from("minor")
+      }
+  }
+
+  fn main() {
+      println!("{}", describe(Some(30)));
+      println!("{}", describe(None));
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 2
+explain:
+  ko: |-
+    `let else`의 `else` block은 **반드시 그 자리를 떠나야** 합니다. `return`, `break`, `continue`, `panic!` 가운데 하나로 끝나야 합니다. 이 코드의 `else`는 메시지를 출력한 뒤 그냥 끝나므로 컴파일되지 않습니다. rustc의 메시지는 "`else` clause of `let...else` does not diverge"이고, `else` block이 시작되는 2번째 줄을 가리킵니다.
+
+    이유는 5번째 줄에 있습니다. `else` block이 끝나고 다음 줄로 넘어갈 수 있다면, `age`가 `None`이었을 때 5번째 줄의 `age`에는 무엇이 들어 있어야 할까요. 들어갈 값이 없습니다. 그래서 컴파일러는 pattern에 맞지 않았을 때 **그 뒤의 코드에 도달할 수 없다**는 것을 요구합니다.
+
+    이 규칙 덕분에 `let else` 다음 줄부터는 "값이 있다"는 것이 보장됩니다. 확인을 빠뜨리거나, 확인만 하고 계속 진행해 버리는 실수가 컴파일되지 않습니다.
+
+    고치려면 `else` 안에서 함수를 끝냅니다.
+
+    ```rust
+    let Some(age) = age else {
+        println!("no age given");
+        return String::from("unknown");
+    };
+    ```
+  en: |-
+    The `else` block of a `let else` **has to leave**. It must end in one of `return`, `break`, `continue` or `panic!`. The `else` here prints a message and simply ends, so it does not compile. rustc's message is "`else` clause of `let...else` does not diverge", pointing at line 2, where the `else` block begins.
+
+    The reason is on line 5. If the `else` block could finish and move on to the next line, what would `age` on line 5 hold when the original was `None`? There is no value to put there. So the compiler requires that when the pattern does not fit, **the code after it cannot be reached**.
+
+    Thanks to this rule, from the line after a `let else` onwards the value is guaranteed to be there. Forgetting the check, or checking and then carrying on anyway, does not compile.
+
+    To fix it, end the function inside the `else`.
+
+    ```rust
+    let Some(age) = age else {
+        println!("no age given");
+        return String::from("unknown");
+    };
+    ```

@@ -1,0 +1,123 @@
+id: mods-lab-compare-field
+kind: compare
+title:
+  ko: 할인율 타입
+  en: A type for a discount rate
+prompt:
+  ko: |-
+    할인율을 나타내는 `Percent` 타입과 할인을 적용하는 `apply` 함수입니다. 요구사항은 다음과 같습니다.
+
+    - 할인율은 0에서 100 사이다. 그 밖의 값이 `apply`에 도달하면 안 된다.
+    - `Percent`는 주문, 쿠폰, 관리자 화면 등 crate의 여러 module에서 만들어진다.
+    - 범위를 검사하는 코드는 한 곳에만 두고 싶다.
+
+    두 구현은 같은 결과를 출력합니다. 이 요구사항에 맞는 쪽을 고르고 이유를 쓰세요.
+  en: |-
+    A `Percent` type for a discount rate and an `apply` function that applies it. The requirements are:
+
+    - A rate is between 0 and 100. No other value may reach `apply`.
+    - `Percent` values are created in several modules of the crate: orders, coupons, the admin screen.
+    - The code that checks the range should live in one place only.
+
+    Both implementations print the same result. Pick the one that fits these requirements and say why.
+notes:
+  ko: |-
+    - 실제 코드에서는 `discount`가 별도의 파일(`src/discount.rs`)입니다. 한 화면에서 보려고 `mod discount { ... }` 블록으로 적었습니다. 규칙은 같습니다.
+    - `percent.0`은 tuple struct의 첫 번째 field입니다.
+  en: |-
+    - In real code `discount` would be a file of its own (`src/discount.rs`). It is written as a `mod discount { ... }` block to fit on one screen. The rules are the same.
+    - `percent.0` is the first field of a tuple struct.
+variants:
+  - id: A
+    code: |
+      mod discount {
+          pub struct Percent(pub u32);
+
+          pub fn apply(price: u32, percent: &Percent) -> u32 {
+              price - price * percent.0 / 100
+          }
+      }
+
+      fn main() {
+          let percent = discount::Percent(20);
+          println!("{}", discount::apply(1000, &percent));
+      }
+  - id: B
+    code: |
+      mod discount {
+          pub struct Percent(u32);
+
+          impl Percent {
+              pub fn new(value: u32) -> Option<Percent> {
+                  if value <= 100 { Some(Percent(value)) } else { None }
+              }
+          }
+
+          pub fn apply(price: u32, percent: &Percent) -> u32 {
+              price - price * percent.0 / 100
+          }
+      }
+
+      fn main() {
+          if let Some(percent) = discount::Percent::new(20) {
+              println!("{}", discount::apply(1000, &percent));
+          }
+      }
+expect:
+  stdout: |
+    800
+best: B
+rubric:
+  - id: pub-field-is-open
+    point:
+      ko: "A는 field가 `pub`이라서 crate의 어느 module이든 `discount::Percent(150)`을 직접 만들 수 있고, 만든 뒤에 `percent.0 = 150`으로 바꿀 수도 있다. 100을 넘는 값이 `apply`에 도달하는 것을 막는 장치가 없다. 검사를 넣으려면 `Percent`를 만드는 모든 곳에 넣어야 한다."
+      en: "In A the field is `pub`, so any module of the crate can build `discount::Percent(150)` directly, and can also change it afterwards with `percent.0 = 150`. Nothing stops a value over 100 from reaching `apply`. A check would have to be added at every place that creates a `Percent`."
+  - id: private-field-one-door
+    point:
+      ko: "B는 field가 private이라서 `discount` module 밖에서는 `Percent::new`로만 만들 수 있다. 범위 검사가 `new` 한 곳에 있고, 밖에서는 field를 바꿀 수도 없다. 그래서 `apply`는 받은 `Percent`가 항상 0에서 100 사이라고 믿어도 된다. 검사를 한 곳에 두고 싶다는 요구사항에 맞는다."
+      en: "In B the field is private, so outside the `discount` module a `Percent` can be made only through `Percent::new`. The range check lives in `new` alone, and code outside cannot change the field either. So `apply` may trust that every `Percent` it receives is between 0 and 100. That fits the wish to keep the check in one place."
+  - id: what-goes-wrong
+    core: false
+    point:
+      ko: "A에서 150이 들어오면 `price * 150 / 100`이 `price`보다 커져서 `u32` 뺄셈이 0 아래로 내려간다. debug build에서는 panic하고 release build에서는 엄청나게 큰 가격이 나온다."
+      en: "If 150 gets in with A, `price * 150 / 100` exceeds `price` and the `u32` subtraction goes below zero. A debug build panics and a release build produces an enormous price."
+  - id: cost-of-b
+    core: false
+    point:
+      ko: "B는 `Percent`를 만드는 쪽이 `Option`을 처리해야 한다. 그 비용은 \"잘못된 값이 들어왔을 때 무엇을 할지\"를 만드는 자리에서 정하게 하는 것이므로 이 요구사항에서는 치를 만하다."
+      en: "B makes whoever creates a `Percent` handle an `Option`. That cost forces the decision \"what to do with a bad value\" to be made at the place of creation, which is worth paying under these requirements."
+explain:
+  ko: |-
+    B가 요구사항에 맞습니다.
+
+    두 구현의 차이는 `pub` 세 글자입니다. `Percent(pub u32)`와 `Percent(u32)`.
+
+    | | A: `pub` field | B: private field |
+    |---|---|---|
+    | `discount` 밖에서 만드는 방법 | `Percent(아무 값)` | `Percent::new(값)`뿐 |
+    | 만든 뒤 바꾸기 | `percent.0 = 150` | 할 수 없다 |
+    | 범위 검사가 있어야 하는 곳 | 만드는 모든 곳 | `new` 한 곳 |
+    | `apply`가 믿을 수 있는 것 | 없다 | 0 ≤ 값 ≤ 100 |
+
+    A에 `Percent(150)`이 들어오면 `1000 - 1500`이 되어 debug build에서는 panic합니다.
+
+    private field가 주는 것은 "숨긴다"가 아니라 **"이 타입의 값은 반드시 이 module의 코드를 거쳐 만들어졌다"는** 보장입니다. 그 보장이 있으면 그 타입을 받는 함수는 조건을 다시 검사하지 않아도 됩니다. 리뷰어도 `discount` module 하나만 읽으면 됩니다.
+
+    A가 틀린 코드는 아닙니다. 좌표 `Point { pub x, pub y }`처럼 **어떤 값의 조합이든 유효한** 타입이면 field를 공개해도 잃는 것이 없습니다. 지켜야 할 조건이 있는 타입에서 field의 `pub`을 봤을 때 질문합니다.
+  en: |-
+    B fits the requirements.
+
+    The two differ by three letters: `pub`. `Percent(pub u32)` against `Percent(u32)`.
+
+    | | A: `pub` field | B: private field |
+    |---|---|---|
+    | Creating one outside `discount` | `Percent(any value)` | only `Percent::new(value)` |
+    | Changing it afterwards | `percent.0 = 150` | not possible |
+    | Where a range check is needed | every place that creates one | `new` alone |
+    | What `apply` may trust | nothing | 0 ≤ value ≤ 100 |
+
+    When `Percent(150)` reaches A, it computes `1000 - 1500`, which panics in a debug build.
+
+    What a private field gives is not "hiding" but a guarantee: **"every value of this type was made by code in this module"**. With that guarantee, a function that takes the type need not check the condition again. And the reviewer has only the `discount` module to read.
+
+    A is not wrong code. For a type where **every combination of values is valid**, such as a coordinate `Point { pub x, pub y }`, public fields lose nothing. The question comes up when a type with a condition to keep has `pub` on a field.

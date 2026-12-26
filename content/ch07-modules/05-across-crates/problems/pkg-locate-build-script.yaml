@@ -1,0 +1,71 @@
+id: pkg-locate-build-script
+kind: locate
+title:
+  ko: 세 번째 crate
+  en: A third crate
+prompt:
+  ko: |-
+    `bat` 레포에는 `syntax_mapping.rs`도 두 개 있습니다. `src/syntax_mapping.rs`와 `build/syntax_mapping.rs`입니다.
+
+    **`build/syntax_mapping.rs`를 crate의 일부로 만드는 `mod` 선언 줄**을 찾아 클릭하세요.
+  en: |-
+    The `bat` repository also has two files named `syntax_mapping.rs`: `src/syntax_mapping.rs` and `build/syntax_mapping.rs`.
+
+    Find and click **the `mod` declaration that makes `build/syntax_mapping.rs` part of a crate**.
+repo: bat
+start:
+  file: build/syntax_mapping.rs
+  line: 1
+find:
+  what: declaration
+  file: build/syntax_mapping.rs
+expect:
+  file: build/main.rs
+  line: 3
+explain:
+  ko: |-
+    `build/main.rs`의 3번째 줄 `mod syntax_mapping;`입니다.
+
+    `build/main.rs`는 정해진 자리가 아닙니다. 이 파일이 crate root라는 것은 `Cargo.toml`의 11번째 줄에 적혀 있습니다.
+
+    ```toml
+    build = "build/main.rs"
+    ```
+
+    build script입니다. Cargo가 package를 컴파일하기 **전에** 먼저 컴파일해서 실행하는 별도의 프로그램이고, 그 자체가 crate 하나입니다. 보통은 package 맨 위의 `build.rs` 한 파일인데, bat은 여러 파일로 나눠서 `build/` 디렉터리에 두었습니다.
+
+    이 레포의 crate root를 모으면 이렇습니다.
+
+    | root | 근거 | 종류 |
+    |---|---|---|
+    | `src/lib.rs` | 정해진 자리 | library |
+    | `src/bin/bat/main.rs` | 정해진 자리 | 실행 파일 |
+    | `examples/*.rs` | 정해진 자리 | 예제. 파일마다 crate 하나 |
+    | `build/main.rs` | `Cargo.toml`의 `build = ...` | build script |
+
+    `src/syntax_mapping.rs`는 `src/lib.rs`의 50번째 줄 `pub(crate) mod syntax_mapping;`이 선언한 library crate의 module입니다. 두 파일은 이름만 같고, 서로의 코드를 쓸 수 없습니다.
+
+    낯선 레포를 열면 **crate root가 몇 개이고 어디인지**부터 확인합니다. 정해진 자리를 보고, `Cargo.toml`에서 `[lib]`, `[[bin]]`, `build`의 `path`를 봅니다. 그다음에 각 root의 `mod` 선언을 읽습니다.
+  en: |-
+    It is `mod syntax_mapping;` on line 3 of `build/main.rs`.
+
+    `build/main.rs` is not at one of the fixed places. That this file is a crate root is written on line 11 of `Cargo.toml`.
+
+    ```toml
+    build = "build/main.rs"
+    ```
+
+    It is the build script: a separate program that Cargo compiles and runs **before** it compiles the package, and a crate of its own. Usually it is a single `build.rs` at the top of the package; bat split it into several files and put them in `build/`.
+
+    Collecting the crate roots of this repository gives this.
+
+    | Root | Because of | Kind |
+    |---|---|---|
+    | `src/lib.rs` | fixed place | library |
+    | `src/bin/bat/main.rs` | fixed place | executable |
+    | `examples/*.rs` | fixed place | examples; one crate per file |
+    | `build/main.rs` | `build = ...` in `Cargo.toml` | build script |
+
+    `src/syntax_mapping.rs` is a module of the library crate, declared by `pub(crate) mod syntax_mapping;` on line 50 of `src/lib.rs`. The two files share a name and nothing else; neither can use the other's code.
+
+    Opening an unfamiliar repository, first find out **how many crate roots there are and where**. Look at the fixed places, then at `path` under `[lib]`, `[[bin]]` and `build` in `Cargo.toml`. Then read the `mod` declarations of each root.

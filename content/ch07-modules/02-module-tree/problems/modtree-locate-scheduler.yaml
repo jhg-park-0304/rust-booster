@@ -1,0 +1,50 @@
+id: modtree-locate-scheduler
+kind: locate
+title:
+  ko: Scheduler는 어디에 있는가
+  en: Where Scheduler lives
+prompt:
+  ko: |-
+    `hyperfine`은 명령어의 실행 시간을 재는 CLI 도구입니다. 실제 레포의 한 시점을 그대로 가져왔습니다.
+
+    crate root인 `src/main.rs`의 9번째 줄은 `Scheduler`를 가져옵니다. **`Scheduler`가 정의된 줄**을 찾아 클릭하세요. go-to-definition은 꺼져 있습니다. `mod` 선언을 따라 파일을 직접 열어야 합니다.
+  en: |-
+    `hyperfine` is a CLI tool that measures how long commands take. This is a real repository, copied at one point in time.
+
+    Line 9 of the crate root, `src/main.rs`, brings in `Scheduler`. Find and click **the line where `Scheduler` is defined**. Go to definition is off. Follow the `mod` declarations and open the files yourself.
+notes:
+  ko: |-
+    - `use benchmark::scheduler::Scheduler;`는 `benchmark::scheduler::Scheduler`를 이 파일에서 `Scheduler`라고 부르게 합니다. 지금은 경로만 보면 됩니다.
+    - 이 레포에는 아직 배우지 않은 syntax가 많습니다. 이 문제는 `mod` 선언, 파일 이름, 이름을 정의하는 줄만 읽으면 풀 수 있습니다.
+  en: |-
+    - `use benchmark::scheduler::Scheduler;` lets this file call `benchmark::scheduler::Scheduler` just `Scheduler`. For now only the path matters.
+    - This repository uses plenty of syntax you have not met yet. The problem needs only the `mod` declarations, the file names and the line that defines a name.
+repo: hyperfine
+start:
+  file: src/main.rs
+  line: 9
+find:
+  what: definition
+  file: src/main.rs
+  line: 9
+  name: Scheduler
+expect:
+  file: src/benchmark/scheduler.rs
+  line: 11
+explain:
+  ko: |-
+    경로 `benchmark::scheduler::Scheduler`의 조각 하나가 한 단계입니다. 마지막 조각만 item이고 앞의 조각은 모두 module입니다.
+
+    1. `benchmark`: `main.rs`의 19번째 줄에 `pub mod benchmark;`가 있습니다. crate root에서 선언했으므로 `src/benchmark.rs` 또는 `src/benchmark/mod.rs`입니다. 이 레포에는 뒤의 것이 있습니다.
+    2. `scheduler`: `src/benchmark/mod.rs`의 4번째 줄에 `pub mod scheduler;`가 있습니다. `benchmark`의 자식이므로 파일은 `src/benchmark/scheduler.rs`입니다.
+    3. `Scheduler`: 그 파일의 11번째 줄 `pub struct Scheduler`입니다.
+
+    파일 트리에서 `scheduler.rs`를 바로 찾아 열었어도 답은 같습니다. 하지만 이름만 보고 연 파일이 맞다는 근거는 `mod` 선언입니다. 큰 레포에는 같은 이름의 파일이 여러 디렉터리에 있고, 아무 `mod`도 가리키지 않는 파일도 있습니다. `mod` 선언을 따라가면 틀릴 수 없습니다.
+  en: |-
+    Each piece of the path `benchmark::scheduler::Scheduler` is one step. Only the last piece is an item; every piece before it is a module.
+
+    1. `benchmark`: line 19 of `main.rs` says `pub mod benchmark;`. It is declared in the crate root, so the file is `src/benchmark.rs` or `src/benchmark/mod.rs`. This repository has the second.
+    2. `scheduler`: line 4 of `src/benchmark/mod.rs` says `pub mod scheduler;`. It is a child of `benchmark`, so its file is `src/benchmark/scheduler.rs`.
+    3. `Scheduler`: line 11 of that file, `pub struct Scheduler`.
+
+    Opening `scheduler.rs` straight from the file tree gives the same answer. But the reason a file picked by its name is the right one is the `mod` declaration. Large repositories have files with the same name in several directories, and files that no `mod` points to. Following the `mod` declarations cannot go wrong.

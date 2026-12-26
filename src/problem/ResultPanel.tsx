@@ -1,12 +1,13 @@
 import { Check, CircleAlert, ListChecks, LoaderCircle, RotateCcw, X } from 'lucide-react';
 import type { ReactNode } from 'react';
-import type { ProblemStep, Status } from '../../shared/types.ts';
+import type { FileLine, ProblemStep, Status } from '../../shared/types.ts';
 import { RUBRIC_KINDS } from '../../shared/types.ts';
 import { CodeBlock } from '../components/CodeBlock.tsx';
 import { Markdown } from '../components/Markdown.tsx';
 import { Terminal } from '../components/Terminal.tsx';
 import type { Translate } from '../i18n.ts';
 import { useApp } from '../state.tsx';
+import { hopText } from './LocateForm.tsx';
 import { ReasonFeedback } from './ReasonFeedback.tsx';
 import { RubricGrade } from './RubricGrade.tsx';
 import { Sandbox } from './Sandbox.tsx';
@@ -15,6 +16,8 @@ interface Props {
   step: ProblemStep;
   onUpdate: (next: ProblemStep) => void;
   onReset: () => void;
+  /** Opens a place in the repository browser of a locate problem. */
+  onOpenPlace?: (at: FileLine) => void;
 }
 
 /** One sentence under the verdict that says what exactly was right or wrong. */
@@ -25,10 +28,19 @@ function verdictDetail(step: ProblemStep, t: Translate, selfGraded: boolean): st
 
   if (detail.kind === 'compile' && reveal.kind === 'compile') {
     if (!detail.verdictCorrect) return t(reveal.compiles ? 'compileVerdictWrongCompiles' : 'compileVerdictWrongFails');
-    const picked = state.answer.kind === 'compile' ? state.answer.line : undefined;
-    if (detail.line === 'related')
-      return t('compileLineRelated', { primary: reveal.primaryLine ?? '', picked: picked ?? '' });
-    if (detail.line === 'wrong') return t('compileLineWrong', { primary: reveal.primaryLine ?? '' });
+    const place = (file: string | undefined, line: number | undefined) =>
+      file ? t('fileLineRef', { file, line: line ?? '' }) : t('lineRef', { lines: line ?? '' });
+    const primary = place(reveal.primaryFile, reveal.primaryLine);
+    if (detail.line === 'related' && state.answer.kind === 'compile')
+      return t('compileLineRelated', { primary, picked: place(state.answer.file, state.answer.line) });
+    if (detail.line === 'wrong') return t('compileLineWrong', { primary });
+  }
+  if (detail.kind === 'locate' && reveal.kind === 'locate') {
+    if (!detail.fileCorrect) {
+      const picked = state.answer.kind === 'locate' ? `${state.answer.file}:${state.answer.line}` : '';
+      return t('locateWrong', { picked, file: reveal.file, line: reveal.line });
+    }
+    if (!detail.lineCorrect) return t('locateFileRight', { line: reveal.line });
   }
   if ((detail.kind === 'compare' || detail.kind === 'design') && 'best' in reveal) {
     if (!detail.choiceCorrect) return t('choiceWrong', { best: reveal.best });
@@ -47,7 +59,7 @@ const ICONS: Record<Status | 'grading', ReactNode> = {
   grading: <LoaderCircle size={18} aria-hidden data-spin />,
 };
 
-export function ResultPanel({ step, onUpdate, onReset }: Props) {
+export function ResultPanel({ step, onUpdate, onReset, onOpenPlace }: Props) {
   const { t, meta } = useApp();
   const { problem, state, reveal } = step;
   if (!state || !reveal) return null;
@@ -58,10 +70,11 @@ export function ResultPanel({ step, onUpdate, onReset }: Props) {
   const detail = verdictDetail(step, t, selfGraded);
   const answer = state.answer;
 
+  // The sandbox runs one file, so crates of several files do not get one.
   let sandboxCode: string | undefined;
-  if (problem.kind === 'trace' || problem.kind === 'compile') sandboxCode = problem.code;
+  if ((problem.kind === 'trace' || problem.kind === 'compile') && !problem.files) sandboxCode = problem.code;
   else if (problem.kind === 'panic') sandboxCode = problem.code.replace('INPUT', problem.cases[0].input);
-  else if (problem.kind === 'fix' && answer.kind === 'fix') sandboxCode = answer.code;
+  else if (problem.kind === 'fix' && answer.kind === 'fix' && !problem.files) sandboxCode = answer.code;
   else if (problem.kind === 'compare' && answer.kind === 'compare')
     sandboxCode = problem.variants.find((v) => v.id === answer.choice)?.code;
 
@@ -77,6 +90,24 @@ export function ResultPanel({ step, onUpdate, onReset }: Props) {
 
       {reveal.kind === 'trace' && <Terminal label={t('actualOutput')}>{reveal.stdout}</Terminal>}
 
+      {reveal.kind === 'locate' && (
+        <div className="result-block">
+          <h3>{t('routeTitle')}</h3>
+          <p className="muted">{t('routeLead')}</p>
+          <ol className="route">
+            {reveal.route.map((hop, i) => (
+              <li key={i} data-step={hop.step}>
+                <button type="button" className="route-place" onClick={() => onOpenPlace?.(hop)}>
+                  {hop.file}:{hop.line}
+                </button>
+                <code className="route-code">{hop.text}</code>
+                <span className="route-note">{hopText(hop, t)}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+
       {reveal.kind === 'compile' &&
         (reveal.compiles ? (
           <Terminal label={`${t('rustcSays')}: ${t('compilesAndPrints')}`} tone="ok">
@@ -90,7 +121,7 @@ export function ResultPanel({ step, onUpdate, onReset }: Props) {
 
       {reveal.kind === 'fix' && (
         <div className="result-block">
-          <h3>{t('referenceSolution')}</h3>
+          <h3>{problem.kind === 'fix' && problem.edit ? `${t('referenceSolution')}: ${problem.edit}` : t('referenceSolution')}</h3>
           <CodeBlock code={reveal.solution} />
         </div>
       )}

@@ -1,0 +1,76 @@
+id: crate-locate-main-bat
+kind: locate
+title:
+  ko: src/main.rs가 없는 package
+  en: A package with no src/main.rs
+prompt:
+  ko: |-
+    같은 `bat` 레포입니다. 터미널에서 `bat README.md`를 실행하면 가장 먼저 실행되는 함수를 찾으려고 합니다. 그런데 이 package에는 `src/main.rs`가 없습니다.
+
+    **`bat` 명령의 `main` 함수가 정의된 줄**을 찾아 클릭하세요.
+  en: |-
+    The same `bat` repository. You want the function that runs first when `bat README.md` is run in a terminal. But this package has no `src/main.rs`.
+
+    Find and click **the line where the `main` function of the `bat` command is defined**.
+notes:
+  ko: |-
+    - 파일이 깁니다. `main`은 파일의 맨 아래쪽에 있는 경우가 많습니다.
+  en: |-
+    - The file is long. A `main` often sits near the bottom of its file.
+repo: bat
+start:
+  file: Cargo.toml
+  line: 1
+find:
+  what: entry
+  file: src/bin/bat/main.rs
+expect:
+  file: src/bin/bat/main.rs
+  line: 505
+explain:
+  ko: |-
+    `src/bin/bat/main.rs`의 505번째 줄 `fn main() {`입니다.
+
+    `Cargo.toml`에는 `[[bin]]` 구획이 없으므로 정해진 자리에서 찾습니다. 실행 파일의 자리는 `src/main.rs` 하나가 아닙니다.
+
+    | 자리 | 실행 파일의 이름 |
+    |---|---|
+    | `src/main.rs` | package 이름 |
+    | `src/bin/이름.rs` | `이름` |
+    | `src/bin/이름/main.rs` | `이름` |
+
+    이 레포는 세 번째 자리를 씁니다. 디렉터리 이름 `bat`이 실행 파일의 이름입니다. 실행 파일의 코드가 파일 여러 개로 나뉘어 있을 때 이 자리를 씁니다.
+
+    `src/`에는 `lib.rs`가 있습니다. 이것은 library crate `bat`의 root이고 `main`이 없습니다. 그래서 이 package의 `src/` 아래에는 crate가 둘 있습니다.
+
+    | root | crate |
+    |---|---|
+    | `src/lib.rs` | library `bat`. 다른 프로그램이 가져다 쓴다 |
+    | `src/bin/bat/main.rs` | 실행 파일 `bat`. 사용자가 실행한다 |
+
+    `src/config.rs`와 `src/bin/bat/config.rs`처럼 이름이 같은 파일이 양쪽에 있습니다. 서로 다른 crate의 파일입니다. 어느 파일이 어느 crate의 것인지는 root에서 이어지는 선언을 따라가야 알 수 있고, 다음 단원에서 그 방법을 배웁니다.
+
+    `examples/simple.rs` 같은 예제도 각각 `main`이 있는 crate입니다. `cargo run --example simple`로 실행하는 별개의 프로그램이고, `bat` 명령과는 관계가 없습니다.
+  en: |-
+    It is line 505 of `src/bin/bat/main.rs`, `fn main() {`.
+
+    `Cargo.toml` has no `[[bin]]` section, so the conventional places apply. `src/main.rs` is not the only place for an executable.
+
+    | Place | Name of the executable |
+    |---|---|
+    | `src/main.rs` | the package name |
+    | `src/bin/name.rs` | `name` |
+    | `src/bin/name/main.rs` | `name` |
+
+    This repository uses the third. The directory name `bat` is the name of the executable. This place is used when an executable's code is split over several files.
+
+    `src/` holds `lib.rs`. That is the root of the library crate `bat`, and it has no `main`. So there are two crates under this package's `src/`.
+
+    | Root | Crate |
+    |---|---|
+    | `src/lib.rs` | the library `bat`, used by other programs |
+    | `src/bin/bat/main.rs` | the executable `bat`, run by users |
+
+    Files with the same name exist on both sides, such as `src/config.rs` and `src/bin/bat/config.rs`. They belong to different crates. Which file belongs to which crate is known only by following the declarations that lead from each root, and the next lesson teaches how.
+
+    An example such as `examples/simple.rs` is also a crate with a `main` of its own. It is a separate program, run with `cargo run --example simple`, and has nothing to do with the `bat` command.

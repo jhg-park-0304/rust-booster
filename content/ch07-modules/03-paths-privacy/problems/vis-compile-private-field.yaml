@@ -1,0 +1,75 @@
+id: vis-compile-private-field
+kind: compile
+title:
+  ko: pub struct의 field
+  en: Fields of a pub struct
+prompt:
+  ko: '`Account`는 `pub struct`입니다. `main.rs`가 `Account`를 두 가지 방법으로 만듭니다. 두 파일을 열어 보세요. 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.'
+  en: '`Account` is a `pub struct`. `main.rs` creates an `Account` in two ways. Open both files. Does it compile? If not, pick the line rustc reports the error on.'
+files:
+  - path: src/main.rs
+    code: |
+      mod account;
+
+      fn main() {
+          let a = account::Account::open(100);
+          println!("{} {}", a.owner, a.balance());
+          let b = account::Account { owner: String::from("kim"), balance: 50 };
+          println!("{}", b.owner);
+      }
+  - path: src/account.rs
+    code: |
+      pub struct Account {
+          pub owner: String,
+          balance: u32,
+      }
+
+      impl Account {
+          pub fn open(deposit: u32) -> Account {
+              Account { owner: String::from("lee"), balance: deposit }
+          }
+
+          pub fn balance(&self) -> u32 {
+              self.balance
+          }
+      }
+expect:
+  compiles: false
+  error: E0451
+  file: src/main.rs
+  line: 6
+explain:
+  ko: |-
+    컴파일되지 않습니다. rustc는 `src/main.rs`의 6번째 줄을 지목합니다. field `balance`가 private입니다.
+
+    **`pub struct`는 타입 이름만 공개합니다. field는 하나씩 따로 정합니다.** `owner`에는 `pub`이 있고 `balance`에는 없습니다.
+
+    | `main.rs`에서 하는 일 | 되는가 |
+    |---|---|
+    | `a.owner` 읽기 | 된다 |
+    | `a.balance()` 부르기 | 된다. method가 `pub`이다 |
+    | `a.balance` 읽기 | 안 된다 |
+    | `Account { owner: ..., balance: 50 }`로 만들기 | 안 된다 |
+
+    마지막 줄이 중요합니다. private field가 하나라도 있으면 바깥에서는 그 struct를 `{ ... }`로 직접 만들 수 없습니다. 만드는 길은 `Account::open`뿐입니다. 그러면 "잔액은 `open`을 거친 값이다"라는 조건을 한 곳에서 지킬 수 있습니다.
+
+    enum은 반대입니다. `pub enum`의 variant는 전부 공개됩니다. variant를 가려 놓으면 `match`를 쓸 수 없기 때문입니다.
+
+    Python의 class에는 이런 장치가 없어서 `account._balance = 50`을 막을 수 없습니다. Rust에서는 field의 `pub`을 빼는 것만으로 "이 값은 이 module만 바꾼다"가 보장됩니다.
+  en: |-
+    It does not compile. rustc reports line 6 of `src/main.rs`: the field `balance` is private.
+
+    **`pub struct` makes only the type name public. Each field is decided separately.** `owner` has `pub` and `balance` does not.
+
+    | What `main.rs` does | Allowed |
+    |---|---|
+    | read `a.owner` | yes |
+    | call `a.balance()` | yes: the method is `pub` |
+    | read `a.balance` | no |
+    | build `Account { owner: ..., balance: 50 }` | no |
+
+    The last row matters. With even one private field, code outside cannot build the struct with `{ ... }`. The only way to make one is `Account::open`. That lets a condition such as "the balance went through `open`" be enforced in one place.
+
+    Enums are the opposite. Every variant of a `pub enum` is public, because hiding variants would make `match` unusable.
+
+    A Python class has nothing like this, so `account._balance = 50` cannot be prevented. In Rust, leaving `pub` off a field is enough to guarantee "only this module changes this value".

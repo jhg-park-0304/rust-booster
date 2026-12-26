@@ -1,0 +1,64 @@
+id: pkg-locate-bin-root
+kind: locate
+title:
+  ko: src가 없는 실행 파일
+  en: An executable with no src
+prompt:
+  ko: |-
+    `ripgrep`은 파일 내용을 빠르게 검색하는 도구 `rg`의 레포입니다. 맨 위에 `Cargo.toml`이 있지만 `src/` 디렉터리가 없습니다.
+
+    `crates/core/search.rs`는 검색을 실행하는 코드입니다. **이 파일을 crate의 일부로 만드는 `mod` 선언 줄**을 찾아 클릭하세요.
+  en: |-
+    `ripgrep` is the repository of `rg`, a tool that searches file contents fast. It has a `Cargo.toml` at the top but no `src/` directory.
+
+    `crates/core/search.rs` holds the code that runs a search. Find and click **the `mod` declaration that makes this file part of a crate**.
+notes:
+  ko: |-
+    - `Cargo.toml`도 탐색기에서 열 수 있습니다.
+  en: |-
+    - `Cargo.toml` can be opened in the explorer too.
+repo: ripgrep
+start:
+  file: crates/core/search.rs
+  line: 1
+find:
+  what: declaration
+  file: crates/core/search.rs
+expect:
+  file: crates/core/main.rs
+  line: 17
+explain:
+  ko: |-
+    `crates/core/main.rs`의 17번째 줄 `mod search;`입니다.
+
+    `crates/core/`에는 `Cargo.toml`이 없습니다. 이 디렉터리는 별도의 package가 아니고, 맨 위 `Cargo.toml`의 package `ripgrep`에 속합니다. 그 파일의 28번째 줄부터 31번째 줄에 이렇게 적혀 있습니다.
+
+    ```toml
+    [[bin]]
+    bench = false
+    path = "crates/core/main.rs"
+    name = "rg"
+    ```
+
+    실행 파일 `rg`의 crate root가 `crates/core/main.rs`라는 뜻입니다. `src/main.rs`라는 자리는 기본값일 뿐이고 `path`로 바꿀 수 있습니다.
+
+    root가 정해지면 나머지는 같습니다. `mod search;`가 root에 적혀 있으므로 rustc는 **root 파일이 있는 디렉터리**에서 `search.rs`를 찾습니다. `crates/core/search.rs`입니다. `src/`라는 이름에는 아무 의미가 없습니다. 기준은 root 파일의 위치입니다.
+
+    디렉터리 이름으로 추측하면 틀리는 레포입니다. `crates/` 아래의 다른 디렉터리(`matcher`, `searcher`, ...)는 각자 `Cargo.toml`을 가진 package인데, `core`만 그렇지 않습니다. **`Cargo.toml`이 있는 디렉터리가 package**이고, 그 `Cargo.toml`이 crate root를 정합니다.
+  en: |-
+    It is `mod search;` on line 17 of `crates/core/main.rs`.
+
+    `crates/core/` has no `Cargo.toml`. The directory is not a package of its own; it belongs to the package `ripgrep` of the top-level `Cargo.toml`, whose lines 28 to 31 say this.
+
+    ```toml
+    [[bin]]
+    bench = false
+    path = "crates/core/main.rs"
+    name = "rg"
+    ```
+
+    The crate root of the executable `rg` is `crates/core/main.rs`. The place `src/main.rs` is only a default, and `path` changes it.
+
+    With the root settled, the rest is the same. `mod search;` is written in the root, so rustc looks for `search.rs` in **the directory that holds the root file**: `crates/core/search.rs`. The name `src/` means nothing in itself. What counts is where the root file is.
+
+    This is a repository where guessing from directory names goes wrong. The other directories under `crates/` (`matcher`, `searcher`, ...) are packages, each with its own `Cargo.toml`; only `core` is not. **A directory with a `Cargo.toml` is a package**, and that `Cargo.toml` settles the crate roots.

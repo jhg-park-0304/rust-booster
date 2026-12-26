@@ -1,0 +1,45 @@
+id: option-compile-no-none
+kind: compile
+title:
+  ko: Some만 처리하는 match
+  en: A match that handles only Some
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  fn double(x: Option<i32>) -> i32 {
+      match x {
+          Some(n) => n * 2,
+      }
+  }
+
+  fn main() {
+      println!("{} {}", double(Some(4)), double(None));
+  }
+expect:
+  compiles: false
+  error: E0004
+  line: 2
+explain:
+  ko: |-
+    `Option`도 enum이므로 `match`는 `Some`과 `None`을 **둘 다** 다뤄야 합니다. rustc는 2번째 줄을 지목하고 "pattern `None` not covered"라고 알려 줍니다.
+
+    이것이 Rust에 null 관련 버그가 없는 이유입니다. 값이 없을 수 있다는 사실이 타입에 들어 있고, 그 타입의 값을 꺼내려면 없는 경우의 arm을 써야만 컴파일됩니다. "없는 경우를 깜빡했다"가 실행 중 에러가 아니라 컴파일 에러가 됩니다.
+
+    그런데 이 함수는 arm을 추가하려는 순간 설계 문제가 드러납니다. 반환 타입이 `i32`이므로 `None`일 때도 숫자를 돌려줘야 합니다. 무엇을 돌려줄까요.
+
+    - `None => 0`: 호출한 쪽은 "0의 두 배"와 "값이 없었다"를 구분할 수 없습니다.
+    - 반환 타입을 `Option<i32>`로 바꾸고 `None => None`: 없다는 사실을 호출한 쪽으로 그대로 전달합니다.
+
+    어느 쪽이 맞는지는 요구사항에 달려 있습니다. 중요한 것은 컴파일러가 **그 결정을 하도록 강제한다**는 점입니다.
+  en: |-
+    `Option` is an enum as well, so a `match` has to handle **both** `Some` and `None`. rustc reports line 2 and says "pattern `None` not covered".
+
+    This is why Rust has no null bugs. The fact that a value may be absent is in its type, and taking the value out of that type compiles only once an arm for the absent case is written. "I forgot the absent case" is a compile error, not a run-time error.
+
+    This function, though, reveals a design question the moment you go to add the arm. The return type is `i32`, so a number has to be returned for `None` too. Which one?
+
+    - `None => 0`: the caller cannot tell "twice zero" from "there was no value".
+    - Change the return type to `Option<i32>` with `None => None`: the absence is passed on to the caller as it is.
+
+    Which is right depends on the requirements. What matters is that the compiler **forces that decision to be made**.

@@ -1,0 +1,53 @@
+id: enum-probe-missing-arm
+kind: compile
+title:
+  ko: 신호등의 대기 시간
+  en: Waiting time at a traffic light
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+notes:
+  ko: |-
+    - `enum Light { Red, Yellow, Green }`은 값이 `Light::Red`, `Light::Yellow`, `Light::Green` 셋 중 하나인 타입을 정의합니다.
+    - `match light { A => x, B => y }`는 `light`가 `A`이면 `x`, `B`이면 `y`가 되는 expression입니다.
+  en: |-
+    - `enum Light { Red, Yellow, Green }` defines a type whose value is one of `Light::Red`, `Light::Yellow` and `Light::Green`.
+    - `match light { A => x, B => y }` is an expression that is `x` when `light` is `A` and `y` when it is `B`.
+code: |
+  enum Light {
+      Red,
+      Yellow,
+      Green,
+  }
+
+  fn seconds(light: Light) -> u32 {
+      match light {
+          Light::Red => 30,
+          Light::Green => 45,
+      }
+  }
+
+  fn main() {
+      println!("{}", seconds(Light::Yellow));
+  }
+expect:
+  compiles: false
+  error: E0004
+  line: 8
+explain:
+  ko: |-
+    `match`는 **가능한 모든 경우를 다뤄야** 컴파일됩니다. `Light`에는 variant가 셋인데 `match`에는 둘만 있습니다. rustc는 `match`가 시작되는 8번째 줄을 지목하고, 빠진 것이 `Light::Yellow`라고 이름까지 알려 줍니다.
+
+    `main`이 `Light::Yellow`를 넘기기 때문에 에러가 나는 것이 아닙니다. 15번째 줄이 `seconds(Light::Red)`였어도 똑같이 컴파일되지 않습니다. 컴파일러는 실제로 어떤 값이 들어오는지가 아니라 **타입이 허용하는 값 전부**를 봅니다.
+
+    Python의 `match`는 맞는 `case`가 없으면 아무 일 없이 지나갑니다. 이 함수를 Python으로 쓰면 `seconds(Light.YELLOW)`는 `None`을 돌려주고, 문제는 그 `None`으로 계산을 하는 다른 곳에서 드러납니다.
+
+    이 규칙의 가치는 enum에 variant를 **추가할 때** 나옵니다. 그 enum을 `match`하는 모든 곳이 컴파일 에러가 되어, 고쳐야 할 곳을 컴파일러가 빠짐없이 알려 줍니다.
+  en: |-
+    A `match` compiles only when it **handles every possible case**. `Light` has three variants and the `match` has two. rustc reports line 8, where the `match` begins, and names what is missing: `Light::Yellow`.
+
+    The error is not caused by `main` passing `Light::Yellow`. Had line 15 been `seconds(Light::Red)`, it would fail to compile just the same. The compiler looks at **every value the type allows**, not at the values that actually arrive.
+
+    Python's `match` simply falls through when no `case` fits. Written in Python, `seconds(Light.YELLOW)` returns `None`, and the trouble shows up somewhere else that calculates with that `None`.
+
+    The value of this rule shows when a variant is **added** to an enum. Every place that matches on that enum becomes a compile error, so the compiler lists each place to update.

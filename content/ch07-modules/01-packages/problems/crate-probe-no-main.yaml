@@ -1,0 +1,56 @@
+id: crate-probe-no-main
+kind: compile
+title:
+  ko: 함수만 있는 파일
+  en: A file with only functions
+prompt:
+  ko: '아래는 어떤 package의 `src/main.rs` 전체입니다. `cargo build`로 이 package를 빌드합니다. 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.'
+  en: 'Below is the whole of `src/main.rs` in some package. The package is built with `cargo build`. Does it compile? If not, pick the line rustc reports the error on.'
+notes:
+  ko: |-
+    - `pub fn`의 `pub`은 이 함수를 바깥에서 쓸 수 있게 합니다. 7.3에서 다룹니다.
+  en: |-
+    - The `pub` in `pub fn` lets code outside use the function. 7.3 covers it.
+code: |
+  pub fn double(n: u32) -> u32 {
+      n * 2
+  }
+
+  pub fn triple(n: u32) -> u32 {
+      n * 3
+  }
+expect:
+  compiles: false
+  error: E0601
+  line: 7
+explain:
+  ko: |-
+    컴파일되지 않습니다. 에러는 E0601, "`main` function not found in crate"입니다.
+
+    두 함수에는 잘못된 곳이 없습니다. 문제는 **파일의 자리**입니다. `src/main.rs`는 Cargo가 실행 파일(binary crate)의 root로 보는 자리이고, binary crate의 root에는 `fn main`이 있어야 합니다. 실행 파일은 어디선가 시작해야 하기 때문입니다.
+
+    rustc가 지목하는 곳은 7번째 줄, 파일의 맨 끝입니다. 어느 한 줄이 틀린 것이 아니라 crate 전체에 `main`이 없다는 뜻이라, "여기에 추가하라"는 자리를 가리킵니다.
+
+    같은 내용을 `src/lib.rs`에 두면 그대로 컴파일됩니다. 그 자리는 library crate의 root이고, library에는 `main`이 필요 없습니다.
+
+    | 자리 | crate의 종류 | `fn main` |
+    |---|---|---|
+    | `src/main.rs` | binary | 있어야 한다 |
+    | `src/lib.rs` | library | 없다 |
+
+    Python에서는 함수만 정의한 파일을 실행해도 에러가 아닙니다. 아무 일도 하지 않고 끝납니다. Rust에서는 "실행할 것"과 "가져다 쓸 것"이 crate의 종류로 나뉘어 있고, 종류는 root 파일의 자리로 정해집니다.
+  en: |-
+    It does not compile. The error is E0601, "`main` function not found in crate".
+
+    Nothing is wrong with the two functions. The problem is **where the file sits**. `src/main.rs` is the place Cargo treats as the root of an executable (a binary crate), and the root of a binary crate must have `fn main`: an executable has to start somewhere.
+
+    rustc points at line 7, the very end of the file. No single line is wrong; the crate as a whole has no `main`, so rustc points at the place where one could be added.
+
+    The same contents in `src/lib.rs` compile as they are. That place is the root of a library crate, and a library needs no `main`.
+
+    | Place | Kind of crate | `fn main` |
+    |---|---|---|
+    | `src/main.rs` | binary | required |
+    | `src/lib.rs` | library | none |
+
+    In Python, running a file that only defines functions is not an error; it does nothing and exits. In Rust, "something to run" and "something to use" are separate kinds of crate, and the kind is decided by where the root file sits.

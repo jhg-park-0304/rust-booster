@@ -1,0 +1,57 @@
+id: option-probe-arg
+kind: compile
+title:
+  ko: 있을 수도 없을 수도 있는 숫자
+  en: A number that may or may not be there
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+notes:
+  ko: |-
+    - `Option<i32>`는 "`i32`가 있거나 없다"를 나타내는 타입입니다. 있으면 `Some(10)`, 없으면 `None`입니다.
+  en: |-
+    - `Option<i32>` is a type meaning "an `i32` that is there or not". When it is there the value is `Some(10)`; when it is not, `None`.
+code: |
+  fn double(n: i32) -> i32 {
+      n * 2
+  }
+
+  fn main() {
+      let found: Option<i32> = Some(10);
+      println!("{}", double(found));
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 7
+explain:
+  ko: |-
+    `found` 안에 10이 들어 있는 것은 맞지만, `found`의 타입은 `i32`가 아니라 `Option<i32>`입니다. 둘은 **다른 타입**이고, `i32`를 받는 함수에 `Option<i32>`를 넘길 수 없습니다.
+
+    `Option<i32>`는 `None`일 수도 있는 값입니다. `double`은 `None`을 받으면 할 수 있는 일이 없으므로, 컴파일러는 호출하는 쪽에게 **없는 경우를 먼저 처리하라**고 요구합니다.
+
+    ```rust
+    match found {
+        Some(n) => println!("{}", double(n)),
+        None => println!("nothing to double"),
+    }
+    ```
+
+    Python에서는 어떤 변수든 `None`일 수 있고, `double(None)`은 실행해 봐야 `TypeError`가 납니다. Rust에서는 `i32`라고 적힌 값은 **언제나 숫자**입니다. 없을 수 있는 값은 타입이 달라지고, 그 차이가 시그니처에 보입니다.
+
+    rustc의 도움말은 `found.expect("REASON")`을 제안합니다. 그렇게 하면 컴파일은 되지만 `None`일 때 panic합니다. 5장에서 본 것처럼 rustc의 제안은 컴파일되게 하는 방법일 뿐이고, 없는 경우에 무엇을 할지는 사람이 정해야 합니다.
+  en: |-
+    `found` does hold a 10, but its type is `Option<i32>`, not `i32`. Those are **different types**, and an `Option<i32>` cannot be passed to a function that takes an `i32`.
+
+    An `Option<i32>` is a value that might be `None`. `double` could do nothing with a `None`, so the compiler requires the caller to **deal with the absent case first**.
+
+    ```rust
+    match found {
+        Some(n) => println!("{}", double(n)),
+        None => println!("nothing to double"),
+    }
+    ```
+
+    In Python any variable may be `None`, and `double(None)` raises a `TypeError` only when it runs. In Rust a value written as `i32` is **always a number**. A value that may be absent has a different type, and that difference shows in signatures.
+
+    rustc's help suggests `found.expect("REASON")`. That compiles, and panics when the value is `None`. As seen in chapter 5, rustc's suggestions are ways to make code compile; what to do in the absent case is for a person to decide.
