@@ -1,0 +1,74 @@
+id: gen-trace-type-name
+kind: trace
+title:
+  ko: T 자리에 들어간 타입
+  en: The type that went into T
+prompt:
+  ko: |-
+    `show`는 받은 값은 쓰지 않고, `T` 자리에 들어간 타입의 이름을 출력합니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    `show` does not use the value it receives; it prints the name of the type that went into `T`. Write this program's output.
+notes:
+  ko: |-
+    - `std::any::type_name::<T>()`는 타입 `T`의 이름을 문자열로 돌려줍니다.
+    - `show::<i64>(5)`의 `::<i64>`는 `T`를 직접 정해서 부르는 표기입니다.
+  en: |-
+    - `std::any::type_name::<T>()` returns the name of the type `T` as a string.
+    - The `::<i64>` in `show::<i64>(5)` calls the function with `T` set by hand.
+code: |
+  fn show<T>(_value: T) {
+      println!("{}", std::any::type_name::<T>());
+  }
+
+  fn main() {
+      show(5);
+      show(5.0);
+      show('5');
+      show("5");
+      show(5 > 4);
+      let small: u8 = 5;
+      show(small);
+      show::<i64>(5);
+  }
+expect:
+  stdout: |
+    i32
+    f64
+    char
+    &str
+    bool
+    u8
+    i64
+explain:
+  ko: |-
+    | 호출 | `T` | 정해진 이유 |
+    |---|---|---|
+    | `show(5)` | `i32` | 타입이 적히지 않은 정수는 `i32`다 |
+    | `show(5.0)` | `f64` | 타입이 적히지 않은 실수는 `f64`다 |
+    | `show('5')` | `char` | 작은따옴표는 글자 하나다 |
+    | `show("5")` | `&str` | 문자열 literal은 `String`이 아니라 `&str`이다 |
+    | `show(5 > 4)` | `bool` | 비교의 결과다 |
+    | `show(small)` | `u8` | 변수의 타입이 `u8`이다 |
+    | `show::<i64>(5)` | `i64` | 직접 적었다 |
+
+    `show`를 부르는 코드 어디에도 타입 이름이 없는데 `T`는 매번 정해집니다. rustc가 넘긴 값에서 추론하기 때문입니다. 첫 줄과 마지막 줄은 같은 `5`를 넘기지만 `T`가 다릅니다. `5`라는 literal은 받는 쪽이 정해 주면 그 타입이 되고, 아무도 정하지 않으면 `i32`가 됩니다.
+
+    이 프로그램에 `show`는 한 번 적혀 있지만, 실행 파일에는 `T`가 다른 `show`가 **일곱 개** 들어 있습니다. rustc는 쓰인 타입마다 `T`를 그 타입으로 바꾼 함수를 따로 만듭니다. 그래서 generic 함수를 부르는 비용은 보통 함수를 부르는 비용과 같고, 대신 쓰인 타입이 많을수록 컴파일이 오래 걸리고 실행 파일이 커집니다.
+
+    리뷰할 때는 추론된 타입이 눈에 보이지 않는다는 점을 기억합니다. `let total = sum_all(&[1, 2, 3]);`의 원소가 `i32`라는 것은 코드에 적혀 있지 않습니다. 큰 수를 다루는 코드에서 타입이 적히지 않은 정수 literal을 보면 `i32`로 충분한지 확인합니다.
+  en: |-
+    | Call | `T` | Why |
+    |---|---|---|
+    | `show(5)` | `i32` | an integer with no type written is an `i32` |
+    | `show(5.0)` | `f64` | a float with no type written is an `f64` |
+    | `show('5')` | `char` | single quotes make one character |
+    | `show("5")` | `&str` | a string literal is a `&str`, not a `String` |
+    | `show(5 > 4)` | `bool` | the result of a comparison |
+    | `show(small)` | `u8` | the variable's type is `u8` |
+    | `show::<i64>(5)` | `i64` | written by hand |
+
+    No type name appears anywhere in the code calling `show`, and `T` is settled every time. rustc infers it from the value passed. The first and last lines pass the same `5` and get a different `T`. The literal `5` becomes whatever type the receiving side asks for, and an `i32` when nobody asks.
+
+    `show` is written once in this program, yet the executable holds **seven** versions of `show`, each with a different `T`. For every type used, rustc makes a separate function with `T` replaced by that type. So calling a generic function costs what calling an ordinary one costs, and in exchange more types used means a longer compile and a larger executable.
+
+    When reviewing, remember that an inferred type is not visible. That the elements of `let total = sum_all(&[1, 2, 3]);` are `i32` is written nowhere in the code. On seeing an integer literal with no type in code that handles large numbers, check that `i32` is enough.

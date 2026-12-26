@@ -1,0 +1,106 @@
+id: gen-trace-pair
+kind: trace
+title:
+  ko: 자리를 바꾸는 쌍
+  en: A pair that swaps places
+prompt:
+  ko: |-
+    `Pair<A, B>`에는 타입이 바뀌는 method가 둘 있습니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    `Pair<A, B>` has two methods that change its type. Write this program's output.
+notes:
+  ko: |-
+    - `impl<A, B> Pair<A, B>`는 "어떤 `A`와 `B`에 대해서든, `Pair<A, B>`의 method"라는 뜻입니다.
+    - `fn with_right<C>`의 `<C>`는 이 method만 쓰는 타입 자리입니다.
+  en: |-
+    - `impl<A, B> Pair<A, B>` means "methods of `Pair<A, B>`, for any `A` and `B`".
+    - The `<C>` in `fn with_right<C>` is a type blank used by that method alone.
+code: |
+  struct Pair<A, B> {
+      left: A,
+      right: B,
+  }
+
+  impl<A, B> Pair<A, B> {
+      fn swap(self) -> Pair<B, A> {
+          Pair {
+              left: self.right,
+              right: self.left,
+          }
+      }
+
+      fn with_right<C>(self, right: C) -> Pair<A, C> {
+          Pair {
+              left: self.left,
+              right,
+          }
+      }
+  }
+
+  fn main() {
+      let p = Pair { left: 1, right: "one" };
+      let q = p.swap();
+      println!("{} {}", q.left, q.right);
+      let r = q.with_right(2.5);
+      println!("{} {}", r.left, r.right);
+      let s = r.swap().with_right('x').swap();
+      println!("{} {}", s.left, s.right);
+  }
+expect:
+  stdout: |
+    one 1
+    one 2.5
+    x 2.5
+explain:
+  ko: |-
+    | 변수 | 만든 코드 | 타입 | `left` | `right` |
+    |---|---|---|---|---|
+    | `p` | `Pair { left: 1, right: "one" }` | `Pair<i32, &str>` | `1` | `"one"` |
+    | `q` | `p.swap()` | `Pair<&str, i32>` | `"one"` | `1` |
+    | `r` | `q.with_right(2.5)` | `Pair<&str, f64>` | `"one"` | `2.5` |
+    | `s` | `r.swap().with_right('x').swap()` | `Pair<char, f64>` | `'x'` | `2.5` |
+
+    마지막 줄은 세 단계입니다.
+
+    | 단계 | 타입 | `left` | `right` |
+    |---|---|---|---|
+    | `r.swap()` | `Pair<f64, &str>` | `2.5` | `"one"` |
+    | `.with_right('x')` | `Pair<f64, char>` | `2.5` | `'x'` |
+    | `.swap()` | `Pair<char, f64>` | `'x'` | `2.5` |
+
+    시그니처만 읽어도 타입이 어떻게 바뀌는지 알 수 있습니다. `swap(self) -> Pair<B, A>`는 글자의 순서가 뒤집혀 있습니다. `with_right<C>(self, right: C) -> Pair<A, C>`는 `A`가 그대로 남고 `B`가 사라지며 새 글자 `C`가 들어옵니다. 원래 있던 `"one"`은 `with_right('x')`에서 버려집니다.
+
+    타입 자리가 선언된 곳이 둘입니다.
+
+    | 선언 | 정해지는 때 |
+    |---|---|
+    | `impl<A, B>`의 `A`와 `B` | `Pair`를 만들 때. 그 값의 타입에 이미 들어 있다 |
+    | `fn with_right<C>`의 `C` | `with_right`를 부를 때. 넘긴 값에서 추론한다 |
+
+    두 method는 `&self`가 아니라 `self`를 받습니다. 5장에서 본 대로 `self`를 받는 method는 값을 가져갑니다. `p.swap()` 뒤에 `p`는 쓸 수 없고, `q.with_right(2.5)` 뒤에 `q`도 쓸 수 없습니다. field의 값을 복사하지 않고 새 `Pair`로 옮겨야 하기 때문에 이렇게 씁니다. `&self`로 받으면 `self.right`를 꺼내 옮길 수 없습니다.
+  en: |-
+    | Variable | Built by | Type | `left` | `right` |
+    |---|---|---|---|---|
+    | `p` | `Pair { left: 1, right: "one" }` | `Pair<i32, &str>` | `1` | `"one"` |
+    | `q` | `p.swap()` | `Pair<&str, i32>` | `"one"` | `1` |
+    | `r` | `q.with_right(2.5)` | `Pair<&str, f64>` | `"one"` | `2.5` |
+    | `s` | `r.swap().with_right('x').swap()` | `Pair<char, f64>` | `'x'` | `2.5` |
+
+    The last line takes three steps.
+
+    | Step | Type | `left` | `right` |
+    |---|---|---|---|
+    | `r.swap()` | `Pair<f64, &str>` | `2.5` | `"one"` |
+    | `.with_right('x')` | `Pair<f64, char>` | `2.5` | `'x'` |
+    | `.swap()` | `Pair<char, f64>` | `'x'` | `2.5` |
+
+    The signatures alone say how the type changes. `swap(self) -> Pair<B, A>` has the letters in reverse order. In `with_right<C>(self, right: C) -> Pair<A, C>`, `A` stays, `B` disappears and a new letter `C` comes in. The `"one"` that was there is thrown away by `with_right('x')`.
+
+    Type blanks are declared in two places.
+
+    | Declaration | When it is settled |
+    |---|---|
+    | the `A` and `B` of `impl<A, B>` | when the `Pair` is built. They are already in the value's type |
+    | the `C` of `fn with_right<C>` | when `with_right` is called. Inferred from the value passed |
+
+    Both methods take `self`, not `&self`. As in chapter 5, a method that takes `self` takes the value. `p` cannot be used after `p.swap()`, nor `q` after `q.with_right(2.5)`. They are written this way because the field values have to move into the new `Pair` without being copied. With `&self`, `self.right` could not be moved out.

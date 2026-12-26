@@ -1,0 +1,120 @@
+id: gen-fix-entry
+kind: fix
+title:
+  ko: key와 value의 타입이 다른 항목
+  en: An entry whose key and value differ in type
+prompt:
+  ko: |-
+    `Entry`는 key 하나와 value 하나를 담습니다. `size`는 만들어지는데 `width`가 만들어지지 않습니다. `main`은 바꾸지 말고 `Entry`의 정의와 `impl`을 고쳐서 아래 내용이 출력되게 하세요.
+  en: |-
+    `Entry` holds one key and one value. `size` can be built and `width` cannot. Without changing `main`, fix the definition of `Entry` and its `impl` so that the program prints the output below.
+code: |
+  struct Entry<T> {
+      key: T,
+      value: T,
+  }
+
+  impl<T> Entry<T> {
+      fn key(&self) -> &T {
+          &self.key
+      }
+  }
+
+  fn main() {
+      let size = Entry { key: 1, value: 2 };
+      let width = Entry { key: "width", value: 80 };
+      println!("{} {}", size.key(), size.value);
+      println!("{} {}", width.key(), width.value);
+  }
+starter:
+  error: E0308
+expect:
+  stdout: |
+    1 2
+    width 80
+solution: |
+  struct Entry<K, V> {
+      key: K,
+      value: V,
+  }
+
+  impl<K, V> Entry<K, V> {
+      fn key(&self) -> &K {
+          &self.key
+      }
+  }
+
+  fn main() {
+      let size = Entry { key: 1, value: 2 };
+      let width = Entry { key: "width", value: 80 };
+      println!("{} {}", size.key(), size.value);
+      println!("{} {}", width.key(), width.value);
+  }
+require:
+  - pattern: 'struct Entry<\s*\w+\s*,\s*\w+\s*>'
+    message:
+      ko: "`Entry`에 타입 자리를 둘 선언하세요."
+      en: "Declare two type blanks on `Entry`."
+  - pattern: 'Entry \{ key: "width", value: 80 \}'
+    message:
+      ko: "`main`은 바꾸지 마세요. `width`는 `&str` key와 정수 value로 만들어져야 합니다."
+      en: "Leave `main` as it is. `width` must be built from a `&str` key and an integer value."
+explain:
+  ko: |-
+    타입 자리를 둘로 나눕니다.
+
+    ```rust
+    struct Entry<K, V> {
+        key: K,
+        value: V,
+    }
+
+    impl<K, V> Entry<K, V> {
+        fn key(&self) -> &K {
+            &self.key
+        }
+    }
+    ```
+
+    | 바꾼 곳 | 이유 |
+    |---|---|
+    | `struct Entry<K, V>` | key와 value의 타입이 따로 정해진다 |
+    | `impl<K, V> Entry<K, V>` | `Entry`의 타입 자리가 둘이 되었으므로 `impl`도 둘을 선언하고 둘을 넘긴다 |
+    | `-> &K` | 돌려주는 것은 key이므로 key의 타입이다 |
+
+    원래 코드의 에러는 14번째 줄의 `80`입니다. `key: "width"`를 보고 `T`가 `&str`로 정해졌고, `value`도 같은 `T`라서 `&str`이어야 했습니다. 13번째 줄의 `size`는 key와 value가 우연히 둘 다 정수여서 통과했습니다.
+
+    struct만 고치고 `impl`을 그대로 두면 다른 에러가 납니다. `impl<T> Entry<T>`에 대해 rustc는 E0107 "struct takes 2 generic arguments but 1 generic argument was supplied"라고 알립니다. struct에 타입 자리를 더하면 그 struct의 이름을 쓰는 모든 `impl`과 시그니처를 함께 고쳐야 합니다. 타입 자리를 더하는 비용은 struct 한 줄이 아니라 그 타입이 지나가는 모든 줄입니다.
+
+    `size`는 고친 뒤에도 그대로 만들어집니다. `K`와 `V`는 서로 달라도 **되는** 것이지 달라야 하는 것이 아닙니다. `Entry { key: 1, value: 2 }`는 `Entry<i32, i32>`입니다.
+
+    이름을 `T`, `U`가 아니라 `K`, `V`로 지은 것은 관례입니다. 표준 라이브러리의 `HashMap<K, V>`와 같은 글자를 쓰면 읽는 사람이 각 자리의 역할을 바로 압니다.
+  en: |-
+    Split the type blank in two.
+
+    ```rust
+    struct Entry<K, V> {
+        key: K,
+        value: V,
+    }
+
+    impl<K, V> Entry<K, V> {
+        fn key(&self) -> &K {
+            &self.key
+        }
+    }
+    ```
+
+    | Change | Why |
+    |---|---|
+    | `struct Entry<K, V>` | the types of the key and the value are settled separately |
+    | `impl<K, V> Entry<K, V>` | `Entry` now has two type blanks, so the `impl` declares two and passes two |
+    | `-> &K` | what is returned is the key, so it has the key's type |
+
+    The error in the original code is the `80` on line 14. From `key: "width"`, `T` was settled as `&str`, and `value` being the same `T` had to be a `&str` too. The `size` on line 13 got through because its key and value both happened to be integers.
+
+    Fixing the struct alone and leaving the `impl` gives another error. For `impl<T> Entry<T>` rustc reports E0107, "struct takes 2 generic arguments but 1 generic argument was supplied". Adding a type blank to a struct means fixing every `impl` and every signature that names the struct. The cost of one more blank is not the one struct line but every line the type passes through.
+
+    `size` is built just as before after the fix. `K` and `V` **may** differ; they do not have to. `Entry { key: 1, value: 2 }` is an `Entry<i32, i32>`.
+
+    Naming them `K` and `V` instead of `T` and `U` is a convention. Using the letters of the standard library's `HashMap<K, V>` tells the reader at once what each blank is for.

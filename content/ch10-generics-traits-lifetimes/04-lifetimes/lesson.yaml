@@ -1,0 +1,17 @@
+id: ch10-lifetimes
+title:
+  ko: reference가 유효한 기간
+  en: How long a reference stays valid
+book:
+  section: "10.3"
+  url: https://doc.rust-lang.org/book/ch10-03-lifetime-syntax.html
+probes:
+  - life-probe-longest
+problems:
+  - life-compile-inner-ok
+  - life-compile-outlives
+  - life-compile-only-x
+  - life-compile-return-local
+  - life-compile-body-mismatch
+  - life-compile-still-borrowed
+  - life-fix-pick

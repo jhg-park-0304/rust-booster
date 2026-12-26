@@ -1,0 +1,91 @@
+id: life-compile-return-local
+kind: compile
+title:
+  ko: lifetime을 붙여서 돌려주기
+  en: Returning with a lifetime attached
+prompt:
+  ko: |-
+    `shout`는 받은 글을 대문자로 바꿔서 돌려줍니다. 반환 타입에 lifetime이 없다는 에러가 나서 `'a`를 선언하고 붙였습니다. 이 코드는 컴파일될까요? 컴파일되지 않는다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `shout` returns the text it receives in upper case. There was an error about a missing lifetime on the return type, so `'a` was declared and attached. Does this code compile? If not, pick the line rustc points at.
+notes:
+  ko: |-
+    - `text.to_uppercase()`는 글자를 모두 대문자로 바꾼 **새 `String`을** 만듭니다.
+  en: |-
+    - `text.to_uppercase()` builds **a new `String`** with every letter in upper case.
+code: |
+  fn shout<'a>(text: &str) -> &'a str {
+      let loud = text.to_uppercase();
+      loud.as_str()
+  }
+
+  fn main() {
+      println!("{}", shout("hi"));
+  }
+expect:
+  compiles: false
+  error: E0515
+  line: 3
+explain:
+  ko: |-
+    **컴파일되지 않습니다.** rustc는 3번째 줄을 가리키며 E0515 "cannot return value referencing local variable `loud`"라고 알립니다.
+
+    시그니처는 이제 문법에 맞습니다. 걸린 것은 본문입니다.
+
+    | 줄 | 일어나는 일 |
+    |---|---|
+    | 2 | `to_uppercase()`가 새 `String`을 만들고, `loud`가 그 owner가 된다 |
+    | 3 | `loud`를 빌린 `&str`을 돌려주려 한다 |
+    | 4 | 함수가 끝나고 `loud`가 drop된다. 돌려준 `&str`이 가리킬 곳이 없다 |
+
+    **lifetime 표기는 값을 더 오래 살게 하지 않습니다.** `'a`는 "이 reference는 이만큼 유효하다"는 주장이고, rustc는 그 주장이 사실인지 검사합니다. `loud`는 4번째 줄에서 사라지므로 `loud`를 가리키는 reference는 어떤 `'a`로도 함수 밖으로 나갈 수 없습니다.
+
+    이 시그니처에는 눈에 띄는 점이 있습니다. 반환 타입의 `'a`가 **어느 인자에도 붙어 있지 않습니다.** 결과가 인자에서 빌려 온 것이 아니라는 뜻이고, 그러면 남는 원본은 함수 안에서 만든 값뿐입니다. 그런 값은 함수가 끝나면 사라집니다. 반환 타입에만 있는 lifetime은 거의 언제나 잘못입니다.
+
+    고치는 방법은 소유한 값을 돌려주는 것입니다.
+
+    ```rust
+    fn shout(text: &str) -> String {
+        text.to_uppercase()
+    }
+    ```
+
+    | 함수가 돌려주는 것 | 맞는 반환 타입 |
+    |---|---|
+    | 인자의 일부나 전체 | `&'a str`. 인자를 빌린다 |
+    | 함수 안에서 새로 만든 값 | `String`. 소유권을 넘긴다 |
+
+    `to_uppercase`는 새 문자열을 만들 수밖에 없는 일입니다. 원본의 글자가 바뀌어야 하는데 원본은 빌린 것이라 바꿀 수 없습니다. 그러므로 이 함수가 `&str`을 돌려주는 설계는 처음부터 성립하지 않습니다.
+
+    9장까지의 문제에서 "새로 만든 값은 `String`, 원본의 일부는 `&str`"이라는 구분을 여러 번 봤습니다. lifetime은 그 구분을 rustc가 강제하는 방식입니다. lifetime 에러를 만나서 표기를 이리저리 바꿔도 풀리지 않으면, 돌려주려는 값의 owner가 누구인지부터 봅니다.
+  en: |-
+    **It does not compile.** rustc points at line 3 with E0515, "cannot return value referencing local variable `loud`".
+
+    The signature is now well formed. What was caught is the body.
+
+    | Line | What happens |
+    |---|---|
+    | 2 | `to_uppercase()` builds a new `String`, and `loud` becomes its owner |
+    | 3 | a `&str` borrowing `loud` is about to be returned |
+    | 4 | the function ends and `loud` is dropped. The returned `&str` has nothing to point at |
+
+    **A lifetime annotation does not make a value live longer.** `'a` is a claim, "this reference is valid for this long", and rustc checks whether the claim is true. `loud` is gone on line 4, so a reference to `loud` cannot leave the function under any `'a`.
+
+    One thing stands out in this signature. The `'a` of the return type is **on none of the arguments.** That says the result is not borrowed from an argument, and then the only original left is a value made inside the function. Such a value is gone when the function ends. A lifetime that appears only on the return type is nearly always a mistake.
+
+    The fix is to return an owned value.
+
+    ```rust
+    fn shout(text: &str) -> String {
+        text.to_uppercase()
+    }
+    ```
+
+    | What the function returns | The right return type |
+    |---|---|
+    | part or all of an argument | `&'a str`. It borrows the argument |
+    | a value newly made inside the function | `String`. It hands over ownership |
+
+    `to_uppercase` cannot avoid building a new string. The letters of the original would have to change, and the original is borrowed, so it cannot be changed. A design in which this function returns a `&str` never stood from the start.
+
+    The problems up to chapter 9 showed the division "a new value is a `String`, part of an original is a `&str`" many times. Lifetimes are how rustc enforces that division. When a lifetime error will not go away however the annotations are shuffled, look first at who owns the value being returned.

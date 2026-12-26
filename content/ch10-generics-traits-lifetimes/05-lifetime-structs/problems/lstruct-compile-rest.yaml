@@ -1,0 +1,103 @@
+id: lstruct-compile-rest
+kind: compile
+title:
+  ko: Parser가 사라진 뒤의 결과
+  en: The result after the Parser is gone
+prompt:
+  ko: |-
+    `Parser`는 `source`를 빌려서 들고 있고, `rest`는 그 문자열을 돌려줍니다. `main`은 `parser`가 사라진 뒤에 결과를 출력합니다. `source`는 그때도 살아 있습니다. 이 코드는 컴파일될까요? 컴파일되지 않는다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `Parser` holds a borrow of `source`, and `rest` returns that string. `main` prints the result after `parser` is gone. `source` is still alive at that point. Does this code compile? If not, pick the line rustc points at.
+code: |
+  struct Parser<'a> {
+      text: &'a str,
+  }
+
+  impl<'a> Parser<'a> {
+      fn rest(&self) -> &str {
+          self.text
+      }
+  }
+
+  fn main() {
+      let source = String::from("key=value");
+      let tail;
+      {
+          let parser = Parser { text: &source };
+          tail = parser.rest();
+      }
+      println!("{tail}");
+  }
+expect:
+  compiles: false
+  error: E0597
+  line: 16
+explain:
+  ko: |-
+    **컴파일되지 않습니다.** rustc는 16번째 줄의 `parser`를 가리키며 E0597 "`parser` does not live long enough"라고 알립니다.
+
+    `tail`이 실제로 가리키는 것은 `source` 안의 글자이고, `source`는 18번째 줄에서도 살아 있습니다. 위험한 일은 일어나지 않습니다. 걸린 것은 `rest`의 **시그니처가 한 약속**입니다.
+
+    `fn rest(&self) -> &str`에는 표기가 없으므로 규칙 3이 채웁니다. 결과는 `&self`의 lifetime을 받습니다. 그 lifetime은 "`parser`라는 값을 빌린 기간"이고, `source`를 빌린 기간인 `'a`가 아닙니다.
+
+    이 method에는 lifetime이 둘 있습니다.
+
+    | lifetime | 무엇을 빌린 기간인가 | 끝나는 곳 |
+    |---|---|---|
+    | `&self`의 것 | `Parser` 값 | `parser`가 사라지는 17번째 줄 |
+    | `'a` | `Parser`가 가리키는 원본 문자열 | `source`가 사라지는 19번째 줄 |
+
+    본문은 `self.text`를 돌려주고, 그 타입은 `&'a str`입니다. 더 오래 유효한 reference를 더 짧은 약속으로 내주는 것은 허용되므로 `rest`는 컴파일됩니다. 대신 호출한 쪽은 짧은 약속만 받습니다.
+
+    시그니처를 고치면 `main`은 그대로 컴파일됩니다.
+
+    ```rust
+    fn rest(&self) -> &'a str {
+        self.text
+    }
+    ```
+
+    | 시그니처 | 결과가 묶이는 곳 | `parser`가 사라진 뒤 결과를 쓰면 |
+    |---|---|---|
+    | `fn rest(&self) -> &str` | `Parser` 값 | 에러 |
+    | `fn rest(&self) -> &'a str` | 원본 문자열 | 된다 |
+
+    생략 규칙이 틀린 것은 아닙니다. 가장 흔한 경우에 맞는 답을 채울 뿐이고, 이 경우에는 실제보다 좁은 약속이 되었습니다. rustc는 이것을 경고하지 않습니다. 좁은 약속도 안전하기 때문입니다.
+
+    빌린 것을 들고 다니는 struct에서 자주 생기는 일입니다. tokenizer나 parser가 입력의 조각을 내주는데, 그 조각이 parser에 묶여 있어서 parser를 버린 뒤에는 쓸 수 없게 됩니다. 조각이 가리키는 것은 입력이므로 `&'a`로 적는 것이 맞습니다.
+
+    리뷰에서 `<'a>`가 있는 struct의 method가 reference를 돌려주면, 그 reference가 **struct 자신**을 가리키는지 **struct가 빌린 원본**을 가리키는지 봅니다. 원본이라면 반환 타입에 `'a`가 있는지 확인합니다.
+  en: |-
+    **It does not compile.** rustc points at `parser` on line 16 with E0597, "`parser` does not live long enough".
+
+    What `tail` really points at is text inside `source`, and `source` is still alive on line 18. Nothing dangerous happens. What was caught is **the promise made by the signature** of `rest`.
+
+    `fn rest(&self) -> &str` has nothing written, so rule 3 fills it in: the result gets the lifetime of `&self`. That lifetime is "the span for which the value `parser` is borrowed", not `'a`, the span for which `source` is borrowed.
+
+    There are two lifetimes in this method.
+
+    | Lifetime | The span of borrowing what | Where it ends |
+    |---|---|---|
+    | that of `&self` | the `Parser` value | line 17, where `parser` goes away |
+    | `'a` | the original string the `Parser` points at | line 19, where `source` goes away |
+
+    The body returns `self.text`, whose type is `&'a str`. Handing out a reference that is valid for longer under a shorter promise is allowed, so `rest` compiles. The caller, though, receives only the shorter promise.
+
+    Fix the signature and `main` compiles as it stands.
+
+    ```rust
+    fn rest(&self) -> &'a str {
+        self.text
+    }
+    ```
+
+    | Signature | What the result is tied to | Using the result after `parser` is gone |
+    |---|---|---|
+    | `fn rest(&self) -> &str` | the `Parser` value | an error |
+    | `fn rest(&self) -> &'a str` | the original string | fine |
+
+    The elision rule is not wrong. It fills in the answer that suits the commonest case, and in this case the promise came out narrower than the truth. rustc gives no warning about it, because a narrow promise is safe too.
+
+    This happens often in structs that carry a borrow around. A tokenizer or a parser hands out pieces of its input, and the pieces are tied to the parser, so they cannot be used once the parser is dropped. What the pieces point at is the input, so `&'a` is the right thing to write.
+
+    When a method of a struct with `<'a>` returns a reference, check in review whether that reference points at **the struct itself** or at **the original the struct borrows.** If it is the original, check for `'a` in the return type.

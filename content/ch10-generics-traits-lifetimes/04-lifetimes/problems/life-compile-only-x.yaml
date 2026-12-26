@@ -1,0 +1,77 @@
+id: life-compile-only-x
+kind: compile
+title:
+  ko: 한 인자에만 붙은 lifetime
+  en: A lifetime on one argument only
+prompt:
+  ko: |-
+    `first`는 언제나 첫 인자를 돌려줍니다. `main`은 앞 문제와 같은 모양으로, 결과를 안쪽 scope가 끝난 뒤에 출력합니다. 시그니처를 잘 보세요. 이 코드는 컴파일될까요? 컴파일된다면 출력을 쓰세요.
+  en: |-
+    `first` always returns its first argument. `main` has the shape of the previous problem: the result is printed after the inner scope has ended. Look closely at the signature. Does this code compile? If it does, write the output.
+code: |
+  fn first<'a>(x: &'a str, y: &str) -> &'a str {
+      println!("ignoring {y}");
+      x
+  }
+
+  fn main() {
+      let outer = String::from("outer");
+      let result;
+      {
+          let inner = String::from("inner");
+          result = first(outer.as_str(), inner.as_str());
+      }
+      println!("{result}");
+  }
+expect:
+  compiles: true
+  stdout: |
+    ignoring inner
+    outer
+explain:
+  ko: |-
+    **컴파일됩니다.** 출력은 `ignoring inner`와 `outer`입니다.
+
+    `main`은 앞 문제와 같은 일을 합니다. `inner`는 12번째 줄에서 사라지고 `result`는 13번째 줄에서 쓰입니다. 달라진 것은 시그니처입니다.
+
+    | 시그니처 | 결과가 묶인 곳 | `inner`가 사라진 뒤에 결과를 쓰면 |
+    |---|---|---|
+    | `fn longest<'a>(x: &'a str, y: &'a str) -> &'a str` | `x`와 `y` | 에러 |
+    | `fn first<'a>(x: &'a str, y: &str) -> &'a str` | `x`만 | 된다 |
+
+    `y: &str`에는 `'a`가 없습니다. "`y`는 이 호출 동안만 빌린다. 결과와는 상관없다"는 뜻입니다. rustc는 `result`가 `outer`에만 묶여 있다고 보고, `outer`는 13번째 줄에서 살아 있으므로 통과시킵니다.
+
+    이 시그니처는 본문도 묶습니다. `'a`가 붙지 않은 `y`를 돌려주는 코드는 본문에 쓸 수 없습니다. 그래서 시그니처만 읽고도 "이 함수는 `y`에서 온 것을 돌려주지 않는다"고 말할 수 있습니다.
+
+    | 읽는 곳 | 알 수 있는 것 |
+    |---|---|
+    | 반환 타입의 `&'a str` | 결과는 무언가를 빌린 것이다 |
+    | `x: &'a str` | 그 무언가는 `x`다 |
+    | `y: &str` | `y`는 호출이 끝나면 풀려난다 |
+
+    앞 문제의 `longest`에 대해 "본문이 `x`만 돌려주게 바꿔도 에러는 그대로"라고 했습니다. 그 함수를 고치는 올바른 방법이 이것입니다. 본문이 `y`에서 온 것을 돌려주지 않는다면 시그니처에서 `y`의 `'a`를 뗍니다. 그러면 호출하는 쪽이 `y`를 오래 살려 둘 필요가 없어집니다.
+
+    리뷰에서 lifetime이 붙은 시그니처를 보면, 본문이 실제로 돌려주는 것과 `'a`가 붙은 인자를 맞춰 봅니다. 돌려주지 않는 인자에 `'a`가 붙어 있으면 컴파일은 되지만 호출하는 쪽에 필요 없는 제약을 줍니다. rustc는 이것을 알려 주지 않습니다.
+  en: |-
+    **It compiles.** The output is `ignoring inner` and `outer`.
+
+    `main` does what it did in the previous problem. `inner` goes away on line 12 and `result` is used on line 13. What changed is the signature.
+
+    | Signature | What the result is tied to | Using the result after `inner` is gone |
+    |---|---|---|
+    | `fn longest<'a>(x: &'a str, y: &'a str) -> &'a str` | `x` and `y` | an error |
+    | `fn first<'a>(x: &'a str, y: &str) -> &'a str` | `x` only | fine |
+
+    `y: &str` carries no `'a`. That says "`y` is borrowed for this call only, and has nothing to do with the result". rustc takes `result` to be tied to `outer` alone, and `outer` is alive on line 13, so it passes.
+
+    This signature binds the body as well. Code returning `y`, which has no `'a`, cannot be written in the body. So from the signature alone you can say "this function does not return anything that came from `y`".
+
+    | Where you read | What you learn |
+    |---|---|
+    | `&'a str` as the return type | the result borrows something |
+    | `x: &'a str` | that something is `x` |
+    | `y: &str` | `y` is released when the call ends |
+
+    Of the previous problem's `longest` it was said that "changing the body to return only `x` leaves the error". This is the right way to fix that function. If the body returns nothing that came from `y`, take the `'a` off `y` in the signature. Then callers no longer have to keep `y` alive for long.
+
+    On seeing a signature with lifetimes in a review, match what the body really returns against the arguments carrying `'a`. An `'a` on an argument that is never returned still compiles, and puts a needless constraint on callers. rustc does not point this out.

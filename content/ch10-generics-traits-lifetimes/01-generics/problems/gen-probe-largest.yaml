@@ -1,0 +1,93 @@
+id: gen-probe-largest
+kind: compile
+title:
+  ko: 두 함수를 하나로
+  en: Two functions into one
+prompt:
+  ko: |-
+    `i32`의 slice에서 가장 큰 값을 찾는 함수와 `char`의 slice에서 가장 큰 값을 찾는 함수가 있었습니다. 본문이 글자 하나 다르지 않아서, 타입 자리를 `T`로 비운 함수 하나로 합쳤습니다. 이 코드는 컴파일될까요? 컴파일되지 않는다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    There was one function finding the largest value in a slice of `i32` and another doing it for a slice of `char`. Their bodies were identical to the letter, so they were merged into one function with the type blank written as `T`. Does this code compile? If not, pick the line rustc points at.
+notes:
+  ko: |-
+    - `fn largest<T>`의 `<T>`는 "이 함수에는 `T`라는 타입 자리가 있다"는 선언입니다. 호출할 때 그 자리에 타입이 들어갑니다.
+    - `&[T]`는 `T`의 slice, `&T`는 `T`의 reference입니다.
+  en: |-
+    - The `<T>` in `fn largest<T>` declares "this function has a type blank called `T`". A type goes into the blank at each call.
+    - `&[T]` is a slice of `T`, and `&T` is a reference to a `T`.
+code: |
+  fn largest<T>(list: &[T]) -> &T {
+      let mut largest = &list[0];
+      for item in list {
+          if item > largest {
+              largest = item;
+          }
+      }
+      largest
+  }
+
+  fn main() {
+      println!("{}", largest(&[3, 9, 4]));
+      println!("{}", largest(&['k', 'b']));
+  }
+expect:
+  compiles: false
+  error: E0369
+  line: 4
+explain:
+  ko: |-
+    **컴파일되지 않습니다.** rustc는 4번째 줄을 가리키며 E0369 "binary operation `>` cannot be applied to type `&T`"라고 알립니다.
+
+    `main`의 두 호출은 `i32`와 `char`를 넘기고, 둘 다 `>`로 비교할 수 있는 타입입니다. 그런데도 에러가 납니다. 에러가 난 곳이 12번째 줄이나 13번째 줄이 아니라 **본문**이라는 점을 봅니다.
+
+    rustc는 generic 함수의 본문을 호출과 상관없이 한 번 검사합니다. 이때 `T`는 "어떤 타입이든"입니다. 순서를 비교할 수 없는 타입도 `T`가 될 수 있으므로, `item > largest`는 모든 `T`에 대해 맞는 코드가 아닙니다.
+
+    | 누가 | 아는 것 |
+    |---|---|
+    | 본문 | `T`는 어떤 타입이다. 그 이상은 모른다 |
+    | 호출하는 쪽 | `T`는 `i32`다, `T`는 `char`다 |
+
+    Python의 `def largest(xs)`는 이 본문 그대로 실행됩니다. `>`를 쓸 수 있는지는 그 줄에 도착했을 때 그 객체를 보고 정합니다. `largest([1, "a"])`를 부르면 그때 `TypeError`가 납니다. Rust는 그런 호출이 하나도 없어도 본문을 거절합니다.
+
+    rustc의 도움말이 고치는 방법입니다.
+
+    ```rust
+    fn largest<T: std::cmp::PartialOrd>(list: &[T]) -> &T {
+    ```
+
+    `T: PartialOrd`는 "`T` 자리에는 순서를 비교할 수 있는 타입만 올 수 있다"는 뜻입니다. 이 한 줄로 두 가지가 바뀝니다.
+
+    | | `<T>` | `<T: PartialOrd>` |
+    |---|---|---|
+    | 본문에서 `>` | 쓸 수 없다 | 쓸 수 있다 |
+    | `T`에 올 수 있는 타입 | 모든 타입 | 비교할 수 있는 타입만 |
+
+    본문이 할 수 있는 일이 늘어난 만큼 호출할 수 있는 타입이 줄어듭니다. `PartialOrd`는 trait이고, 다음 단원부터 다룹니다. 이 단원에서는 `<T>`만 있는 코드가 무엇을 할 수 있고 무엇을 할 수 없는지를 봅니다.
+  en: |-
+    **It does not compile.** rustc points at line 4 with E0369, "binary operation `>` cannot be applied to type `&T`".
+
+    The two calls in `main` pass `i32` and `char`, and both types can be compared with `>`. The error comes all the same. Notice where it is: not on line 12 or 13 but in **the body**.
+
+    rustc checks the body of a generic function once, regardless of the calls. In that check `T` is "any type at all". A type with no ordering can be `T` too, so `item > largest` is not code that is right for every `T`.
+
+    | Who | What they know |
+    |---|---|
+    | The body | `T` is some type. Nothing more |
+    | The caller | `T` is `i32`; `T` is `char` |
+
+    Python's `def largest(xs)` runs with this very body. Whether `>` can be used is settled on reaching the line, by looking at the object. Calling `largest([1, "a"])` raises a `TypeError` at that point. Rust rejects the body even when there is no such call anywhere.
+
+    rustc's help is the way to fix it.
+
+    ```rust
+    fn largest<T: std::cmp::PartialOrd>(list: &[T]) -> &T {
+    ```
+
+    `T: PartialOrd` means "only a type whose values can be ordered may go into `T`". That one line changes two things.
+
+    | | `<T>` | `<T: PartialOrd>` |
+    |---|---|---|
+    | `>` in the body | not allowed | allowed |
+    | Types that may be `T` | every type | only those that can be compared |
+
+    The body can do more, and by the same amount the function can be called with fewer types. `PartialOrd` is a trait, and traits start in the next lesson. This lesson looks at what code with a bare `<T>` can and cannot do.

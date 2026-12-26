@@ -1,0 +1,118 @@
+id: trait-fix-display
+kind: fix
+title:
+  ko: 온도를 출력하기
+  en: Printing a temperature
+prompt:
+  ko: |-
+    `Celsius`를 `{}`로 출력하려 하는데 컴파일되지 않습니다. `Celsius`에 `Display`를 구현해서 아래 내용이 출력되게 하세요. `main`은 바꾸지 않습니다.
+  en: |-
+    `Celsius` is to be printed with `{}`, and the code does not compile. Implement `Display` for `Celsius` so that the program prints the output below. Leave `main` as it is.
+notes:
+  ko: |-
+    - `Display`는 `std::fmt` 안에 있습니다. 구현의 모양은 `impl fmt::Display for 타입 { fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result { write!(f, ...) } }`입니다.
+  en: |-
+    - `Display` lives in `std::fmt`. An implementation has the shape `impl fmt::Display for Type { fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result { write!(f, ...) } }`.
+code: |
+  struct Celsius {
+      degrees: f64,
+  }
+
+  fn main() {
+      let rooms = [Celsius { degrees: 21.5 }, Celsius { degrees: -3.0 }];
+      for room in rooms {
+          println!("{room}");
+      }
+  }
+starter:
+  error: E0277
+expect:
+  stdout: |
+    21.5 C
+    -3 C
+solution: |
+  use std::fmt;
+
+  struct Celsius {
+      degrees: f64,
+  }
+
+  impl fmt::Display for Celsius {
+      fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+          write!(f, "{} C", self.degrees)
+      }
+  }
+
+  fn main() {
+      let rooms = [Celsius { degrees: 21.5 }, Celsius { degrees: -3.0 }];
+      for room in rooms {
+          println!("{room}");
+      }
+  }
+require:
+  - pattern: 'impl\s+(?:std::fmt::|fmt::)?Display\s+for\s+Celsius'
+    message:
+      ko: "`Celsius`에 `Display`를 구현하세요."
+      en: "Implement `Display` for `Celsius`."
+  - pattern: 'println!\("\{room\}"\)'
+    message:
+      ko: "`main`의 `println!(\"{room}\")`은 그대로 두세요."
+      en: "Leave the `println!(\"{room}\")` in `main` as it is."
+forbid:
+  - pattern: 'derive\(\s*Debug|:\?\}'
+    message:
+      ko: "`Debug`와 `{:?}`가 아니라 `Display`로 푸세요."
+      en: "Solve it with `Display`, not with `Debug` and `{:?}`."
+explain:
+  ko: |-
+    ```rust
+    use std::fmt;
+
+    impl fmt::Display for Celsius {
+        fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            write!(f, "{} C", self.degrees)
+        }
+    }
+    ```
+
+    | 부분 | 뜻 |
+    |---|---|
+    | `impl fmt::Display for Celsius` | `Celsius`를 `{}`로 출력하는 방법을 정한다 |
+    | `fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result` | `Display`가 요구하는 method. 어떤 타입에 구현하든 이 줄은 같다 |
+    | `write!(f, "{} C", self.degrees)` | 글을 조립해서 `f`에 쓴다. 그 결과가 `fmt`의 반환값이다 |
+
+    원래 코드의 에러는 8번째 줄이고, 메시지는 E0277 "`Celsius` doesn't implement `std::fmt::Display`"입니다. `{}`는 `Display`를 구현한 타입만 받습니다. `f64`는 구현되어 있지만, `f64` 하나를 담은 struct는 새 타입이고 아무 trait도 갖고 있지 않습니다.
+
+    rustc는 "in format strings you may be able to use `{:?}` instead"라고 덧붙입니다. `#[derive(Debug)]`를 붙이고 `{room:?}`로 바꾸면 컴파일되지만 출력은 `Celsius { degrees: 21.5 }`입니다. 사용자에게 보일 글이 아닙니다.
+
+    `write!`의 끝에는 세미콜론이 없습니다. `write!`가 돌려주는 `fmt::Result`가 그대로 `fmt`의 반환값이 됩니다. 쓰는 데 실패하면 `Err`가 호출한 쪽으로 올라갑니다.
+
+    둘째 줄은 `-3.0 C`가 아니라 `-3 C`입니다. `f64`를 `{}`로 출력하면 소수 부분이 0일 때 소수점 아래를 쓰지 않습니다. 언제나 한 자리를 쓰려면 `{:.1}`을 씁니다. 출력의 모양은 `Display`를 구현한 사람이 정하는 것이고, 여기서 정한 모양이 `println!`, `format!`, `to_string()` 모두에 쓰입니다.
+
+    `use std::fmt;`를 쓰지 않으면 `impl std::fmt::Display for Celsius`처럼 전체 경로를 적어야 합니다. `fmt::Formatter`와 `fmt::Result`도 같은 module에 있어서 보통은 module을 `use`합니다. 여기서 `fmt::Result`는 9장의 `Result<T, E>`에 타입을 미리 넣어 둔 별명입니다.
+  en: |-
+    ```rust
+    use std::fmt;
+
+    impl fmt::Display for Celsius {
+        fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            write!(f, "{} C", self.degrees)
+        }
+    }
+    ```
+
+    | Part | Meaning |
+    |---|---|
+    | `impl fmt::Display for Celsius` | settles how a `Celsius` is printed with `{}` |
+    | `fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result` | the method `Display` requires. This line is the same whatever the type |
+    | `write!(f, "{} C", self.degrees)` | builds the text and writes it into `f`. Its result is what `fmt` returns |
+
+    The error in the original code is on line 8, with the message E0277, "`Celsius` doesn't implement `std::fmt::Display`". `{}` accepts only types that implement `Display`. `f64` does, but a struct holding one `f64` is a new type and has no traits at all.
+
+    rustc adds "in format strings you may be able to use `{:?}` instead". Adding `#[derive(Debug)]` and switching to `{room:?}` compiles, and the output is `Celsius { degrees: 21.5 }`. That is not text to show a user.
+
+    There is no semicolon after the `write!`. The `fmt::Result` that `write!` returns becomes the return value of `fmt` as it is. If writing fails, the `Err` goes up to the caller.
+
+    The second line is `-3 C`, not `-3.0 C`. Printing an `f64` with `{}` leaves out the decimals when the fractional part is 0. For one decimal place always, use `{:.1}`. The shape of the output is decided by whoever implements `Display`, and the shape decided here is used by `println!`, `format!` and `to_string()` alike.
+
+    Without `use std::fmt;` the full path has to be written, as in `impl std::fmt::Display for Celsius`. `fmt::Formatter` and `fmt::Result` are in the same module, so the usual thing is to `use` the module. The `fmt::Result` here is an alias for chapter 9's `Result<T, E>` with the types already filled in.

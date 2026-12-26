@@ -1,0 +1,95 @@
+id: bound-trace-partial-order
+kind: trace
+title:
+  ko: 무엇이 가장 큰가
+  en: Which is the largest
+prompt:
+  ko: |-
+    `largest`를 네 가지 slice로 부릅니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    `largest` is called with four slices. Write this program's output.
+notes:
+  ko: |-
+    - `f64::NAN`은 "수가 아님"을 나타내는 `f64` 값입니다. `NaN`으로 출력됩니다. `NaN`은 어떤 값과 `>`, `<`, `==`로 비교해도 결과가 `false`입니다.
+    - `f64`를 `{}`로 출력하면 `3.0`은 `3`으로 나옵니다.
+    - 문자열은 앞 글자부터 비교하고, 대문자는 소문자보다 작습니다.
+  en: |-
+    - `f64::NAN` is the `f64` value for "not a number". It prints as `NaN`. Comparing `NaN` with any value using `>`, `<` or `==` gives `false`.
+    - Printing an `f64` with `{}` shows `3.0` as `3`.
+    - Strings compare from the first character on, and capital letters are smaller than small letters.
+code: |
+  fn largest<T: PartialOrd>(list: &[T]) -> &T {
+      let mut largest = &list[0];
+      for item in list {
+          if item > largest {
+              largest = item;
+          }
+      }
+      largest
+  }
+
+  fn main() {
+      println!("{}", largest(&[3, 9, 4]));
+      println!("{}", largest(&["pear", "Zebra", "apple"]));
+      println!("{}", largest(&[1.0, f64::NAN, 3.0]));
+      println!("{}", largest(&[f64::NAN, 1.0, 3.0]));
+  }
+expect:
+  stdout: |
+    9
+    pear
+    3
+    NaN
+explain:
+  ko: |-
+    앞의 두 줄은 예상대로입니다. `"pear"`가 가장 큰 것은 `'p'`가 `'a'`보다 뒤이고, 대문자 `'Z'`는 모든 소문자보다 작기 때문입니다.
+
+    뒤의 두 줄은 같은 세 수를 순서만 바꿔 넣었는데 결과가 다릅니다.
+
+    | slice | 처음의 `largest` | 둘째 원소 | 셋째 원소 | 결과 |
+    |---|---|---|---|---|
+    | `[1.0, NaN, 3.0]` | `1.0` | `NaN > 1.0`은 거짓. 그대로 | `3.0 > 1.0`은 참. 바꾼다 | `3` |
+    | `[NaN, 1.0, 3.0]` | `NaN` | `1.0 > NaN`은 거짓. 그대로 | `3.0 > NaN`은 거짓. 그대로 | `NaN` |
+
+    `NaN`이 처음에 `largest` 자리에 들어가면 그 뒤의 어떤 값도 그것을 밀어내지 못합니다. `NaN`이 중간에 있으면 조용히 건너뜁니다. 어느 쪽도 "가장 큰 값"이라고 하기 어렵고, 입력의 순서에 따라 답이 달라집니다.
+
+    trait의 이름에 이 사실이 들어 있습니다.
+
+    | trait | 약속 | 구현한 타입 |
+    |---|---|---|
+    | `PartialOrd` | 비교할 수 있다. 순서를 정할 수 없는 쌍이 **있을 수 있다** | 정수, `char`, `&str`, `String`, `f64` |
+    | `Ord` | 어떤 두 값이든 순서가 정해진다 | 정수, `char`, `&str`, `String`. `f64`는 **아니다** |
+
+    `largest`는 `T: PartialOrd`만 요구하므로 `f64`를 받습니다. 그리고 본문은 `NaN`이 없다고 가정하고 쓰여 있습니다. 시그니처가 받아 주는 입력과 본문이 올바르게 다루는 입력이 다릅니다.
+
+    표준 라이브러리는 이 구분을 지킵니다. `Vec<T>`의 `sort()`와 iterator의 `max()`는 `T: Ord`를 요구하므로 `f64`로는 부를 수 없습니다. 컴파일 에러가 "`NaN`을 어떻게 할지 정하라"는 신호가 됩니다.
+
+    리뷰에서 `PartialOrd` bound로 최댓값, 최솟값, 정렬을 하는 generic 코드를 보면 실수가 들어올 수 있는지 봅니다. 들어올 수 있다면 `NaN`을 먼저 걸러 내는지, 아니면 bound를 `Ord`로 좁혀서 실수를 받지 않게 할지를 묻습니다.
+
+    Python의 `max([1.0, nan, 3.0])`과 `max([nan, 1.0, 3.0])`도 각각 `3.0`과 `nan`을 돌려줍니다. 같은 동작이고, Python에는 이것을 막아 줄 타입 구분이 없습니다.
+  en: |-
+    The first two lines are as expected. `"pear"` is the largest because `'p'` comes after `'a'`, and the capital `'Z'` is smaller than every small letter.
+
+    The last two lines pass the same three numbers in a different order and get different results.
+
+    | Slice | `largest` at the start | Second element | Third element | Result |
+    |---|---|---|---|---|
+    | `[1.0, NaN, 3.0]` | `1.0` | `NaN > 1.0` is false. Unchanged | `3.0 > 1.0` is true. Replaced | `3` |
+    | `[NaN, 1.0, 3.0]` | `NaN` | `1.0 > NaN` is false. Unchanged | `3.0 > NaN` is false. Unchanged | `NaN` |
+
+    Once `NaN` is sitting in `largest` at the start, no later value pushes it out. A `NaN` in the middle is silently skipped. Neither is easy to call "the largest value", and the answer depends on the order of the input.
+
+    The fact is in the name of the trait.
+
+    | Trait | Promise | Types implementing it |
+    |---|---|---|
+    | `PartialOrd` | can be compared. There **may be** pairs with no order | integers, `char`, `&str`, `String`, `f64` |
+    | `Ord` | any two values have an order | integers, `char`, `&str`, `String`. **Not** `f64` |
+
+    `largest` asks only for `T: PartialOrd`, so it accepts `f64`. And its body is written assuming there is no `NaN`. The inputs the signature accepts and the inputs the body handles correctly are not the same.
+
+    The standard library keeps the distinction. `sort()` on a `Vec<T>` and `max()` on an iterator require `T: Ord`, so they cannot be called with `f64`. The compile error is the signal to "decide what to do about `NaN`".
+
+    On seeing generic code in a review that finds a maximum or a minimum, or sorts, under a `PartialOrd` bound, check whether floats can come in. If they can, ask whether `NaN` is filtered out first, or whether the bound should be narrowed to `Ord` so that floats are not accepted.
+
+    Python's `max([1.0, nan, 3.0])` and `max([nan, 1.0, 3.0])` return `3.0` and `nan` as well. The behaviour is the same, and Python has no distinction of types to guard against it.

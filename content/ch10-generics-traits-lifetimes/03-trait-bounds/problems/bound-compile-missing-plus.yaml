@@ -1,0 +1,108 @@
+id: bound-compile-missing-plus
+kind: compile
+title:
+  ko: 출력하고 비교하는 함수
+  en: A function that prints and compares
+prompt:
+  ko: |-
+    `report`는 두 값 중 큰 쪽을 출력합니다. 출력해야 하므로 `T: Display`를 적었습니다. 이 코드는 컴파일될까요? 컴파일되지 않는다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `report` prints the larger of two values. Since it prints, `T: Display` was written. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::fmt::Display;
+
+  fn report<T: Display>(a: T, b: T) {
+      if a > b {
+          println!("{a} wins");
+      } else {
+          println!("{b} wins");
+      }
+  }
+
+  fn main() {
+      report(3, 7);
+      report("pear", "apple");
+  }
+expect:
+  compiles: false
+  error: E0369
+  line: 4
+explain:
+  ko: |-
+    **컴파일되지 않습니다.** rustc는 4번째 줄을 가리키며 E0369 "binary operation `>` cannot be applied to type `T`"라고 알립니다.
+
+    5번째 줄과 7번째 줄의 `{a}`와 `{b}`는 통과했습니다. `T: Display`가 그것을 허락합니다. 걸린 것은 `>`입니다. 본문은 두 가지 일을 하는데 bound에는 하나만 적혀 있습니다.
+
+    | 본문이 하는 일 | 필요한 trait | 시그니처에 있는가 |
+    |---|---|---|
+    | `{a}`로 출력한다 | `Display` | 있다 |
+    | `a > b`로 비교한다 | `PartialOrd` | **없다** |
+
+    bound는 본문이 `T`로 할 수 있는 일의 **전체 목록**입니다. `Display`를 구현한 타입이 대개 비교도 할 수 있다는 것은 상관없습니다. 출력은 되지만 순서는 없는 타입도 있을 수 있고, 본문은 그런 타입에도 맞아야 합니다.
+
+    rustc의 도움말대로 `+`로 더합니다.
+
+    ```rust
+    fn report<T: Display + PartialOrd>(a: T, b: T) {
+    ```
+
+    `Display + PartialOrd`는 "둘 다 구현한 타입"입니다. `main`의 두 호출은 `i32`와 `&str`을 넘기고, 둘 다 두 trait을 구현하므로 그대로 통과합니다. 출력은 `7 wins`와 `pear wins`입니다.
+
+    bound가 길어지면 `where`로 옮겨 적습니다. 뜻은 같습니다.
+
+    ```rust
+    fn report<T>(a: T, b: T)
+    where
+        T: Display + PartialOrd,
+    {
+    ```
+
+    리뷰에서는 이 관계를 반대 방향으로 씁니다. **시그니처의 bound를 읽으면 본문을 읽기 전에 그 함수가 값으로 무엇을 하는지 알 수 있습니다.**
+
+    | bound에 있는 것 | 본문에 대해 알 수 있는 것 |
+    |---|---|
+    | `Display` | 어딘가에서 출력하거나 문자열로 만든다 |
+    | `PartialOrd` | 값끼리 비교한다 |
+    | `Clone` | 값을 복제한다. 비용이 있을 수 있다 |
+    | 아무것도 없다 | 값을 옮기거나 담기만 한다. 들여다보지 않는다 |
+
+    본문이 쓰지 않는 bound가 적혀 있으면 지우자고 합니다. 쓰이지 않는 bound는 호출할 수 있는 타입만 줄입니다.
+  en: |-
+    **It does not compile.** rustc points at line 4 with E0369, "binary operation `>` cannot be applied to type `T`".
+
+    The `{a}` and `{b}` on lines 5 and 7 got through; `T: Display` allows them. What was caught is the `>`. The body does two things and the bound lists one.
+
+    | What the body does | Trait needed | In the signature? |
+    |---|---|---|
+    | prints with `{a}` | `Display` | yes |
+    | compares with `a > b` | `PartialOrd` | **no** |
+
+    The bound is **the full list** of what the body may do with a `T`. That types implementing `Display` can usually be compared too is beside the point. There can be a type that prints and has no ordering, and the body has to be right for that type as well.
+
+    Add it with `+`, as rustc's help says.
+
+    ```rust
+    fn report<T: Display + PartialOrd>(a: T, b: T) {
+    ```
+
+    `Display + PartialOrd` is "a type implementing both". The two calls in `main` pass `i32` and `&str`, both of which implement both traits, so they pass unchanged. The output is `7 wins` and `pear wins`.
+
+    When the bounds grow long they move into a `where`. The meaning is the same.
+
+    ```rust
+    fn report<T>(a: T, b: T)
+    where
+        T: Display + PartialOrd,
+    {
+    ```
+
+    A review uses this relation in the other direction. **Reading the bounds in a signature tells you what the function does with the value before you read the body.**
+
+    | In the bound | What it says about the body |
+    |---|---|
+    | `Display` | it prints the value or makes a string of it somewhere |
+    | `PartialOrd` | it compares values with each other |
+    | `Clone` | it clones the value. That may cost something |
+    | nothing | it only moves or stores the value. It does not look inside |
+
+    Where a bound is written that the body does not use, ask for it to be removed. An unused bound only reduces the types that can be passed.

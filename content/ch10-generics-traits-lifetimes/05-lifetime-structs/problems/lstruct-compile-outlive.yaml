@@ -1,0 +1,94 @@
+id: lstruct-compile-outlive
+kind: compile
+title:
+  ko: 소설보다 오래 사는 발췌문
+  en: An excerpt that outlives the novel
+prompt:
+  ko: |-
+    `Excerpt`는 소설의 첫 문장을 가리키는 `&str`을 담습니다. 이 코드는 컴파일될까요? 컴파일되지 않는다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `Excerpt` holds a `&str` pointing at the first sentence of a novel. Does this code compile? If not, pick the line rustc points at.
+notes:
+  ko: |-
+    - `struct Excerpt<'a> { part: &'a str }`는 "`Excerpt`는 `'a` 동안 유효한 문자열을 빌리고 있다"는 뜻입니다.
+  en: |-
+    - `struct Excerpt<'a> { part: &'a str }` means "an `Excerpt` borrows a string that is valid for `'a`".
+code: |
+  struct Excerpt<'a> {
+      part: &'a str,
+  }
+
+  fn first_sentence(text: &str) -> &str {
+      match text.find('.') {
+          Some(end) => &text[..end],
+          None => text,
+      }
+  }
+
+  fn main() {
+      let excerpt;
+      {
+          let novel = String::from("Call me Ishmael. Some years ago...");
+          excerpt = Excerpt {
+              part: first_sentence(&novel),
+          };
+      }
+      println!("{}", excerpt.part);
+  }
+expect:
+  compiles: false
+  error: E0597
+  line: 17
+explain:
+  ko: |-
+    **컴파일되지 않습니다.** rustc는 17번째 줄의 `&novel`을 가리키며 E0597 "`novel` does not live long enough"라고 알립니다.
+
+    빌림이 두 단계를 거쳐 `excerpt`에 들어갑니다.
+
+    | 단계 | 코드 | 빌림을 이어 주는 것 |
+    |---|---|---|
+    | 1 | `first_sentence(&novel)` | 생략 규칙. 결과는 인자를 빌린 것이다 |
+    | 2 | `Excerpt { part: ... }` | `Excerpt<'a>`의 `'a`. struct가 그 `&str`을 들고 있다 |
+
+    그래서 rustc는 `excerpt`가 `novel`을 빌리고 있다는 것을 압니다. `novel`은 19번째 줄에서 사라지고 `excerpt`는 20번째 줄에서 쓰입니다.
+
+    struct에 넣었다고 해서 달라지는 것은 없습니다. `Excerpt`는 문자열을 갖고 있는 것이 아니라 **남의 문자열을 가리키고 있습니다.** `<'a>`는 그 사실을 타입 이름에 적어 둔 것입니다. `Excerpt<'a>`를 보면 "이 값은 혼자 살 수 없다. 원본이 어딘가에 있다"고 읽습니다.
+
+    5장에서 `struct User { name: &str }`가 E0106으로 거절되는 것을 봤습니다. reference를 담는 struct는 lifetime을 적어야 하고, 이제 그 표기를 읽을 수 있습니다.
+
+    고치는 방법은 둘입니다.
+
+    | 방법 | 코드 | 치르는 값 |
+    |---|---|---|
+    | 원본을 더 오래 살린다 | `novel`을 바깥 scope에 선언한다 | 없다. `excerpt`를 쓰는 동안 `novel`을 바꿀 수 없다 |
+    | 빌리지 않는다 | `struct Excerpt { part: String }`과 `.to_string()` | 문자열 복사 한 번. `<'a>`가 사라지고 `Excerpt`가 혼자 산다 |
+
+    어느 쪽이 맞는지는 `Excerpt`가 얼마나 오래 살아야 하는지에 달려 있습니다. 한 함수 안에서 잠깐 쓰고 버리는 값이면 빌리는 쪽이 맞습니다. 다른 곳에 저장하거나, 함수 밖으로 돌려주거나, 원본이 사라진 뒤에도 써야 하면 소유해야 합니다.
+
+    리뷰에서 lifetime이 붙은 struct를 보면 그 값이 어디까지 가는지를 따라갑니다. 멀리 가는 값이 무언가를 빌리고 있으면, 그 경로 전체가 원본의 수명에 묶입니다.
+  en: |-
+    **It does not compile.** rustc points at `&novel` on line 17 with E0597, "`novel` does not live long enough".
+
+    The borrow reaches `excerpt` in two steps.
+
+    | Step | Code | What carries the borrow on |
+    |---|---|---|
+    | 1 | `first_sentence(&novel)` | the elision rules. The result borrows the argument |
+    | 2 | `Excerpt { part: ... }` | the `'a` of `Excerpt<'a>`. The struct holds that `&str` |
+
+    So rustc knows that `excerpt` borrows `novel`. `novel` goes away on line 19 and `excerpt` is used on line 20.
+
+    Being put in a struct changes nothing. An `Excerpt` does not have a string; it **points at someone else's string.** `<'a>` writes that fact into the name of the type. Read `Excerpt<'a>` as "this value cannot live on its own. There is an original somewhere".
+
+    Chapter 5 showed `struct User { name: &str }` being rejected with E0106. A struct holding a reference has to state a lifetime, and now that notation can be read.
+
+    There are two ways to fix it.
+
+    | Fix | Code | What it costs |
+    |---|---|---|
+    | keep the original alive longer | declare `novel` in the outer scope | nothing. `novel` cannot be changed while `excerpt` is in use |
+    | do not borrow | `struct Excerpt { part: String }` with `.to_string()` | one string copy. `<'a>` disappears and `Excerpt` lives on its own |
+
+    Which is right depends on how long an `Excerpt` has to live. For a value used briefly inside one function and thrown away, borrowing is right. If it is stored elsewhere, returned out of the function, or needed after the original is gone, it has to own.
+
+    On seeing a struct with a lifetime in a review, follow how far the value travels. When a value that goes far borrows something, the whole path is tied to the life of the original.

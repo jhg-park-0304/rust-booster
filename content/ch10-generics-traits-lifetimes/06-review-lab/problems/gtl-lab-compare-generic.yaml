@@ -1,0 +1,191 @@
+id: gtl-lab-compare-generic
+kind: compare
+title:
+  ko: 청구서 합계
+  en: An invoice total
+prompt:
+  ko: |-
+    청구서 한 장의 합계를 구하는 코드입니다. 요구사항은 다음과 같습니다.
+
+    - 이 서비스에서 금액은 언제나 **센트 단위의 `u64`입니다.** DB의 column도 그렇습니다. 금액을 실수로 계산하지 않는다는 것이 팀의 규칙입니다.
+    - `total`을 부르는 곳은 청구서 module 하나입니다.
+    - B는 AI가 "나중에 다른 수 타입에도 쓸 수 있도록" 일반화한 버전입니다.
+
+    두 구현은 아래 데이터에서 같은 결과를 출력합니다. 이 요구사항에 맞는 쪽을 고르고 이유를 쓰세요.
+  en: |-
+    This code computes the total of one invoice. The requirements are:
+
+    - In this service money is always **a `u64` of cents.** The database column is too. The team's rule is that money is never computed in floats.
+    - `total` is called from one place, the invoice module.
+    - B is a version an AI generalised "so that it can be used with other number types later".
+
+    Both implementations print the same result on the data below. Pick the one that fits these requirements and say why.
+notes:
+  ko: |-
+    - B의 `Add<Output = T>`는 "`+`를 쓸 수 있고 그 결과가 `T`다"라는 bound입니다. `Mul<Output = T>`는 `*`에 대해 같은 뜻입니다.
+    - `Default`는 `T::default()`로 기본값을 만들 수 있다는 bound입니다. 수 타입의 기본값은 0입니다.
+    - `Copy`는 reference 뒤에 있는 값을 그대로 꺼내 쓸 수 있다는 bound입니다.
+  en: |-
+    - `Add<Output = T>` in B is the bound "`+` can be used and its result is a `T`". `Mul<Output = T>` says the same for `*`.
+    - `Default` is the bound that `T::default()` can make a default value. For number types the default is 0.
+    - `Copy` is the bound that a value behind a reference can be taken as it is.
+variants:
+  - id: A
+    code: |
+      struct LineItem {
+          name: String,
+          cents: u64,
+          quantity: u64,
+      }
+
+      fn total(items: &[LineItem]) -> u64 {
+          let mut sum = 0;
+          for item in items {
+              sum += item.cents * item.quantity;
+          }
+          sum
+      }
+
+      fn main() {
+          let items = [
+              LineItem {
+                  name: String::from("pen"),
+                  cents: 150,
+                  quantity: 4,
+              },
+              LineItem {
+                  name: String::from("pad"),
+                  cents: 320,
+                  quantity: 1,
+              },
+          ];
+          println!("{} {}", items[0].name, total(&items));
+      }
+  - id: B
+    code: |
+      use std::ops::{Add, Mul};
+
+      struct LineItem<N, T> {
+          name: N,
+          cents: T,
+          quantity: T,
+      }
+
+      fn total<N, T>(items: &[LineItem<N, T>]) -> T
+      where
+          T: Copy + Default + Add<Output = T> + Mul<Output = T>,
+      {
+          let mut sum = T::default();
+          for item in items {
+              sum = sum + item.cents * item.quantity;
+          }
+          sum
+      }
+
+      fn main() {
+          let items = [
+              LineItem {
+                  name: String::from("pen"),
+                  cents: 150,
+                  quantity: 4,
+              },
+              LineItem {
+                  name: String::from("pad"),
+                  cents: 320,
+                  quantity: 1,
+              },
+          ];
+          println!("{} {}", items[0].name, total(&items));
+      }
+expect:
+  stdout: |
+    pen 920
+best: A
+rubric:
+  - id: one-type-in-use
+    point:
+      ko: |-
+        요구사항에서 금액은 `u64` 하나이고 `total`을 부르는 곳도 하나다. B의 타입 자리 `T`와 `N`은 실제로 한 가지 타입으로만 채워진다. 쓰이지 않는 일반성이고, "나중에"는 요구사항에 없다.
+      en: |-
+        In the requirements money is the one type `u64`, and `total` has one caller. B's type blanks `T` and `N` are only ever filled with one type each. That is generality nobody uses, and "later" is not in the requirements.
+  - id: b-admits-wrong-types
+    point:
+      ko: |-
+        B의 bound는 `f64`와 음수가 되는 `i32`도 받는다. `LineItem { cents: 0.1, quantity: 3.0 }`이 컴파일되고 합계는 `0.30000000000000004`가 된다. A에서는 `cents: u64`라는 타입이 "금액은 센트 단위의 정수"라는 팀의 규칙을 강제했는데, B는 그 강제를 없앴다.
+      en: |-
+        B's bounds admit `f64`, and `i32`, which can go negative. `LineItem { cents: 0.1, quantity: 3.0 }` compiles and its total is `0.30000000000000004`. In A the type `cents: u64` enforced the team's rule that money is a whole number of cents, and B removed that enforcement.
+  - id: b-costs-readers
+    point:
+      ko: |-
+        B는 읽는 비용이 크다. `total`이 하는 일은 곱해서 더하는 것인데 시그니처에 bound가 넷이고 `std::ops`를 알아야 읽힌다. `LineItem`을 받거나 담는 모든 함수와 struct가 `<N, T>`를 함께 적어야 한다.
+      en: |-
+        B costs more to read. What `total` does is multiply and add, and its signature carries four bounds and takes knowing `std::ops` to read. Every function and struct that takes or holds a `LineItem` has to write `<N, T>` along with it.
+  - id: name-blank-does-nothing
+    core: false
+    point:
+      ko: |-
+        `name: N`에는 bound가 하나도 없다. generic 코드는 `N`인 값을 출력하지도 비교하지도 못한다. 이름이 `String`이 아닐 이유가 요구사항에 없으므로 이 타입 자리는 얻는 것 없이 시그니처만 길게 한다.
+      en: |-
+        `name: N` has no bound at all. Generic code can neither print nor compare a value of type `N`. Nothing in the requirements gives a reason for a name not to be a `String`, so this type blank only lengthens signatures for no gain.
+  - id: generalise-when-needed
+    core: false
+    point:
+      ko: |-
+        둘째 타입이 실제로 필요해지면 그때 일반화하면 된다. 그 변경은 시그니처 몇 줄이고, 그때는 어떤 타입을 받아야 하는지가 정해져 있으므로 bound도 그 타입에 맞게 좁게 쓸 수 있다.
+      en: |-
+        When a second type is really needed, generalise then. That change is a few lines of signature, and by then the types to accept are known, so the bounds can be written narrowly to fit them.
+explain:
+  ko: |-
+    **A가 맞습니다.** B는 필요 없는 일반성을 더했고, 그 과정에서 타입이 하던 일을 하나 없앴습니다.
+
+    | | A | B |
+    |---|---|---|
+    | `cents`에 올 수 있는 타입 | `u64` | `Copy + Default + Add + Mul`인 모든 타입 |
+    | `LineItem { cents: 0.1, quantity: 3.0 }` | 컴파일되지 않는다 | 컴파일된다. 합계는 `0.30000000000000004` |
+    | `LineItem { cents: -150, quantity: 4 }` | 컴파일되지 않는다 | 컴파일된다. 합계는 `-600` |
+    | 실제로 쓰이는 타입의 수 | 하나 | 하나 |
+
+    요구사항의 첫 줄이 핵심입니다. "금액은 `u64`, 실수로 계산하지 않는다"는 규칙을 A에서는 **타입이 지킵니다.** 누군가 `0.1`을 넣으면 rustc가 막습니다. B의 `T`는 그 규칙을 모릅니다. bound에 적힌 것은 "더하고 곱할 수 있다"뿐이고 `f64`는 그 조건에 맞습니다.
+
+    이 장에서 bound는 본문이 할 수 있는 일을 넓히면서 호출할 수 있는 타입을 좁힌다고 했습니다. 반대 방향도 봐야 합니다. 구체 타입을 타입 자리로 바꾸면 호출할 수 있는 타입이 **넓어지고**, 넓어진 범위 안에 받으면 안 되는 타입이 있을 수 있습니다.
+
+    B가 얻은 것은 없습니다. 부르는 곳이 하나이고 타입도 하나이므로, 실행 파일에 들어가는 함수는 A와 같습니다. 달라진 것은 읽는 사람이 만나는 시그니처입니다.
+
+    ```rust
+    fn total(items: &[LineItem]) -> u64
+
+    fn total<N, T>(items: &[LineItem<N, T>]) -> T
+    where
+        T: Copy + Default + Add<Output = T> + Mul<Output = T>,
+    ```
+
+    둘째 타입이 정말 필요해지면 그때 바꿉니다. 그때는 어떤 타입을 받을지가 정해져 있으므로 bound를 거기에 맞게 쓸 수 있습니다. 지금 일반화하면 필요한 범위를 모르는 채로 가장 넓은 bound를 쓰게 됩니다.
+
+    AI가 쓴 코드에는 요청하지 않은 일반화가 자주 들어 있습니다. 리뷰에서 `<T>`를 보면 **그 자리에 실제로 들어가는 타입을 세어 봅니다.** 하나라면 구체 타입으로 되돌리자고 하고, bound가 받아 주는 타입 가운데 문제가 되는 것을 하나 적어 줍니다.
+  en: |-
+    **A is right.** B added generality that was not needed, and in doing so removed something the type had been doing.
+
+    | | A | B |
+    |---|---|---|
+    | Types that may be `cents` | `u64` | every type that is `Copy + Default + Add + Mul` |
+    | `LineItem { cents: 0.1, quantity: 3.0 }` | does not compile | compiles. The total is `0.30000000000000004` |
+    | `LineItem { cents: -150, quantity: 4 }` | does not compile | compiles. The total is `-600` |
+    | Number of types really in use | one | one |
+
+    The first line of the requirements is the key. In A the rule "money is a `u64`, never computed in floats" **is kept by the type.** If someone puts `0.1` in, rustc stops it. B's `T` knows nothing of the rule. All its bounds say is "can be added and multiplied", and `f64` meets that.
+
+    This chapter said a bound widens what the body may do and narrows the types that can be passed. Look in the other direction too. Turning a concrete type into a type blank **widens** the types that can be passed, and the wider range may hold types that must not be accepted.
+
+    B gained nothing. With one caller and one type, the function that ends up in the executable is the one A gives. What changed is the signature a reader meets.
+
+    ```rust
+    fn total(items: &[LineItem]) -> u64
+
+    fn total<N, T>(items: &[LineItem<N, T>]) -> T
+    where
+        T: Copy + Default + Add<Output = T> + Mul<Output = T>,
+    ```
+
+    When a second type is really needed, change it then. By then the types to accept are known, and the bounds can be written to fit. Generalising now means writing the widest bounds without knowing the range that is needed.
+
+    AI-written code often contains generalisation nobody asked for. On seeing a `<T>` in a review, **count the types that really go into it.** If there is one, ask for the concrete type back, and write down one type the bounds admit that would be a problem.

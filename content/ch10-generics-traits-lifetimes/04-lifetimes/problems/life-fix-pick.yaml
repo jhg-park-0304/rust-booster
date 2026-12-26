@@ -1,0 +1,143 @@
+id: life-fix-pick
+kind: fix
+title:
+  ko: 결과가 빌리는 것만 묶기
+  en: Tying only what the result borrows
+prompt:
+  ko: |-
+    `pick`은 `primary`가 비어 있으면 `fallback`을, 아니면 `primary`를 돌려줍니다. `log_prefix`는 로그를 찍는 데만 쓰입니다. 이 코드는 컴파일되지 않습니다. `pick`의 시그니처에 lifetime을 적어서 아래 내용이 출력되게 하세요. `main`과 `pick`의 본문은 바꾸지 않고, 문자열을 복사하지도 않습니다.
+  en: |-
+    `pick` returns `fallback` when `primary` is empty and `primary` otherwise. `log_prefix` is used only for logging. This code does not compile. Write lifetimes into the signature of `pick` so that the program prints the output below. Do not change `main` or the body of `pick`, and do not copy any string.
+code: |
+  fn pick(primary: &str, fallback: &str, log_prefix: &str) -> &str {
+      println!("{log_prefix}: choosing");
+      if primary.is_empty() {
+          fallback
+      } else {
+          primary
+      }
+  }
+
+  fn main() {
+      let primary = String::from("");
+      let fallback = String::from("untitled");
+      let chosen;
+      {
+          let prefix = String::from("pick");
+          chosen = pick(&primary, &fallback, &prefix);
+      }
+      println!("{chosen}");
+  }
+starter:
+  error: E0106
+expect:
+  stdout: |
+    pick: choosing
+    untitled
+solution: |
+  fn pick<'a>(primary: &'a str, fallback: &'a str, log_prefix: &str) -> &'a str {
+      println!("{log_prefix}: choosing");
+      if primary.is_empty() {
+          fallback
+      } else {
+          primary
+      }
+  }
+
+  fn main() {
+      let primary = String::from("");
+      let fallback = String::from("untitled");
+      let chosen;
+      {
+          let prefix = String::from("pick");
+          chosen = pick(&primary, &fallback, &prefix);
+      }
+      println!("{chosen}");
+  }
+require:
+  - pattern: 'chosen = pick\(&primary, &fallback, &prefix\);\s*\}\s*println!\("\{chosen\}"\);'
+    message:
+      ko: "`main`은 바꾸지 마세요. `chosen`은 안쪽 scope가 끝난 뒤에 출력되어야 합니다."
+      en: "Leave `main` as it is. `chosen` must be printed after the inner scope has ended."
+forbid:
+  - pattern: '-> String|to_string\(\)|to_owned\(\)|\.clone\(\)|String::from\(primary|String::from\(fallback'
+    message:
+      ko: "문자열을 복사하지 말고, 빌린 `&str`을 그대로 돌려주세요."
+      en: "Do not copy the string. Return the borrowed `&str` as it is."
+  - pattern: "'static"
+    message:
+      ko: "`'static`은 쓰지 않습니다. 인자에서 빌려 온 것임을 lifetime으로 적으세요."
+      en: "Do not use `'static`. Write, with a lifetime, that the result is borrowed from the arguments."
+explain:
+  ko: |-
+    결과가 될 수 있는 두 인자에만 `'a`를 붙입니다.
+
+    ```rust
+    fn pick<'a>(primary: &'a str, fallback: &'a str, log_prefix: &str) -> &'a str {
+    ```
+
+    | 인자 | 본문에서 하는 일 | lifetime |
+    |---|---|---|
+    | `primary` | 돌려줄 수 있다 | `&'a str` |
+    | `fallback` | 돌려줄 수 있다 | `&'a str` |
+    | `log_prefix` | 출력만 한다. 돌려주지 않는다 | `&str`. `'a`를 붙이지 않는다 |
+
+    원래 코드의 에러는 E0106이고, rustc는 이렇게 고치라고 제안합니다.
+
+    ```rust
+    fn pick<'a>(primary: &'a str, fallback: &'a str, log_prefix: &'a str) -> &'a str {
+    ```
+
+    세 인자 모두에 `'a`를 붙이는 것입니다. 그대로 따르면 `pick`은 컴파일되고, 에러가 `main`으로 옮겨 갑니다.
+
+    ```text
+    error[E0597]: `prefix` does not live long enough
+    16 |         chosen = pick(&primary, &fallback, &prefix);
+       |                                            ^^^^^^^ borrowed value does not live long enough
+    17 |     }
+       |     - `prefix` dropped here while still borrowed
+    18 |     println!("{chosen}");
+       |                ------ borrow later used here
+    ```
+
+    `log_prefix`에 `'a`를 붙이면 "결과는 `log_prefix`를 빌린 것일 수도 있다"고 약속한 것이 됩니다. 그러면 `main`은 `prefix`를 `chosen`만큼 오래 살려 둬야 하는데, `prefix`는 17번째 줄에서 사라집니다. 본문은 `log_prefix`를 돌려주지 않으므로 이 제약은 근거가 없습니다.
+
+    rustc의 제안은 시그니처만 보고 만든 것입니다. 어느 인자가 결과로 나가는지는 본문을 읽은 사람이 정해야 합니다. E0106의 도움말을 그대로 붙여 넣은 코드는 컴파일되지만, 그 함수를 부르는 쪽에 필요 없는 제약을 남깁니다. 이 문제처럼 호출하는 쪽이 바로 걸리면 알게 되고, 지금 걸리는 호출이 없으면 아무도 모른 채 남습니다.
+
+    lifetime을 적을 때 묻는 것은 하나입니다. **돌려주는 reference는 어느 인자에서 올 수 있는가.** 그 인자들에만 반환 타입과 같은 `'a`를 붙입니다.
+  en: |-
+    Put `'a` only on the two arguments that can be the result.
+
+    ```rust
+    fn pick<'a>(primary: &'a str, fallback: &'a str, log_prefix: &str) -> &'a str {
+    ```
+
+    | Argument | What the body does with it | Lifetime |
+    |---|---|---|
+    | `primary` | may return it | `&'a str` |
+    | `fallback` | may return it | `&'a str` |
+    | `log_prefix` | only prints it. Never returns it | `&str`, with no `'a` |
+
+    The error in the original code is E0106, and rustc suggests this fix.
+
+    ```rust
+    fn pick<'a>(primary: &'a str, fallback: &'a str, log_prefix: &'a str) -> &'a str {
+    ```
+
+    That is `'a` on all three arguments. Follow it and `pick` compiles, and the error moves into `main`.
+
+    ```text
+    error[E0597]: `prefix` does not live long enough
+    16 |         chosen = pick(&primary, &fallback, &prefix);
+       |                                            ^^^^^^^ borrowed value does not live long enough
+    17 |     }
+       |     - `prefix` dropped here while still borrowed
+    18 |     println!("{chosen}");
+       |                ------ borrow later used here
+    ```
+
+    An `'a` on `log_prefix` promises that "the result may borrow `log_prefix`". Then `main` has to keep `prefix` alive as long as `chosen`, and `prefix` goes away on line 17. The body never returns `log_prefix`, so the constraint has no basis.
+
+    rustc's suggestion was made from the signature alone. Which arguments go out as the result has to be decided by someone who read the body. Code with the help for E0106 pasted in compiles, and leaves a needless constraint on the callers of that function. When a caller is caught at once, as in this problem, you find out; when no present call is caught, it stays there unknown to anyone.
+
+    Writing lifetimes comes down to one question: **which arguments can the returned reference come from?** Put the `'a` of the return type on those arguments and no others.

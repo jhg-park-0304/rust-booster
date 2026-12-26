@@ -1,0 +1,106 @@
+id: lstruct-trace-word
+kind: trace
+title:
+  ko: 가장 긴 단어와 그 위치
+  en: The longest word and its position
+prompt:
+  ko: |-
+    `longest_word`는 가장 긴 단어와 그 단어가 몇 번째인지를 `Longest`에 담아 돌려줍니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    `longest_word` returns the longest word and its position, held in a `Longest`. Write this program's output.
+notes:
+  ko: |-
+    - `text.split(' ')`는 빈칸마다 잘라서 조각을 하나씩 내줍니다. 빈 문자열을 자르면 빈 조각 하나가 나옵니다.
+    - `Longest { word, position }`은 `Longest { word: word, position: position }`을 줄여 쓴 것입니다.
+  en: |-
+    - `text.split(' ')` cuts at every space and yields the pieces one by one. Splitting an empty string yields one empty piece.
+    - `Longest { word, position }` is short for `Longest { word: word, position: position }`.
+code: |
+  struct Longest<'a> {
+      word: &'a str,
+      position: usize,
+  }
+
+  fn longest_word<'a>(text: &'a str) -> Longest<'a> {
+      let mut best = Longest {
+          word: "",
+          position: 0,
+      };
+      let mut position = 0;
+      for word in text.split(' ') {
+          position += 1;
+          if word.len() > best.word.len() {
+              best = Longest { word, position };
+          }
+      }
+      best
+  }
+
+  fn main() {
+      let text = String::from("a quick brown fox jumped");
+      let found = longest_word(&text);
+      println!("{} {}", found.word, found.position);
+      let short = longest_word("to be or");
+      println!("{} {}", short.word, short.position);
+      println!("{}", longest_word("").position);
+  }
+expect:
+  stdout: |
+    jumped 5
+    to 1
+    0
+explain:
+  ko: |-
+    첫 호출입니다.
+
+    | 차례 | `word` | 길이 | `best.word`의 길이 | `best` |
+    |---|---|---|---|---|
+    | 1 | `a` | 1 | 0 | `a`, 1 |
+    | 2 | `quick` | 5 | 1 | `quick`, 2 |
+    | 3 | `brown` | 5 | 5 | 그대로 |
+    | 4 | `fox` | 3 | 5 | 그대로 |
+    | 5 | `jumped` | 6 | 5 | `jumped`, 5 |
+
+    둘째 호출의 세 단어는 길이가 모두 2입니다. 조건이 `>`이므로 같은 길이는 `best`를 바꾸지 않고, 처음 만난 `to`가 남습니다. 셋째 호출은 빈 조각 하나를 받습니다. 길이 0은 0보다 크지 않으므로 `best`는 처음 그대로이고, `position`은 0입니다.
+
+    lifetime은 출력에 아무 영향을 주지 않습니다. 영향을 주는 곳은 이 코드가 **컴파일되는 이유**입니다.
+
+    | 코드 | 들어가는 reference | 유효한 기간 |
+    |---|---|---|
+    | `word: ""` (8번째 줄) | 문자열 literal | `'static`. 프로그램이 끝날 때까지 |
+    | `Longest { word, position }` (15번째 줄) | `text`의 조각 | `'a`. `text`가 유효한 동안 |
+
+    `best`의 타입은 `Longest<'a>`인데 처음에는 `'static`인 `""`가 들어갑니다. 더 오래 유효한 reference는 더 짧은 기간이 필요한 자리에 넣을 수 있으므로 문제가 없습니다. 반대 방향은 안 됩니다.
+
+    `text.split(' ')`가 내주는 조각은 새 문자열이 아니라 `text`의 일부를 가리키는 `&str`입니다. 그래서 함수가 끝난 뒤에도 유효하고, `Longest<'a>`에 담아 돌려줄 수 있습니다. 이 함수는 문자열을 한 글자도 복사하지 않습니다.
+
+    시그니처 `fn longest_word<'a>(text: &'a str) -> Longest<'a>`는 "결과는 `text`를 빌리고 있다"고 말합니다. `found`를 쓰는 동안 `text`는 바꿀 수 없습니다. 인자가 하나이므로 `fn longest_word(text: &str) -> Longest<'_>`라고 써도 같은 뜻입니다. `'_`는 "여기에 lifetime이 있고 생략 규칙이 채운다"는 표시입니다.
+
+    리뷰할 점이 하나 있습니다. 빈 입력에 대해 이 함수는 `word: ""`, `position: 0`을 돌려줍니다. 위치는 1부터 세므로 0은 "없다"는 뜻의 특별한 값입니다. 6장과 9장에서 본 대로 호출하는 쪽이 그 약속을 잊으면 버그가 됩니다. `Option<Longest<'a>>`를 돌려주면 "없다"가 타입에 보입니다.
+  en: |-
+    The first call:
+
+    | Turn | `word` | Length | Length of `best.word` | `best` |
+    |---|---|---|---|---|
+    | 1 | `a` | 1 | 0 | `a`, 1 |
+    | 2 | `quick` | 5 | 1 | `quick`, 2 |
+    | 3 | `brown` | 5 | 5 | unchanged |
+    | 4 | `fox` | 3 | 5 | unchanged |
+    | 5 | `jumped` | 6 | 5 | `jumped`, 5 |
+
+    The three words of the second call all have length 2. The condition is `>`, so an equal length does not replace `best`, and the first one met, `to`, stays. The third call receives one empty piece. A length of 0 is not greater than 0, so `best` is as it started and `position` is 0.
+
+    Lifetimes have no effect on the output. Where they matter is in **why this code compiles.**
+
+    | Code | The reference going in | Valid for |
+    |---|---|---|
+    | `word: ""` (line 8) | a string literal | `'static`. Until the program ends |
+    | `Longest { word, position }` (line 15) | a piece of `text` | `'a`. While `text` is valid |
+
+    The type of `best` is `Longest<'a>`, and at first a `'static` `""` goes in. A reference valid for longer may go where a shorter span is needed, so there is no problem. The other direction is not allowed.
+
+    The pieces `text.split(' ')` yields are not new strings but `&str`s pointing at parts of `text`. So they stay valid after the function ends, and can be returned inside a `Longest<'a>`. This function does not copy a single character.
+
+    The signature `fn longest_word<'a>(text: &'a str) -> Longest<'a>` says "the result borrows `text`". While `found` is in use, `text` cannot be changed. With one argument, `fn longest_word(text: &str) -> Longest<'_>` means the same. `'_` marks "there is a lifetime here, and the elision rules fill it in".
+
+    One thing to raise in review: for empty input this function returns `word: ""` and `position: 0`. Positions count from 1, so 0 is a special value meaning "none". As chapters 6 and 9 showed, a caller that forgets that convention has a bug. Returning an `Option<Longest<'a>>` puts "none" in the type.

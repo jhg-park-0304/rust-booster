@@ -1,0 +1,103 @@
+id: trait-trace-default
+kind: trace
+title:
+  ko: 같은 method, 다른 본문
+  en: One method, different bodies
+prompt:
+  ko: |-
+    `Post`와 `Article`이 `Summary`를 구현합니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    `Post` and `Article` implement `Summary`. Write this program's output.
+notes:
+  ko: |-
+    - `trait Summary { ... }` 안에서 세미콜론으로 끝나는 `fn author(&self) -> String;`은 구현하는 타입이 반드시 써야 하는 method입니다.
+    - 본문이 있는 `fn summarize(&self) -> String { ... }`은 타입이 쓰지 않았을 때 쓰이는 default method입니다.
+  en: |-
+    - Inside `trait Summary { ... }`, `fn author(&self) -> String;` ending in a semicolon is a method an implementing type must write.
+    - `fn summarize(&self) -> String { ... }` with a body is a default method, used when the type does not write its own.
+code: |
+  trait Summary {
+      fn author(&self) -> String;
+
+      fn summarize(&self) -> String {
+          format!("(Read more from {}...)", self.author())
+      }
+  }
+
+  struct Post {
+      username: String,
+      text: String,
+  }
+
+  struct Article {
+      title: String,
+      writer: String,
+  }
+
+  impl Summary for Post {
+      fn author(&self) -> String {
+          format!("@{}", self.username)
+      }
+  }
+
+  impl Summary for Article {
+      fn author(&self) -> String {
+          self.writer.clone()
+      }
+
+      fn summarize(&self) -> String {
+          format!("{}, by {}", self.title, self.author())
+      }
+  }
+
+  fn main() {
+      let post = Post {
+          username: String::from("ferris"),
+          text: String::from("hello"),
+      };
+      let article = Article {
+          title: String::from("Traits"),
+          writer: String::from("Ann"),
+      };
+      println!("{}", post.summarize());
+      println!("{}", article.summarize());
+      println!("{} {}", post.author(), post.text);
+  }
+expect:
+  stdout: |
+    (Read more from @ferris...)
+    Traits, by Ann
+    @ferris hello
+explain:
+  ko: |-
+    | 호출 | 실행되는 본문 | 그 안에서 부르는 `author()` | 결과 |
+    |---|---|---|---|
+    | `post.summarize()` | trait의 default (4번째 줄) | `Post`의 것 (20번째 줄) | `(Read more from @ferris...)` |
+    | `article.summarize()` | `Article`의 것 (30번째 줄) | `Article`의 것 (26번째 줄) | `Traits, by Ann` |
+    | `post.author()` | `Post`의 것 | | `@ferris` |
+
+    `Post`는 `summarize`를 쓰지 않았으므로 trait에 적힌 본문이 실행됩니다. 그 본문은 `self.author()`를 부르고, `self`가 `Post`이므로 `Post`의 `author`가 불립니다. trait을 쓴 사람은 `Post`가 있는지도 몰랐지만, default 본문은 `Post`의 method를 부릅니다.
+
+    `Article`은 `summarize`를 직접 썼으므로 trait의 본문은 쓰이지 않습니다. 출력에 `(Read more ...)`가 없습니다.
+
+    `post.summarize()`와 `article.summarize()`는 같은 이름이지만 실행되는 줄이 다릅니다. 리뷰에서 trait method 호출을 보면 **그 타입의 `impl`에 그 method가 적혀 있는지**부터 확인합니다. 적혀 있으면 그 본문이고, 없으면 trait의 default 본문입니다.
+
+    default method는 필수 method에 기댑니다. 이 trait에서 타입이 반드시 써야 하는 것은 `author` 하나이고, `summarize`의 기본 동작은 `author`의 결과로 만들어집니다. `Post`의 `author`가 `@`를 붙이므로 default 출력에도 `@`가 들어갑니다. 필수 method의 결과가 어디에 쓰이는지를 알아야 그 method를 올바르게 구현할 수 있습니다.
+
+    반대 방향은 안 됩니다. 타입이 쓴 `summarize` 안에서 "trait의 default 본문을 불러서 거기에 덧붙이기"는 할 수 없습니다. Python의 `super().summarize()`에 해당하는 것이 없습니다. 덮어쓰면 default 본문은 그 타입에서 사라집니다.
+  en: |-
+    | Call | The body that runs | The `author()` it calls | Result |
+    |---|---|---|---|
+    | `post.summarize()` | the trait's default (line 4) | `Post`'s (line 20) | `(Read more from @ferris...)` |
+    | `article.summarize()` | `Article`'s (line 30) | `Article`'s (line 26) | `Traits, by Ann` |
+    | `post.author()` | `Post`'s | | `@ferris` |
+
+    `Post` did not write `summarize`, so the body in the trait runs. That body calls `self.author()`, and since `self` is a `Post`, `Post`'s `author` is called. Whoever wrote the trait did not even know `Post` existed, and the default body calls `Post`'s method.
+
+    `Article` wrote its own `summarize`, so the trait's body is not used. There is no `(Read more ...)` in its output.
+
+    `post.summarize()` and `article.summarize()` share a name and run different lines. On seeing a trait method call in a review, first check **whether the method is written in that type's `impl`.** If it is, that body runs; if not, the trait's default body does.
+
+    A default method leans on the required ones. The only thing a type must write for this trait is `author`, and the default behaviour of `summarize` is built from what `author` returns. `Post`'s `author` adds an `@`, so the `@` is in the default output too. Implementing a required method correctly takes knowing where its result is used.
+
+    The other direction is not available. A type's own `summarize` cannot "call the trait's default body and add to it". There is no counterpart of Python's `super().summarize()`. Once overridden, the default body is gone for that type.

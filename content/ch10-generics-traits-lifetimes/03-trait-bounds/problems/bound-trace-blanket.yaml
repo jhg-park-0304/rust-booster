@@ -1,0 +1,112 @@
+id: bound-trace-blanket
+kind: trace
+title:
+  ko: 모든 타입에 붙는 method
+  en: A method attached to every type
+prompt:
+  ko: |-
+    이 프로그램에는 `impl` 블록이 하나뿐입니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    This program has a single `impl` block. Write this program's output.
+notes:
+  ko: |-
+    - `impl<T: Display> Loud for T`는 "`Display`를 구현한 모든 타입 `T`에 `Loud`를 구현한다"는 뜻입니다.
+    - `.to_uppercase()`는 글자를 모두 대문자로 바꾼 새 `String`을 돌려줍니다.
+  en: |-
+    - `impl<T: Display> Loud for T` means "`Loud` is implemented for every type `T` that implements `Display`".
+    - `.to_uppercase()` returns a new `String` with every letter in upper case.
+code: |
+  use std::fmt::Display;
+
+  trait Loud {
+      fn loud(&self) -> String;
+  }
+
+  impl<T: Display> Loud for T {
+      fn loud(&self) -> String {
+          format!("{}!", self).to_uppercase()
+      }
+  }
+
+  fn main() {
+      println!("{}", 42.loud());
+      println!("{}", "hi".loud());
+      println!("{}", 2.5.loud());
+      println!("{}", true.loud());
+      let name = String::from("ferris");
+      println!("{} {}", name.loud(), name);
+  }
+expect:
+  stdout: |
+    42!
+    HI!
+    2.5!
+    TRUE!
+    FERRIS! ferris
+explain:
+  ko: |-
+    | 호출 | `self`의 타입 | `format!("{}!", self)` | 대문자로 |
+    |---|---|---|---|
+    | `42.loud()` | `i32` | `42!` | `42!` |
+    | `"hi".loud()` | `&str` | `hi!` | `HI!` |
+    | `2.5.loud()` | `f64` | `2.5!` | `2.5!` |
+    | `true.loud()` | `bool` | `true!` | `TRUE!` |
+    | `name.loud()` | `String` | `ferris!` | `FERRIS!` |
+
+    `i32`, `f64`, `bool`, `String` 어디에도 `loud`를 구현한다고 따로 적지 않았습니다. 7번째 줄의 `impl` 하나가 `Display`를 구현한 모든 타입에 `Loud`를 줍니다. 이런 `impl`을 blanket impl이라고 합니다.
+
+    ```rust
+    impl<T: Display> Loud for T
+    ```
+
+    | 부분 | 뜻 |
+    |---|---|
+    | `impl<T: Display>` | `Display`를 구현한 어떤 `T`에 대해서든 |
+    | `Loud for T` | 그 `T`에 `Loud`를 구현한다 |
+
+    본문은 `T`에 대해 `Display`라는 것만 압니다. 그래서 `{}`로 출력하는 일만 하고, 그것으로 충분합니다.
+
+    `loud`는 `&self`를 받으므로 값을 가져가지 않습니다. 마지막 줄에서 `name.loud()` 뒤에 `name`을 다시 쓸 수 있습니다.
+
+    앞 단원에서 `Money`에 `Display`만 구현했는데 `to_string()`이 된 것도 같은 구조입니다. 표준 라이브러리에 `impl<T: Display> ToString for T`가 있습니다.
+
+    blanket impl은 편리하고, 읽는 사람에게는 부담입니다.
+
+    - `42.loud()`를 보고 `i32`의 문서를 찾아도 `loud`는 없습니다. method는 trait에 있고, 그 trait의 `impl`은 `i32`라는 글자를 포함하지 않습니다.
+    - 이 trait이 scope에 있는 모든 파일에서, `Display`인 모든 값에 `.loud()`가 생깁니다. 나중에 어떤 타입이 자기만의 `loud` method를 만들면 같은 이름이 둘이 됩니다.
+    - `Loud`를 `Display`인 타입 하나에 따로 다르게 구현할 수 없습니다. 이미 blanket impl이 그 타입을 덮고 있어서 구현이 둘이 됩니다.
+
+    리뷰에서 `impl<T: ...> Trait for T`를 보면, 덮는 범위가 필요한 만큼인지 봅니다. 두세 타입에만 필요한 method라면 그 타입마다 `impl`을 쓰는 편이 찾기 쉽습니다.
+  en: |-
+    | Call | Type of `self` | `format!("{}!", self)` | In upper case |
+    |---|---|---|---|
+    | `42.loud()` | `i32` | `42!` | `42!` |
+    | `"hi".loud()` | `&str` | `hi!` | `HI!` |
+    | `2.5.loud()` | `f64` | `2.5!` | `2.5!` |
+    | `true.loud()` | `bool` | `true!` | `TRUE!` |
+    | `name.loud()` | `String` | `ferris!` | `FERRIS!` |
+
+    Nowhere is `loud` implemented for `i32`, `f64`, `bool` or `String` by name. The one `impl` on line 7 gives `Loud` to every type that implements `Display`. An `impl` like this is called a blanket impl.
+
+    ```rust
+    impl<T: Display> Loud for T
+    ```
+
+    | Part | Meaning |
+    |---|---|
+    | `impl<T: Display>` | for any `T` that implements `Display` |
+    | `Loud for T` | implement `Loud` for that `T` |
+
+    All the body knows about `T` is that it is `Display`. So printing with `{}` is all it does, and that is enough.
+
+    `loud` takes `&self`, so it does not take the value. On the last line `name` can be used again after `name.loud()`.
+
+    The previous lesson's `Money`, which got `to_string()` from implementing `Display` alone, has the same structure behind it. The standard library holds `impl<T: Display> ToString for T`.
+
+    A blanket impl is convenient, and a burden on the reader.
+
+    - Seeing `42.loud()` and looking up the documentation of `i32` finds no `loud`. The method is in a trait, and the `impl` of that trait does not contain the text `i32`.
+    - In every file where the trait is in scope, every value that is `Display` gains `.loud()`. If some type later makes a `loud` method of its own, there are two with the same name.
+    - `Loud` cannot be implemented differently for one particular `Display` type. The blanket impl already covers that type, so there would be two implementations.
+
+    On seeing `impl<T: ...> Trait for T` in a review, check that it covers no more than is needed. For a method wanted on two or three types, an `impl` for each of them is easier to find.

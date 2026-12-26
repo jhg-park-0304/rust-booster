@@ -1,0 +1,15 @@
+id: ch10
+number: 10
+title:
+  ko: Generic, Trait, Lifetime
+  en: Generics, Traits, and Lifetimes
+summary:
+  ko: 타입 자리를 비워 둔 코드(generic), 그 자리에 올 타입이 지켜야 할 약속(trait), reference가 얼마나 오래 유효한지의 표기(lifetime)를 읽는다. 세 가지 모두 시그니처에 적히므로, 본문을 읽기 전에 시그니처가 무엇을 약속하는지를 본다.
+  en: Read code with a type left blank (generics), the promises a type filling that blank must keep (traits), and the notation for how long a reference stays valid (lifetimes). All three are written in signatures, so look at what a signature promises before reading the body.
+lessons:
+  - 01-generics
+  - 02-traits
+  - 03-trait-bounds
+  - 04-lifetimes
+  - 05-lifetime-structs
+  - 06-review-lab

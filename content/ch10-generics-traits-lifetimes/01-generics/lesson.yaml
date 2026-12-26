@@ -1,0 +1,16 @@
+id: ch10-generics
+title:
+  ko: 타입 자리를 비워 둔 코드
+  en: Code with the type left blank
+book:
+  section: "10.1"
+  url: https://doc.rust-lang.org/book/ch10-01-syntax.html
+probes:
+  - gen-probe-largest
+problems:
+  - gen-trace-type-name
+  - gen-compile-mixed
+  - gen-trace-pair
+  - gen-compile-specific-impl
+  - gen-compile-first
+  - gen-fix-entry

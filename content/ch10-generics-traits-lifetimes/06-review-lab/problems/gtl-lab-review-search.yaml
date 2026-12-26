@@ -1,0 +1,325 @@
+id: gtl-lab-review-search
+kind: review
+title:
+  ko: 문서에서 줄 찾기
+  en: Finding lines in a document
+prompt:
+  ko: |-
+    AI가 작성한 코드입니다. 컴파일되고, 기존 테스트도 통과합니다. 기존 테스트는 검색어로 literal `"apple"`을 쓰고, 맞는 줄이 둘인 문서를 씁니다. 요구사항은 다음과 같습니다.
+
+    - `find`는 문서 `text`에서 `needle`이 든 줄을 찾는다. 검색어는 요청마다 사용자 입력으로 만들어지는 `String`이고, **검색이 끝나면 바로 버린다.** 결과는 그 뒤 화면을 그릴 때까지 쓴다.
+    - 검색어에 맞는 줄이 하나도 없는 것은 흔하고 정상적인 일이다.
+    - `longest`는 맞은 줄 가운데 **길이가 가장 긴 줄**을 돌려준다. 화면의 가로 폭을 정하는 데 쓴다.
+    - `label`은 로그에 찍을 이름이다. 문자열일 때도 있고 요청 번호일 때도 있다.
+
+    리뷰 코멘트를 작성하세요. 문제마다 어느 줄인지, 왜 문제인지, 어떻게 고칠지를 씁니다.
+  en: |-
+    An AI wrote this code. It compiles and passes the existing test. The existing test uses the literal `"apple"` as its search term and a document with two matching lines. The requirements are:
+
+    - `find` finds the lines of the document `text` that contain `needle`. The search term is a `String` built from user input for each request and **dropped as soon as the search is done.** The results are used after that, until the screen is drawn.
+    - A search term that matches no line is common and normal.
+    - `longest` returns **the longest** of the matched lines by length. It is used to set the width of the screen.
+    - `label` is a name to print in the log. Sometimes it is a string and sometimes a request number.
+
+    Write your review comments. For each problem say which line, why it is a problem, and how to fix it.
+notes:
+  ko: |-
+    - `text.lines()`는 `text`를 줄마다 잘라서 `&str`을 하나씩 내줍니다. 각 `&str`은 `text`의 일부를 가리킵니다.
+    - `line.contains(needle)`은 `line` 안에 `needle`이 있으면 `true`입니다.
+  en: |-
+    - `text.lines()` cuts `text` at each line break and yields `&str`s one by one. Each `&str` points at a part of `text`.
+    - `line.contains(needle)` is `true` when `needle` occurs in `line`.
+code: |
+  use std::fmt::Display;
+
+  /// A line of the text that contains the needle.
+  #[derive(PartialEq, PartialOrd)]
+  struct Match<'a> {
+      line: &'a str,
+      number: usize,
+  }
+
+  /// Finds every line of `text` that contains `needle`.
+  fn find<'a, T: Display + Clone>(text: &'a str, needle: &'a str, label: T) -> Vec<Match<'a>> {
+      println!("searching {}", label.clone());
+      let mut found = Vec::new();
+      let mut number = 0;
+      for line in text.lines() {
+          number += 1;
+          if line.contains(needle) {
+              found.push(Match { line, number });
+          }
+      }
+      found
+  }
+
+  /// The longest matching line.
+  fn longest<'a>(matches: &[Match<'a>]) -> &'a str {
+      let mut best = &matches[0];
+      for m in matches {
+          if m > best {
+              best = m;
+          }
+      }
+      best.line
+  }
+harness: |
+  fn main() {
+      let text = String::from("apple pie\nplum tart\nbanana bread with apple\ncherry cake");
+      let matches = find(&text, "apple", "menu");
+      for m in &matches {
+          println!("{}: {}", m.number, m.line);
+      }
+      println!("{}", longest(&matches));
+  }
+expect:
+  stdout: |
+    searching menu
+    1: apple pie
+    3: banana bread with apple
+    banana bread with apple
+issues:
+  - id: derived-order-is-not-length
+    severity: major
+    lines: [4, 28]
+    title:
+      ko: "`m > best`는 길이가 아니라 글자 순서로 비교한다"
+      en: "`m > best` compares by alphabetical order, not by length"
+    detail:
+      ko: |-
+        28번째 줄의 `>`는 4번째 줄의 `derive(PartialOrd)`가 만든 비교다. derive한 순서는 field를 적힌 순서대로 비교하므로, `line`의 글자를 사전 순서로 먼저 비교하고 같을 때만 `number`를 본다. 길이는 어디에도 쓰이지 않는다. 맞은 줄이 `banana bread with apple`과 `zest of apple`이면 더 짧은 `zest of apple`이 돌아온다. 요구사항은 길이가 가장 긴 줄이다. 기존 테스트는 가장 긴 줄이 우연히 사전 순서로도 마지막이라 통과한다. `m.line.len() > best.len()`으로 길이를 직접 비교하고, 더 쓰이지 않는 derive는 지운다.
+      en: |-
+        The `>` on line 28 is the comparison made by `derive(PartialOrd)` on line 4. A derived ordering compares fields in the order written, so it compares the text of `line` in dictionary order first and looks at `number` only on a tie. Length is used nowhere. If the matched lines are `banana bread with apple` and `zest of apple`, the shorter `zest of apple` comes back. The requirement is the longest line by length. The existing test passes because its longest line happens to be last in dictionary order too. Compare lengths directly with `m.line.len() > best.len()`, and delete the derive, which is then unused.
+  - id: empty-matches-panic
+    severity: major
+    lines: [26]
+    title:
+      ko: 맞는 줄이 없으면 panic한다
+      en: It panics when no line matches
+    detail:
+      ko: |-
+        26번째 줄의 `matches[0]`은 `matches`가 비어 있으면 "index out of bounds"로 panic한다. 요구사항은 맞는 줄이 없는 것이 흔하고 정상적인 경우라고 한다. `find`가 빈 `Vec`를 돌려주고 그것을 `longest`에 넘기면 프로그램이 죽는다. 시그니처 `-> &'a str`은 언제나 줄 하나를 돌려준다고 약속하는데, 돌려줄 줄이 없을 수 있다. `Option<&'a str>`을 돌려주고 비어 있으면 `None`을 돌려준다.
+      en: |-
+        `matches[0]` on line 26 panics with "index out of bounds" when `matches` is empty. The requirements say that no matching line is a common, normal case. When `find` returns an empty `Vec` and it is passed to `longest`, the program dies. The signature `-> &'a str` promises a line every time, and there may be no line to give. Return an `Option<&'a str>`, with `None` for the empty case.
+  - id: needle-tied-to-result
+    severity: major
+    lines: [11]
+    title:
+      ko: "검색어에 `'a`가 붙어 있어서 검색어를 결과만큼 살려 둬야 한다"
+      en: "The search term carries `'a`, so it must be kept alive as long as the results"
+    detail:
+      ko: |-
+        11번째 줄에서 `needle: &'a str`은 결과의 `'a`와 같은 lifetime이다. 시그니처가 "결과는 `needle`을 빌린 것일 수 있다"고 약속하므로, 호출한 쪽은 결과를 쓰는 동안 `needle`을 버릴 수 없다. 요구사항은 검색어를 검색 직후에 버리고 결과를 그 뒤에 쓰는 것인데, 그렇게 쓰면 E0597 "`needle` does not live long enough"로 컴파일되지 않는다. 본문은 `text.lines()`에서 온 `line`만 `Match`에 넣고 `needle`은 넣지 않는다. 기존 테스트는 검색어가 literal이라 `'static`이어서 걸리지 않았다. `needle: &str`로 `'a`를 뗀다.
+      en: |-
+        On line 11, `needle: &'a str` has the same lifetime as the `'a` of the result. The signature promises that "the result may borrow `needle`", so the caller cannot drop `needle` while the results are in use. The requirement is to drop the search term right after the search and use the results afterwards, and code written that way fails to compile with E0597, "`needle` does not live long enough". The body puts only `line`, which comes from `text.lines()`, into a `Match`, never `needle`. The existing test was not caught because its search term is a literal and so `'static`. Take the `'a` off: `needle: &str`.
+  - id: clone-bound-unneeded
+    severity: minor
+    lines: [11, 12]
+    title:
+      ko: "`Clone` bound와 `label.clone()`이 필요 없다"
+      en: "The `Clone` bound and `label.clone()` are not needed"
+    detail:
+      ko: |-
+        12번째 줄은 `label`을 출력만 하는데 복제해서 출력한다. `println!`은 값을 빌려서 읽으므로 복제할 이유가 없다. 11번째 줄의 `Clone` bound는 이 `clone()` 때문에만 있고, `Display`이지만 `Clone`이 아닌 타입을 `label`로 넘길 수 없게 만든다. `label`이 `String`이면 검색할 때마다 문자열 복사가 한 번 생긴다. `println!("searching {label}")`으로 바꾸고 bound를 `Display`만 남긴다. 타입 자리의 이름을 다른 곳에서 쓰지 않으므로 `label: impl Display`로 써도 된다.
+      en: |-
+        Line 12 only prints `label`, and clones it to do so. `println!` reads a value through a borrow, so there is no reason to clone. The `Clone` bound on line 11 is there for this `clone()` alone, and it stops a type that is `Display` and not `Clone` from being passed as `label`. When `label` is a `String`, every search makes one string copy. Change it to `println!("searching {label}")` and leave `Display` as the only bound. The name of the type blank is used nowhere else, so `label: impl Display` would do too.
+decoys:
+  - id: found-dangles
+    severity: major
+    lines: [21]
+    title:
+      ko: "지역 변수 found를 돌려주므로 dangling이라는 지적"
+      en: "The claim that returning the local found is a dangling reference"
+    detail:
+      ko: |-
+        사실이 아니다. 21번째 줄은 `found`를 가리키는 reference가 아니라 `Vec` 자체를 돌려준다. 값의 소유권이 호출한 쪽으로 옮겨 간다. 안에 든 `Match`가 빌리고 있는 것은 `found`가 아니라 `text`이고, `text`는 호출한 쪽의 것이다. dangling은 지역 값을 가리키는 reference를 돌려줄 때 생기고, 그런 코드는 E0515로 컴파일되지 않는다.
+      en: |-
+        Not true. Line 21 returns the `Vec` itself, not a reference to `found`. Ownership of the value moves to the caller. What the `Match`es inside borrow is `text`, not `found`, and `text` belongs to the caller. Dangling comes from returning a reference to a local value, and such code fails to compile with E0515.
+  - id: line-dies-with-loop
+    severity: major
+    lines: [18]
+    title:
+      ko: "loop 변수 line은 loop가 끝나면 사라지므로 Match에 넣을 수 없다는 지적"
+      en: "The claim that the loop variable line is gone after the loop and cannot go into a Match"
+    detail:
+      ko: |-
+        사실이 아니다. `line`은 `&'a str`이고 `text`의 일부를 가리킨다. loop가 끝날 때 사라지는 것은 `line`이라는 변수이고, 그것이 가리키던 글자는 `text` 안에 그대로 있다. `Match`에 들어가는 것은 그 reference의 복사본이다. 이 코드는 그대로 컴파일되고, lifetime 검사를 통과했다는 것이 그 증거다.
+      en: |-
+        Not true. `line` is a `&'a str` pointing at part of `text`. What goes away when the loop ends is the variable `line`; the text it pointed at is still inside `text`. What goes into the `Match` is a copy of that reference. The code compiles as it is, and passing the lifetime check is the proof.
+  - id: number-starts-at-zero
+    severity: minor
+    lines: [14, 16]
+    title:
+      ko: "number가 0에서 시작해서 첫 줄의 번호가 0이 된다는 지적"
+      en: "The claim that number starts at 0, so the first line is numbered 0"
+    detail:
+      ko: |-
+        사실이 아니다. 16번째 줄의 `number += 1`이 18번째 줄에서 `number`를 쓰기 전에 실행된다. 첫 줄은 1번이고, 테스트의 출력 `1: apple pie`가 그것을 보여 준다.
+      en: |-
+        Not true. The `number += 1` on line 16 runs before `number` is used on line 18. The first line is number 1, as the test output `1: apple pie` shows.
+improved:
+  code: |
+    use std::fmt::Display;
+
+    /// A line of the text that contains the needle.
+    struct Match<'a> {
+        line: &'a str,
+        number: usize,
+    }
+
+    /// Finds every line of `text` that contains `needle`.
+    /// The matches borrow `text` only, so `needle` may be dropped after the call.
+    fn find<'a>(text: &'a str, needle: &str, label: impl Display) -> Vec<Match<'a>> {
+        println!("searching {label}");
+        let mut found = Vec::new();
+        let mut number = 0;
+        for line in text.lines() {
+            number += 1;
+            if line.contains(needle) {
+                found.push(Match { line, number });
+            }
+        }
+        found
+    }
+
+    /// The longest matching line, or `None` when nothing matched.
+    /// Among lines of the same length the first one wins.
+    fn longest<'a>(matches: &[Match<'a>]) -> Option<&'a str> {
+        if matches.is_empty() {
+            return None;
+        }
+        let mut best = matches[0].line;
+        for m in matches {
+            if m.line.len() > best.len() {
+                best = m.line;
+            }
+        }
+        Some(best)
+    }
+  harness: |
+    fn main() {
+        let text = String::from("apple pie\nplum tart\nbanana bread with apple\nzest of apple");
+        let matches;
+        {
+            let needle = String::from("apple");
+            matches = find(&text, &needle, "menu");
+        }
+        for m in &matches {
+            println!("{}: {}", m.number, m.line);
+        }
+        println!("{:?}", longest(&matches));
+        println!("{:?}", longest(&find(&text, "kiwi", 2)));
+    }
+  expect:
+    stdout: |
+      searching menu
+      1: apple pie
+      3: banana bread with apple
+      4: zest of apple
+      Some("banana bread with apple")
+      searching 2
+      None
+  note:
+    ko: |-
+      고친 코드의 `main`은 원래 코드로는 할 수 없던 세 가지를 합니다.
+
+      | 하는 일 | 원래 코드에서는 |
+      |---|---|
+      | 검색어를 안쪽 scope에서 만들고, 결과를 밖에서 쓴다 | E0597로 컴파일되지 않는다 |
+      | `zest of apple`이 맞은 줄에 들어 있다 | `longest`가 더 짧은 `zest of apple`을 돌려준다 |
+      | 맞는 줄이 없는 `"kiwi"`로 검색한다 | `longest`가 panic한다 |
+
+      세 문제 모두 **시그니처나 타입 정의에** 있었습니다.
+
+      | 원래 | 고친 것 | 바뀐 약속 |
+      |---|---|---|
+      | `needle: &'a str` | `needle: &str` | 결과는 `text`만 빌린다 |
+      | `-> &'a str` | `-> Option<&'a str>` | 돌려줄 줄이 없을 수 있다 |
+      | `#[derive(PartialEq, PartialOrd)]`와 `m > best` | `m.line.len() > best.len()` | "크다"는 길이가 길다는 뜻이다 |
+      | `T: Display + Clone` | `impl Display` | `label`은 출력만 한다 |
+
+      rustc는 원래 코드에서 아무것도 지적하지 않았습니다. 본문은 시그니처가 한 약속을 지키고 있었습니다. 약속이 요구사항과 달랐을 뿐입니다.
+
+      `Match`의 derive는 지웠습니다. `Match`끼리 비교하는 코드가 남아 있지 않고, 남겨 두면 누군가 다시 `>`를 쓸 수 있습니다. 필요해지면 그때 "무엇으로 비교하는가"를 정해서 구현합니다.
+
+      같은 길이가 여럿일 때 어느 줄이 돌아오는지는 요구사항에 없었습니다. 고친 코드는 처음 만난 줄을 돌려주고, 그 사실을 문서 주석에 적었습니다. 원래 코드는 그 경우 사전 순서로 뒤인 줄을 돌려줬는데, 의도한 것이 아니라 derive가 그렇게 만든 것이었습니다.
+    en: |-
+      The `main` of the fixed code does three things the original could not.
+
+      | What it does | With the original code |
+      |---|---|
+      | builds the search term in an inner scope and uses the results outside | does not compile: E0597 |
+      | has `zest of apple` among the matched lines | `longest` returns the shorter `zest of apple` |
+      | searches for `"kiwi"`, which matches nothing | `longest` panics |
+
+      All three problems were **in a signature or a type definition.**
+
+      | Before | After | The promise that changed |
+      |---|---|---|
+      | `needle: &'a str` | `needle: &str` | the result borrows `text` only |
+      | `-> &'a str` | `-> Option<&'a str>` | there may be no line to return |
+      | `#[derive(PartialEq, PartialOrd)]` with `m > best` | `m.line.len() > best.len()` | "greater" means longer |
+      | `T: Display + Clone` | `impl Display` | `label` is only printed |
+
+      rustc pointed at nothing in the original code. The body kept the promises its signatures made. The promises just differed from the requirements.
+
+      The derive on `Match` was deleted. No code compares one `Match` with another any more, and leaving it would let someone write `>` again. If it is needed some day, decide then what the comparison is by, and implement that.
+
+      Which line comes back when several share the greatest length was not in the requirements. The fixed code returns the first one met, and says so in the doc comment. The original returned the one later in dictionary order in that case, not by intent but because the derive made it so.
+explain:
+  ko: |-
+    이 코드의 문제는 넷이고, 그중 셋은 기존 테스트가 쓰지 않은 호출 방식에서만 드러납니다.
+
+    | 문제 | 드러나는 호출 | 기존 테스트가 통과한 이유 |
+    |---|---|---|
+    | 길이가 아니라 글자 순서로 비교한다 | 짧지만 사전 순서로 뒤인 줄이 맞을 때 | 가장 긴 줄이 사전 순서로도 마지막이었다 |
+    | 맞는 줄이 없으면 panic한다 | 빈 결과를 `longest`에 넘길 때 | 맞는 줄이 둘 있었다 |
+    | 검색어를 결과만큼 살려 둬야 한다 | 검색어가 결과보다 먼저 사라질 때 | 검색어가 literal이었다 |
+    | 필요 없는 `Clone` | `Clone`이 아닌 `label`을 넘길 때 | `label`이 `&str`이었다 |
+
+    **28번째 줄**이 가장 찾기 어렵습니다. `if m > best`는 "더 크면 바꾼다"로 읽히고, 함수 이름은 `longest`이므로 길이를 비교한다고 생각하기 쉽습니다. `>`가 무엇을 뜻하는지는 그 줄이 아니라 4번째 줄에 있습니다. `derive(PartialOrd)`는 field를 적힌 순서대로 비교하고, 첫 field는 `line: &str`이므로 문자열의 사전 순서입니다.
+
+    | 맞은 줄 | 길이 | 사전 순서 | 원래 코드가 돌려주는 것 |
+    |---|---|---|---|
+    | `apple pie`, `banana bread with apple` | 둘째가 길다 | 둘째가 뒤다 | 둘째. 우연히 맞다 |
+    | `banana bread with apple`, `zest of apple` | 첫째가 길다 | 둘째가 뒤다 | 둘째. **틀리다** |
+
+    **11번째 줄**은 실행해서는 찾을 수 없는 문제입니다. 틀린 결과를 내는 것이 아니라, 요구사항대로 쓴 호출이 컴파일되지 않습니다. `find`의 본문을 읽으면 `Match`에 들어가는 것은 `text.lines()`에서 온 `line`뿐입니다. `needle`은 `contains`에 넘겨 읽기만 합니다. 결과가 `needle`을 빌리지 않는데 시그니처는 빌린다고 말하고 있습니다. E0106의 도움말이 모든 reference에 같은 `'a`를 붙이라고 제안하므로, 이 모양은 AI가 쓴 코드와 급하게 고친 코드에 자주 나타납니다.
+
+    세 major 문제는 같은 방법으로 찾습니다. **시그니처와 타입 정의가 하는 약속을 요구사항 옆에 놓고 한 줄씩 맞춰 봅니다.**
+
+    | 요구사항 | 코드의 약속 |
+    |---|---|
+    | 검색어는 검색 직후에 버린다 | 결과는 검색어를 빌릴 수 있다 |
+    | 맞는 줄이 없을 수 있다 | `longest`는 언제나 줄 하나를 돌려준다 |
+    | 길이가 가장 긴 줄 | `Match`의 순서는 글자 순서다 |
+
+    틀린 주장도 확인해 둡니다. `found`를 돌려주는 것은 값을 옮기는 것이라 dangling이 아니고, `line`은 loop가 끝나도 `text` 안의 글자를 가리키며, 줄 번호는 1부터 셉니다. lifetime이 붙은 코드를 보면 "무언가 dangling일 것"이라고 짐작하기 쉽습니다. 이 코드가 컴파일된다는 사실이 dangling이 없다는 증거입니다. lifetime에서 리뷰어가 볼 것은 안전한지가 아니라 **약속이 필요 이상으로 좁지 않은지**입니다.
+  en: |-
+    This code has four problems, and three of them show only under ways of calling it that the existing test does not use.
+
+    | Problem | The call that shows it | Why the existing test passed |
+    |---|---|---|
+    | compares by alphabetical order, not length | a short line that is later in the dictionary matches | the longest line was also last in dictionary order |
+    | panics when no line matches | an empty result is passed to `longest` | two lines matched |
+    | the search term must live as long as the results | the term goes away before the results | the term was a literal |
+    | a needless `Clone` | a `label` that is not `Clone` is passed | `label` was a `&str` |
+
+    **Line 28** is the hardest to find. `if m > best` reads as "replace it if greater", and with the function named `longest` it is easy to think lengths are compared. What `>` means is not on that line but on line 4. `derive(PartialOrd)` compares fields in the order written, and the first field is `line: &str`, so it is the dictionary order of the strings.
+
+    | Matched lines | Length | Dictionary order | What the original returns |
+    |---|---|---|---|
+    | `apple pie`, `banana bread with apple` | the second is longer | the second is later | the second. Right by chance |
+    | `banana bread with apple`, `zest of apple` | the first is longer | the second is later | the second. **Wrong** |
+
+    **Line 11** is a problem that running the code cannot find. It gives no wrong result; a call written as the requirements say does not compile. Reading the body of `find`, the only thing that goes into a `Match` is `line`, which comes from `text.lines()`. `needle` is passed to `contains` and only read. The result does not borrow `needle`, and the signature says it does. The help for E0106 suggests the same `'a` on every reference, so this shape turns up often in AI-written code and in code fixed in a hurry.
+
+    The three major problems are found one way. **Set the promises made by the signatures and type definitions beside the requirements and match them line by line.**
+
+    | Requirement | The code's promise |
+    |---|---|
+    | the search term is dropped right after the search | the result may borrow the search term |
+    | there may be no matching line | `longest` always returns a line |
+    | the longest line by length | the order of `Match` is alphabetical |
+
+    Check the wrong claims too. Returning `found` moves a value and is not dangling; `line` still points at text inside `text` after the loop; line numbers count from 1. Faced with code full of lifetimes it is easy to guess that "something must dangle". That this code compiles is the proof that nothing does. What a reviewer looks for in lifetimes is not whether the code is safe but **whether the promise is narrower than it needs to be.**

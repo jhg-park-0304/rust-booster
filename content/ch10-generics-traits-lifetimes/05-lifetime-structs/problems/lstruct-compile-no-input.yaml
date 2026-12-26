@@ -1,0 +1,109 @@
+id: lstruct-compile-no-input
+kind: compile
+title:
+  ko: 인자 없이 &str 돌려주기
+  en: Returning a &str with no arguments
+prompt:
+  ko: |-
+    `default_name`은 인자를 받지 않고 문자열 literal을 돌려줍니다. 이 코드는 컴파일될까요? 컴파일되지 않는다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `default_name` takes no arguments and returns a string literal. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn default_name() -> &str {
+      "guest"
+  }
+
+  fn main() {
+      println!("{}", default_name());
+  }
+expect:
+  compiles: false
+  error: E0106
+  line: 1
+explain:
+  ko: |-
+    **컴파일되지 않습니다.** rustc는 1번째 줄의 `&str`을 가리키며 E0106 "missing lifetime specifier"라고 알립니다.
+
+    ```text
+    this function's return type contains a borrowed value, but there is no value
+    for it to be borrowed from
+    ```
+
+    생략 규칙은 인자의 lifetime을 결과에 옮겨 적는 규칙입니다. 인자에 reference가 하나도 없으면 옮길 것이 없습니다.
+
+    | 시그니처 | 인자의 reference | 결과의 lifetime |
+    |---|---|---|
+    | `fn first_word(text: &str) -> &str` | 하나 | 규칙 2가 채운다 |
+    | `fn announce(&self, message: &str) -> &str` | 둘, `&self` 포함 | 규칙 3이 채운다 |
+    | `fn default_name() -> &str` | 없다 | 채울 수 없다 |
+
+    본문은 안전합니다. 문자열 literal은 실행 파일 안에 들어 있어서 프로그램이 끝날 때까지 사라지지 않습니다. 그 사실을 적는 lifetime이 `'static`입니다.
+
+    ```rust
+    fn default_name() -> &'static str {
+        "guest"
+    }
+    ```
+
+    `&'static str`은 "프로그램이 끝날 때까지 유효한 `&str`"입니다. 호출한 쪽은 결과를 얼마든지 오래 들고 있을 수 있습니다. `'static`인 reference는 어떤 `'a`가 필요한 자리에도 넣을 수 있으므로, 이 함수의 결과를 `longest` 같은 함수에 그대로 넘길 수 있습니다.
+
+    rustc의 도움말은 `'static`을 제안하면서 조심하라고 덧붙입니다.
+
+    ```text
+    help: consider using the `'static` lifetime, but this is uncommon unless you're
+          returning a borrowed value from a `const` or a `static`
+    help: instead, you are more likely to want to return an owned value
+    ```
+
+    이 함수처럼 literal을 돌려주는 것이라면 `'static`이 맞습니다. 그렇지 않은 경우가 문제입니다. 함수 안에서 만든 `String`을 빌려 돌려주려다 E0106을 만나고, 도움말을 따라 `'static`을 붙이면 이번에는 E0515가 납니다. `'static`은 "이 값은 끝까지 산다"는 주장이고, 지역 변수는 그렇지 않습니다.
+
+    | 돌려주려는 것 | 맞는 반환 타입 |
+    |---|---|
+    | literal이나 상수 | `&'static str` |
+    | 인자의 일부 | `&str`. 생략 규칙이나 `'a`로 인자에 묶는다 |
+    | 함수 안에서 만든 값 | `String` |
+
+    인자 쪽에 `'static`이 붙은 것은 더 주의해서 봅니다. `fn register(name: &'static str)`은 literal만 받는 함수입니다. 실행 중에 만든 `String`에서 빌린 `&str`은 넘길 수 없습니다. lifetime 에러를 없애려고 인자에 `'static`을 붙인 코드는, 테스트에서는 literal을 넘기므로 통과하고 실제 입력을 넘기는 곳에서 컴파일되지 않습니다.
+  en: |-
+    **It does not compile.** rustc points at the `&str` on line 1 with E0106, "missing lifetime specifier".
+
+    ```text
+    this function's return type contains a borrowed value, but there is no value
+    for it to be borrowed from
+    ```
+
+    The elision rules copy lifetimes from the arguments to the result. With no reference among the arguments there is nothing to copy.
+
+    | Signature | References among the arguments | The result's lifetime |
+    |---|---|---|
+    | `fn first_word(text: &str) -> &str` | one | filled in by rule 2 |
+    | `fn announce(&self, message: &str) -> &str` | two, one being `&self` | filled in by rule 3 |
+    | `fn default_name() -> &str` | none | cannot be filled in |
+
+    The body is safe. A string literal sits inside the executable and does not go away until the program ends. The lifetime that states this is `'static`.
+
+    ```rust
+    fn default_name() -> &'static str {
+        "guest"
+    }
+    ```
+
+    `&'static str` is "a `&str` valid until the program ends". The caller may hold the result for as long as it likes. A `'static` reference fits wherever some `'a` is needed, so this function's result can be passed straight to a function like `longest`.
+
+    rustc's help suggests `'static` and adds a caution.
+
+    ```text
+    help: consider using the `'static` lifetime, but this is uncommon unless you're
+          returning a borrowed value from a `const` or a `static`
+    help: instead, you are more likely to want to return an owned value
+    ```
+
+    For a function returning a literal, like this one, `'static` is right. The trouble is the other cases. Someone tries to return a borrow of a `String` made inside the function, meets E0106, follows the help and adds `'static`, and now gets E0515. `'static` is a claim that "this value lives to the end", and a local variable does not.
+
+    | What is to be returned | The right return type |
+    |---|---|
+    | a literal or a constant | `&'static str` |
+    | part of an argument | `&str`, tied to the argument by the elision rules or an `'a` |
+    | a value made inside the function | `String` |
+
+    Look harder at a `'static` on an argument. `fn register(name: &'static str)` is a function that accepts literals only. A `&str` borrowed from a `String` made while running cannot be passed. Code that put `'static` on an argument to silence a lifetime error passes its tests, which pass literals, and fails to compile where real input is passed.

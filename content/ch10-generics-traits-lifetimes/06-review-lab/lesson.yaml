@@ -1,0 +1,13 @@
+id: ch10-review-lab
+title:
+  ko: 리뷰 실습
+  en: Review lab
+kind: lab
+book:
+  section: "10"
+  url: https://doc.rust-lang.org/book/ch10-00-generics.html
+problems:
+  - gtl-lab-compare-generic
+  - gtl-lab-compare-default
+  - gtl-lab-review-search
+  - gtl-lab-design-export

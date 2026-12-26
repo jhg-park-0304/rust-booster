@@ -1,0 +1,121 @@
+id: bound-probe-return-impl
+kind: compile
+title:
+  ko: 상황에 따라 다른 타입 돌려주기
+  en: Returning a different type by situation
+prompt:
+  ko: |-
+    `latest`는 속보가 있으면 `Article`을, 없으면 `Post`를 돌려주려 합니다. 둘 다 `Summary`를 구현했으므로 반환 타입을 `impl Summary`로 적었습니다. 이 코드는 컴파일될까요? 컴파일되지 않는다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `latest` is meant to return an `Article` when there is breaking news and a `Post` otherwise. Both implement `Summary`, so the return type is written as `impl Summary`. Does this code compile? If not, pick the line rustc points at.
+notes:
+  ko: |-
+    - `-> impl Summary`는 "`Summary`를 구현한 어떤 타입의 값을 돌려준다"는 뜻입니다.
+  en: |-
+    - `-> impl Summary` means "this returns a value of some type that implements `Summary`".
+code: |
+  trait Summary {
+      fn summarize(&self) -> String;
+  }
+
+  struct Post {
+      text: String,
+  }
+
+  struct Article {
+      title: String,
+  }
+
+  impl Summary for Post {
+      fn summarize(&self) -> String {
+          format!("post: {}", self.text)
+      }
+  }
+
+  impl Summary for Article {
+      fn summarize(&self) -> String {
+          format!("article: {}", self.title)
+      }
+  }
+
+  fn latest(breaking: bool) -> impl Summary {
+      if breaking {
+          Article {
+              title: String::from("Rust 2.0"),
+          }
+      } else {
+          Post {
+              text: String::from("nothing new"),
+          }
+      }
+  }
+
+  fn main() {
+      println!("{}", latest(true).summarize());
+      println!("{}", latest(false).summarize());
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 31
+explain:
+  ko: |-
+    **컴파일되지 않습니다.** rustc는 31번째 줄의 `Post { ... }`를 가리키며 E0308 "`if` and `else` have incompatible types"라고 알리고, "expected `Article`, found `Post`"라고 덧붙입니다.
+
+    `-> impl Summary`는 "`Summary`를 구현한 타입이면 아무거나, 그때그때"가 아닙니다. "`Summary`를 구현한 **한 가지** 타입이고, 그 이름은 알려 주지 않는다"입니다. rustc는 첫 갈래를 보고 그 타입을 `Article`로 정했고, 둘째 갈래의 `Post`는 맞지 않습니다.
+
+    `impl Trait`은 자리에 따라 타입을 정하는 쪽이 다릅니다.
+
+    | 자리 | 예 | 타입을 정하는 쪽 | 몇 가지 타입 |
+    |---|---|---|---|
+    | 인자 | `fn notify(item: &impl Summary)` | 호출하는 쪽 | 호출마다 달라도 된다 |
+    | 반환 | `fn latest() -> impl Summary` | 함수의 본문 | 하나 |
+
+    하나여야 하는 이유는 generic과 같습니다. `latest(true).summarize()`를 컴파일할 때 rustc는 돌려받는 값이 몇 바이트인지, 어느 `summarize`를 부를지를 정해야 합니다. `breaking`의 값은 실행해야 알 수 있으므로, 타입이 그 값에 따라 달라지면 컴파일할 때 정할 수 없습니다.
+
+    Python에서는 이 함수가 그대로 됩니다. 값이 자기 타입을 들고 다니고, `summarize`는 실행 중에 그 객체에서 찾습니다.
+
+    지금까지 배운 것으로 고치는 방법은 enum입니다.
+
+    ```rust
+    enum Latest {
+        Article(Article),
+        Post(Post),
+    }
+
+    fn latest(breaking: bool) -> Latest { ... }
+    ```
+
+    `Latest`는 타입 하나이고, 안에 무엇이 들었는지는 `match`로 봅니다. rustc의 도움말은 다른 방법인 `Box<dyn Summary>`를 제안합니다. 실행 중에 method를 찾아 부르는 방식이고 18장에서 다룹니다.
+
+    `-> impl Summary`가 숨긴 타입은 호출한 쪽에서도 쓸 수 없습니다. 함수가 실제로 `Post`를 돌려주더라도 `latest(false).text`는 E0609 "no field `text` on type `impl Summary`"입니다. 호출한 쪽이 아는 것은 "`summarize`를 부를 수 있다"뿐입니다. 그래서 함수를 쓴 쪽은 나중에 돌려주는 타입을 바꿔도 호출하는 코드를 깨뜨리지 않습니다.
+  en: |-
+    **It does not compile.** rustc points at `Post { ... }` on line 31 with E0308, "`if` and `else` have incompatible types", adding "expected `Article`, found `Post`".
+
+    `-> impl Summary` does not mean "any type implementing `Summary`, whichever comes up". It means "**one** type implementing `Summary`, whose name is not given". rustc settled that type as `Article` from the first branch, and the `Post` of the second does not fit.
+
+    Who settles the type of an `impl Trait` depends on where it is written.
+
+    | Position | Example | Who settles the type | How many types |
+    |---|---|---|---|
+    | argument | `fn notify(item: &impl Summary)` | the caller | may differ on each call |
+    | return | `fn latest() -> impl Summary` | the body of the function | one |
+
+    The reason it must be one is the reason behind generics. Compiling `latest(true).summarize()`, rustc has to settle how many bytes the returned value takes and which `summarize` to call. The value of `breaking` is known only by running, so a type that depended on it could not be settled at compile time.
+
+    In Python this function works as it stands. A value carries its own type, and `summarize` is looked up on the object while running.
+
+    With what has been covered so far, the fix is an enum.
+
+    ```rust
+    enum Latest {
+        Article(Article),
+        Post(Post),
+    }
+
+    fn latest(breaking: bool) -> Latest { ... }
+    ```
+
+    `Latest` is one type, and a `match` looks at what is inside. rustc's help suggests another way, `Box<dyn Summary>`. That finds the method while running, and it is covered in chapter 18.
+
+    The type hidden by `-> impl Summary` is out of reach for the caller too. Even where the function really returns a `Post`, `latest(false).text` is E0609, "no field `text` on type `impl Summary`". All the caller knows is "`summarize` can be called". That lets the author of the function change the returned type later without breaking the calling code.

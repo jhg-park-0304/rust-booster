@@ -1,0 +1,120 @@
+id: bound-compile-same-type
+kind: compile
+title:
+  ko: 요약 둘을 나란히
+  en: Two summaries side by side
+prompt:
+  ko: |-
+    `pair`는 `Summary`를 구현한 값 둘을 받아 요약을 나란히 적습니다. 이 코드는 컴파일될까요? 컴파일되지 않는다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `pair` takes two values that implement `Summary` and writes their summaries side by side. Does this code compile? If not, pick the line rustc points at.
+notes:
+  ko: |-
+    - `<T: Summary>`는 "`T` 자리에는 `Summary`를 구현한 타입만 올 수 있다"는 뜻입니다.
+  en: |-
+    - `<T: Summary>` means "only a type implementing `Summary` may go into `T`".
+code: |
+  trait Summary {
+      fn summarize(&self) -> String;
+  }
+
+  struct Post {
+      text: String,
+  }
+
+  struct Article {
+      title: String,
+  }
+
+  impl Summary for Post {
+      fn summarize(&self) -> String {
+          format!("post: {}", self.text)
+      }
+  }
+
+  impl Summary for Article {
+      fn summarize(&self) -> String {
+          format!("article: {}", self.title)
+      }
+  }
+
+  fn pair<T: Summary>(a: &T, b: &T) -> String {
+      format!("{} / {}", a.summarize(), b.summarize())
+  }
+
+  fn main() {
+      let post = Post {
+          text: String::from("hello"),
+      };
+      let reply = Post {
+          text: String::from("hi"),
+      };
+      let article = Article {
+          title: String::from("Traits"),
+      };
+      println!("{}", pair(&post, &reply));
+      println!("{}", pair(&post, &article));
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 40
+explain:
+  ko: |-
+    **컴파일되지 않습니다.** rustc는 40번째 줄의 `&article`을 가리키며 E0308 "expected `&Post`, found `&Article`"이라고 알립니다.
+
+    `Article`은 `Summary`를 구현했으므로 bound는 지킵니다. 걸린 것은 bound가 아니라 **글자**입니다. `a: &T, b: &T`는 같은 글자 `T`를 두 번 썼고, 같은 글자는 같은 타입입니다.
+
+    | 호출 | `a`에서 정해진 `T` | `b` | 결과 |
+    |---|---|---|---|
+    | `pair(&post, &reply)` | `Post` | `Post` | 된다 |
+    | `pair(&post, &article)` | `Post` | `Article` | **안 된다** |
+
+    두 인자의 타입이 달라도 되게 하려면 타입 자리가 둘이어야 합니다. 쓰는 방법은 둘이고 뜻은 같습니다.
+
+    ```rust
+    fn pair(a: &impl Summary, b: &impl Summary) -> String
+
+    fn pair<T: Summary, U: Summary>(a: &T, b: &U) -> String
+    ```
+
+    `impl Summary`는 쓸 때마다 이름 없는 타입 자리를 하나씩 새로 만듭니다. 위의 두 시그니처는 둘 다 40번째 줄을 받아들입니다.
+
+    | 시그니처 | `a`와 `b` |
+    |---|---|
+    | `fn pair<T: Summary>(a: &T, b: &T)` | 같은 타입이어야 한다 |
+    | `fn pair(a: &impl Summary, b: &impl Summary)` | 달라도 된다 |
+    | `fn pair<T: Summary, U: Summary>(a: &T, b: &U)` | 달라도 된다 |
+
+    어느 쪽이 맞는지는 함수가 하려는 일에 달려 있습니다. 요약을 나란히 적는 일에는 두 값이 같은 타입일 이유가 없으므로 둘째나 셋째가 맞습니다. 반대로 `largest<T: PartialOrd>(list: &[T])`처럼 값들을 서로 비교하는 함수는 같은 타입이어야 뜻이 있습니다.
+
+    리뷰에서 `impl Trait` 인자가 둘 이상인 시그니처와 `<T: Trait>`를 두 번 쓴 시그니처는 다르게 읽습니다. 앞의 것은 "각자 조건만 지키면 된다", 뒤의 것은 "조건을 지키는 같은 타입이어야 한다"입니다.
+  en: |-
+    **It does not compile.** rustc points at `&article` on line 40 with E0308, "expected `&Post`, found `&Article`".
+
+    `Article` implements `Summary`, so it meets the bound. What it ran into is not the bound but **the letter.** `a: &T, b: &T` writes the same letter `T` twice, and the same letter is the same type.
+
+    | Call | `T` as settled by `a` | `b` | Outcome |
+    |---|---|---|---|
+    | `pair(&post, &reply)` | `Post` | `Post` | works |
+    | `pair(&post, &article)` | `Post` | `Article` | **does not** |
+
+    For the two arguments to be allowed different types, there have to be two type blanks. There are two ways to write that, with one meaning.
+
+    ```rust
+    fn pair(a: &impl Summary, b: &impl Summary) -> String
+
+    fn pair<T: Summary, U: Summary>(a: &T, b: &U) -> String
+    ```
+
+    Each `impl Summary` written makes a fresh, unnamed type blank. Both signatures above accept line 40.
+
+    | Signature | `a` and `b` |
+    |---|---|
+    | `fn pair<T: Summary>(a: &T, b: &T)` | must be the same type |
+    | `fn pair(a: &impl Summary, b: &impl Summary)` | may differ |
+    | `fn pair<T: Summary, U: Summary>(a: &T, b: &U)` | may differ |
+
+    Which is right depends on what the function is for. Writing two summaries side by side gives no reason for the values to share a type, so the second or third is right. A function that compares values with each other, like `largest<T: PartialOrd>(list: &[T])`, only makes sense when they are of one type.
+
+    In a review, read a signature with two or more `impl Trait` arguments differently from one that uses `<T: Trait>` twice. The first says "each just has to meet the condition"; the second says "they must be the same type, one that meets the condition".

@@ -1,0 +1,17 @@
+id: ch10-lifetime-structs
+title:
+  ko: struct의 lifetime과 생략 규칙
+  en: Lifetimes in structs and the elision rules
+book:
+  section: "10.3"
+  url: https://doc.rust-lang.org/book/ch10-03-lifetime-syntax.html#lifetime-annotations-in-struct-definitions
+probes:
+  - lstruct-probe-elision
+problems:
+  - lstruct-compile-outlive
+  - lstruct-compile-method-self
+  - lstruct-compile-rest
+  - lstruct-compile-no-input
+  - lstruct-trace-word
+  - lstruct-trace-together
+  - lstruct-fix-line

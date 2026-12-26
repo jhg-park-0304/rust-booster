@@ -1,0 +1,117 @@
+id: bound-fix-count-above
+kind: fix
+title:
+  ko: 기준보다 큰 것 세기
+  en: Counting what is above a limit
+prompt:
+  ko: |-
+    `count_above`는 `limit`보다 큰 원소의 개수를 셉니다. `i32`로 쓰여 있어서 문자열의 배열로는 부를 수 없습니다. `count_above`를 generic 함수로 바꿔서 두 호출이 모두 되게 하세요. `main`은 바꾸지 않습니다.
+  en: |-
+    `count_above` counts the elements greater than `limit`. It is written for `i32`, so it cannot be called with an array of strings. Turn `count_above` into a generic function so that both calls work. Leave `main` as it is.
+code: |
+  fn count_above(list: &[i32], limit: i32) -> usize {
+      let mut count = 0;
+      for item in list {
+          if *item > limit {
+              count += 1;
+          }
+      }
+      count
+  }
+
+  fn main() {
+      let scores = [3, 8, 5];
+      let words = ["pear", "fig", "apple"];
+      println!("{}", count_above(&scores, 4));
+      println!("{}", count_above(&words, "kiwi"));
+  }
+starter:
+  error: E0308
+expect:
+  stdout: |
+    2
+    1
+solution: |
+  fn count_above<T: PartialOrd>(list: &[T], limit: T) -> usize {
+      let mut count = 0;
+      for item in list {
+          if *item > limit {
+              count += 1;
+          }
+      }
+      count
+  }
+
+  fn main() {
+      let scores = [3, 8, 5];
+      let words = ["pear", "fig", "apple"];
+      println!("{}", count_above(&scores, 4));
+      println!("{}", count_above(&words, "kiwi"));
+  }
+require:
+  - pattern: 'PartialOrd'
+    message:
+      ko: "본문이 `>`를 쓰므로 타입 자리에 `PartialOrd` bound가 필요합니다."
+      en: "The body uses `>`, so the type blank needs a `PartialOrd` bound."
+  - pattern: 'count_above\(&words, "kiwi"\)'
+    message:
+      ko: "`main`은 바꾸지 마세요."
+      en: "Leave `main` as it is."
+forbid:
+  - pattern: 'fn count_above_\w+|fn count_\w+_above'
+    message:
+      ko: "타입마다 함수를 따로 만들지 말고 generic 함수 하나로 푸세요."
+      en: "Do not make a separate function for each type. Solve it with one generic function."
+explain:
+  ko: |-
+    시그니처 한 줄만 바뀝니다. 본문은 그대로입니다.
+
+    ```rust
+    fn count_above<T: PartialOrd>(list: &[T], limit: T) -> usize {
+    ```
+
+    | 원래 | 바꾼 것 | 이유 |
+    |---|---|---|
+    | 선언 없음 | `<T: PartialOrd>` | 타입 자리를 선언하고, 본문이 `>`를 쓰므로 비교할 수 있는 타입으로 좁힌다 |
+    | `list: &[i32]` | `list: &[T]` | 원소의 타입이 자리가 된다 |
+    | `limit: i32` | `limit: T` | 기준은 원소와 같은 타입이어야 한다 |
+    | `-> usize` | 그대로 | 개수는 `T`와 상관없다 |
+
+    원래 코드의 에러는 15번째 줄이고, E0308 "arguments to this function are incorrect"입니다. `&[&str; 3]`과 `&str`을 넘겼는데 함수는 `&[i32]`와 `i32`를 받습니다. 이번에는 rustc의 도움말에 고칠 코드가 없습니다. 호출이 틀렸다고 볼지, 함수가 좁다고 볼지는 rustc가 정할 수 없기 때문입니다.
+
+    `<T>`만 쓰고 `PartialOrd`를 빼면 에러가 본문의 `*item > limit`으로 옮겨 갑니다. 이 장 첫 단원의 `largest`와 같은 에러입니다.
+
+    | 호출 | `T` | 센 것 | 결과 |
+    |---|---|---|---|
+    | `count_above(&scores, 4)` | `i32` | 8, 5 | 2 |
+    | `count_above(&words, "kiwi")` | `&str` | `"pear"` | 1 |
+
+    `list`와 `limit`에 같은 글자 `T`를 쓴 것이 이 시그니처가 하는 약속입니다. `count_above(&scores, "kiwi")`처럼 정수의 배열과 문자열 기준을 섞으면 컴파일되지 않습니다. 비교할 수 없는 것끼리 비교하는 호출을 시그니처가 막습니다.
+
+    함수가 하는 일이 "기준보다 큰 것을 센다"이고 그 일이 타입과 상관없으므로 generic으로 바꿀 만합니다. 반대로 `i32`에만 쓰이는 함수를 미리 generic으로 만들어 둘 필요는 없습니다. 둘째 타입이 실제로 나타났을 때 이 문제처럼 한 줄을 바꾸면 됩니다.
+  en: |-
+    Only the signature line changes. The body stays as it is.
+
+    ```rust
+    fn count_above<T: PartialOrd>(list: &[T], limit: T) -> usize {
+    ```
+
+    | Before | After | Why |
+    |---|---|---|
+    | no declaration | `<T: PartialOrd>` | declares the type blank and, since the body uses `>`, narrows it to types that can be compared |
+    | `list: &[i32]` | `list: &[T]` | the element type becomes the blank |
+    | `limit: i32` | `limit: T` | the limit has to be of the elements' type |
+    | `-> usize` | unchanged | a count has nothing to do with `T` |
+
+    The error in the original code is on line 15: E0308, "arguments to this function are incorrect". A `&[&str; 3]` and a `&str` were passed, and the function takes a `&[i32]` and an `i32`. This time rustc's help holds no code to paste. Whether the call is wrong or the function too narrow is not something rustc can decide.
+
+    Write `<T>` alone, without `PartialOrd`, and the error moves to `*item > limit` in the body. It is the error of `largest` in this chapter's first lesson.
+
+    | Call | `T` | Counted | Result |
+    |---|---|---|---|
+    | `count_above(&scores, 4)` | `i32` | 8, 5 | 2 |
+    | `count_above(&words, "kiwi")` | `&str` | `"pear"` | 1 |
+
+    Using the same letter `T` for `list` and `limit` is the promise this signature makes. Mixing an array of integers with a string limit, as in `count_above(&scores, "kiwi")`, does not compile. The signature blocks calls that would compare things that cannot be compared.
+
+    What the function does is "count what is above a limit", and that has nothing to do with the type, so making it generic is worthwhile. The other way round, there is no need to make a function generic in advance when it is used with `i32` only. When a second type really turns up, one line changes, as in this problem.

@@ -1,0 +1,118 @@
+id: trait-trace-derived-order
+kind: trace
+title:
+  ko: derive가 만든 순서
+  en: The ordering that derive made
+prompt:
+  ko: |-
+    `Player`와 `Level`은 `PartialOrd`를 derive했으므로 `>`로 비교할 수 있습니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    `Player` and `Level` derive `PartialOrd`, so they can be compared with `>`. Write this program's output.
+notes:
+  ko: |-
+    - `#[derive(PartialEq, PartialOrd)]`는 rustc에게 `==`와 `<`, `>`의 구현을 대신 써 달라는 표시입니다.
+  en: |-
+    - `#[derive(PartialEq, PartialOrd)]` asks rustc to write the implementations of `==` and of `<` and `>`.
+code: |
+  #[derive(PartialEq, PartialOrd)]
+  struct Player {
+      name: String,
+      score: u32,
+  }
+
+  #[derive(PartialEq, PartialOrd)]
+  enum Level {
+      High,
+      Medium,
+      Low,
+  }
+
+  fn main() {
+      let ann = Player {
+          name: String::from("ann"),
+          score: 90,
+      };
+      let bob = Player {
+          name: String::from("bob"),
+          score: 10,
+      };
+      let ann_later = Player {
+          name: String::from("ann"),
+          score: 95,
+      };
+      println!("{}", ann > bob);
+      println!("{}", ann_later > ann);
+      println!("{}", Level::High > Level::Low);
+      println!("{}", Level::Low > Level::Medium);
+  }
+expect:
+  stdout: |
+    false
+    true
+    false
+    true
+explain:
+  ko: |-
+    derive한 `PartialOrd`는 **정의에 적힌 순서**로 비교합니다.
+
+    | 타입 | 규칙 |
+    |---|---|
+    | struct | 첫 field를 비교한다. 같을 때만 다음 field로 넘어간다 |
+    | enum | 위에 적힌 variant가 작다 |
+
+    | 비교 | 첫 field `name` | 둘째 field `score` | 결과 |
+    |---|---|---|---|
+    | `ann > bob` | `"ann"`이 `"bob"`보다 앞이다 | 보지 않는다 | `false` |
+    | `ann_later > ann` | 같다 | 95가 90보다 크다 | `true` |
+
+    `ann`의 점수는 90이고 `bob`의 점수는 10인데 `ann > bob`은 거짓입니다. 점수는 비교에 쓰이지도 않았습니다. 이 `>`가 뜻하는 것은 "점수가 높다"가 아니라 "이름이 사전에서 뒤에 있다, 이름이 같으면 점수가 높다"입니다.
+
+    enum도 같습니다. `High`, `Medium`, `Low`의 순서로 적었으므로 `High`가 가장 작고 `Low`가 가장 큽니다.
+
+    | 비교 | 적힌 자리 | 결과 |
+    |---|---|---|
+    | `Level::High > Level::Low` | 첫째와 셋째 | `false` |
+    | `Level::Low > Level::Medium` | 셋째와 둘째 | `true` |
+
+    이름의 뜻과 반대입니다. rustc는 variant의 이름을 읽지 않습니다.
+
+    이 코드에는 컴파일 에러도 경고도 없습니다. derive는 언제나 같은 규칙으로 구현을 만들고, 그 규칙이 이 타입에 맞는지는 쓴 사람이 정해야 합니다. 리뷰에서 `derive(PartialOrd)`나 `derive(Ord)`를 보면 다음을 확인합니다.
+
+    - 이 타입에서 `>`가 무엇을 뜻해야 하는가. 그것이 field가 적힌 순서와 맞는가.
+    - field를 더하거나 순서를 바꾸는 변경인가. 그러면 `>`와 정렬의 결과가 바뀐다. 타입 정의만 바뀌고 비교하는 코드는 바뀌지 않으므로 diff에서 잘 보이지 않는다.
+
+    점수로 비교하려는 것이라면 derive에 맡기지 않고 `a.score > b.score`라고 쓰는 것이 분명합니다. enum은 작은 것부터 `Low`, `Medium`, `High`로 적습니다.
+
+    Python의 `@dataclass(order=True)`도 field를 적힌 순서대로 비교하므로 같은 함정이 있습니다.
+  en: |-
+    A derived `PartialOrd` compares in **the order written in the definition.**
+
+    | Type | Rule |
+    |---|---|
+    | struct | compare the first field. Move to the next field only when they are equal |
+    | enum | the variant written higher up is the smaller |
+
+    | Comparison | First field `name` | Second field `score` | Result |
+    |---|---|---|---|
+    | `ann > bob` | `"ann"` comes before `"bob"` | not looked at | `false` |
+    | `ann_later > ann` | equal | 95 is greater than 90 | `true` |
+
+    `ann` has a score of 90 and `bob` a score of 10, and `ann > bob` is false. The score was not even used. What this `>` means is not "has a higher score" but "has a name later in the dictionary, or the same name and a higher score".
+
+    The enum is the same. Written in the order `High`, `Medium`, `Low`, `High` is the smallest and `Low` the largest.
+
+    | Comparison | Position written | Result |
+    |---|---|---|
+    | `Level::High > Level::Low` | first and third | `false` |
+    | `Level::Low > Level::Medium` | third and second | `true` |
+
+    That is the opposite of what the names say. rustc does not read variant names.
+
+    This code has no compile error and no warning. `derive` always builds the implementation by the same rule, and whether the rule suits the type is for the author to decide. On seeing `derive(PartialOrd)` or `derive(Ord)` in a review, check these.
+
+    - What should `>` mean for this type, and does that agree with the order the fields are written in?
+    - Does the change add a field or reorder them? Then the results of `>` and of sorting change. Only the type definition changes and no comparing code does, so it is easy to miss in a diff.
+
+    If the comparison is meant to be by score, writing `a.score > b.score` is clearer than leaving it to `derive`. An enum is written smallest first: `Low`, `Medium`, `High`.
+
+    Python's `@dataclass(order=True)` also compares fields in the order written, so it holds the same trap.

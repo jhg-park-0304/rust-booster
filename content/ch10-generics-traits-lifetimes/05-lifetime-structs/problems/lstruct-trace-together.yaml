@@ -1,0 +1,110 @@
+id: lstruct-trace-together
+kind: trace
+title:
+  ko: 세 가지가 함께 있는 시그니처
+  en: A signature with all three
+prompt:
+  ko: |-
+    `longest_with_note`의 시그니처에는 lifetime, 타입 자리, trait bound가 모두 있습니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    The signature of `longest_with_note` has a lifetime, a type blank and a trait bound. Write this program's output.
+code: |
+  use std::fmt::Display;
+
+  fn longest_with_note<'a, T>(x: &'a str, y: &'a str, note: T) -> &'a str
+  where
+      T: Display,
+  {
+      println!("note: {note}");
+      if x.len() > y.len() {
+          x
+      } else {
+          y
+      }
+  }
+
+  fn main() {
+      let a = String::from("lifetimes");
+      let result;
+      {
+          let count = 3;
+          result = longest_with_note(&a, "traits", count);
+      }
+      println!("{result}");
+      println!("{}", longest_with_note("ab", "cd", "tie"));
+  }
+expect:
+  stdout: |
+    note: 3
+    lifetimes
+    note: tie
+    cd
+explain:
+  ko: |-
+    | 호출 | `T` | `note` 출력 | 길이 비교 | 결과 |
+    |---|---|---|---|---|
+    | `longest_with_note(&a, "traits", count)` | `i32` | `note: 3` | 9 > 6 | `lifetimes` |
+    | `longest_with_note("ab", "cd", "tie")` | `&str` | `note: tie` | 2 > 2는 거짓 | `cd` |
+
+    둘째 호출은 길이가 같습니다. 조건이 `>`이므로 `else`로 가서 `y`인 `cd`가 돌아옵니다.
+
+    시그니처를 조각으로 나눠 읽습니다.
+
+    ```rust
+    fn longest_with_note<'a, T>(x: &'a str, y: &'a str, note: T) -> &'a str
+    where
+        T: Display,
+    ```
+
+    | 조각 | 뜻 | 이 장의 어느 단원 |
+    |---|---|---|
+    | `<'a, T>` | lifetime 자리 하나와 타입 자리 하나를 선언한다 | 첫 단원, 넷째 단원 |
+    | `x: &'a str, y: &'a str` 그리고 `-> &'a str` | 결과는 `x`나 `y`를 빌린 것이다 | 넷째 단원 |
+    | `note: T` | 어떤 타입이든 값으로 받는다 | 첫 단원 |
+    | `where T: Display` | 그 타입은 `{}`로 출력할 수 있어야 한다 | 셋째 단원 |
+
+    세 가지는 서로 다른 질문에 답합니다.
+
+    | 표기 | 답하는 질문 |
+    |---|---|
+    | `<T>` | 어떤 타입에 쓸 수 있는가 |
+    | `T: Display` | 그 타입으로 본문이 무엇을 하는가 |
+    | `'a` | 결과가 어느 인자를 빌리는가 |
+
+    `main`의 안쪽 scope를 봅니다. `count`는 21번째 줄에서 사라지고 `result`는 22번째 줄에서 쓰입니다. 그래도 컴파일됩니다. `note: T`에는 `'a`가 없고, `count`는 값으로 넘어갔습니다. 시그니처를 읽으면 결과가 `note`와 상관없다는 것을 본문을 보지 않고 알 수 있습니다. `"traits"`는 literal이라 `'static`이고, `a`는 22번째 줄에서 살아 있습니다.
+
+    본문을 읽기 전에 시그니처에서 알 수 있는 것을 모으면 이렇습니다. 문자열 둘 중 하나를 복사 없이 돌려준다. 셋째 인자는 출력하는 데만 쓴다. 셋째 인자의 타입은 호출마다 달라도 된다. 본문은 그 약속 안에서만 쓰여 있고, rustc가 그것을 검사했습니다. 리뷰어는 시그니처가 **맞는 약속을 하고 있는지**를 봅니다.
+  en: |-
+    | Call | `T` | The `note` printed | Length comparison | Result |
+    |---|---|---|---|---|
+    | `longest_with_note(&a, "traits", count)` | `i32` | `note: 3` | 9 > 6 | `lifetimes` |
+    | `longest_with_note("ab", "cd", "tie")` | `&str` | `note: tie` | 2 > 2 is false | `cd` |
+
+    The second call has equal lengths. The condition is `>`, so control goes to the `else` and `y`, which is `cd`, comes back.
+
+    Read the signature piece by piece.
+
+    ```rust
+    fn longest_with_note<'a, T>(x: &'a str, y: &'a str, note: T) -> &'a str
+    where
+        T: Display,
+    ```
+
+    | Piece | Meaning | Which lesson of this chapter |
+    |---|---|---|
+    | `<'a, T>` | declares one lifetime blank and one type blank | the first and the fourth |
+    | `x: &'a str, y: &'a str` and `-> &'a str` | the result borrows `x` or `y` | the fourth |
+    | `note: T` | takes a value of any type | the first |
+    | `where T: Display` | that type must be printable with `{}` | the third |
+
+    The three answer different questions.
+
+    | Notation | The question it answers |
+    |---|---|
+    | `<T>` | which types can this be used with? |
+    | `T: Display` | what does the body do with that type? |
+    | `'a` | which argument does the result borrow? |
+
+    Look at the inner scope in `main`. `count` goes away on line 21 and `result` is used on line 22. It compiles all the same. `note: T` carries no `'a`, and `count` was passed by value. Reading the signature tells you, without the body, that the result has nothing to do with `note`. `"traits"` is a literal and so `'static`, and `a` is alive on line 22.
+
+    Gathering what the signature tells before the body is read: it returns one of two strings without copying; the third argument is used only for printing; the type of the third argument may differ from call to call. The body is written inside those promises, and rustc has checked that. What the reviewer looks at is **whether the signature makes the right promises.**

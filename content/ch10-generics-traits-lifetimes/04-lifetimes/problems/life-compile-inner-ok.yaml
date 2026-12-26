@@ -1,0 +1,73 @@
+id: life-compile-inner-ok
+kind: compile
+title:
+  ko: 안쪽 scope에서 쓰는 결과
+  en: A result used in the inner scope
+prompt:
+  ko: |-
+    `longest`에 lifetime을 적었습니다. `outer`와 `inner`는 사는 기간이 다릅니다. 이 코드는 컴파일될까요? 컴파일된다면 출력을 쓰세요.
+  en: |-
+    `longest` now has its lifetimes written. `outer` and `inner` live for different spans. Does this code compile? If it does, write the output.
+notes:
+  ko: |-
+    - `<'a>`는 `'a`라는 lifetime 자리의 선언이고, `&'a str`은 "`'a` 동안 유효한 `&str`"입니다.
+  en: |-
+    - `<'a>` declares a lifetime blank called `'a`, and `&'a str` is "a `&str` valid for `'a`".
+code: |
+  fn longest<'a>(x: &'a str, y: &'a str) -> &'a str {
+      if x.len() > y.len() {
+          x
+      } else {
+          y
+      }
+  }
+
+  fn main() {
+      let outer = String::from("long string is long");
+      {
+          let inner = String::from("xyz");
+          let result = longest(outer.as_str(), inner.as_str());
+          println!("{result}");
+      }
+  }
+expect:
+  compiles: true
+  stdout: |
+    long string is long
+explain:
+  ko: |-
+    **컴파일됩니다.** 출력은 `long string is long`입니다.
+
+    시그니처는 `x`와 `y`에 같은 `'a`를 붙였지만, 넘긴 두 값은 사는 기간이 다릅니다.
+
+    | 값 | 사는 기간 |
+    |---|---|
+    | `outer` | 10번째 줄부터 16번째 줄까지 |
+    | `inner` | 12번째 줄부터 15번째 줄까지 |
+    | `result` | 13번째 줄부터 15번째 줄까지. 마지막으로 쓰이는 곳은 14번째 줄 |
+
+    같은 `'a`를 붙였다고 해서 두 인자가 똑같은 기간을 살아야 하는 것은 아닙니다. rustc는 호출마다 `'a`에 들어갈 기간을 고릅니다. 고르는 기준은 **두 인자가 둘 다 유효한 구간**이고, 결국 둘 중 짧은 쪽입니다. 여기서는 `inner`가 사는 기간입니다.
+
+    그 다음 rustc는 결과가 그 기간 안에서만 쓰이는지 봅니다. `result`는 14번째 줄에서 마지막으로 쓰이고, 그때 `inner`는 아직 살아 있습니다. 통과합니다.
+
+    `<T>`가 호출마다 타입으로 채워지듯이 `<'a>`는 호출마다 기간으로 채워집니다. 타입과 달리 그 기간을 직접 적을 방법은 없고, 언제나 rustc가 고릅니다.
+
+    실행해 보면 긴 쪽은 `outer`이고, `result`는 사실 `outer`를 가리킵니다. 그러나 rustc는 본문을 보지 않으므로 "`inner`를 가리킬 수도 있다"고 보고 검사합니다. 이 코드에서는 어느 쪽이든 안전합니다. 다음 문제에서 그 차이가 드러납니다.
+  en: |-
+    **It compiles.** The output is `long string is long`.
+
+    The signature puts the same `'a` on `x` and `y`, and the two values passed live for different spans.
+
+    | Value | Lives |
+    |---|---|
+    | `outer` | from line 10 to line 16 |
+    | `inner` | from line 12 to line 15 |
+    | `result` | from line 13 to line 15. Its last use is on line 14 |
+
+    The same `'a` on both does not require the two arguments to live for exactly the same span. rustc picks a span for `'a` at each call. What it picks is **the stretch where both arguments are valid**, which comes down to the shorter of the two. Here that is the span `inner` lives for.
+
+    rustc then checks that the result is used only inside that span. `result` is last used on line 14, when `inner` is still alive. It passes.
+
+    As `<T>` is filled with a type at each call, `<'a>` is filled with a span at each call. Unlike a type, there is no way to write that span by hand; rustc always picks it.
+
+    Running the program, the longer one is `outer`, and `result` really points at `outer`. But rustc does not look at the body, so it checks on the footing that "it may point at `inner`". In this code either is safe. The next problem brings out the difference.

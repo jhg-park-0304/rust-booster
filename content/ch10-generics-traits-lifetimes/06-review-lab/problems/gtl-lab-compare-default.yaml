@@ -1,0 +1,214 @@
+id: gtl-lab-compare-default
+kind: compare
+title:
+  ko: 알림의 로그 한 줄
+  en: One log line for a notice
+prompt:
+  ko: |-
+    알림을 보낼 때마다 로그 한 줄을 남기는 코드입니다. 요구사항은 다음과 같습니다.
+
+    - 로그는 다른 팀의 집계 도구가 읽습니다. 그 도구는 `[종류] to 받는사람: 내용` 형식만 이해합니다. **모든 종류의 알림이 같은 형식**이어야 합니다.
+    - 지난달에 로그 형식을 바꾸면서 알림 종류 하나를 빠뜨렸습니다. 그 종류의 알림이 일주일 동안 집계에서 빠졌습니다.
+    - 다음 분기에 알림 종류가 둘 더 생깁니다.
+
+    두 구현은 아래 데이터에서 같은 결과를 출력합니다. 이 요구사항에 맞는 쪽을 고르고 이유를 쓰세요.
+  en: |-
+    This code writes one log line each time a notice is sent. The requirements are:
+
+    - The log is read by another team's aggregation tool. The tool understands only the format `[kind] to recipient: body`. **Every kind of notice must use the same format.**
+    - Last month, when the log format was changed, one kind of notice was missed. Notices of that kind were absent from the aggregates for a week.
+    - Two more kinds of notice arrive next quarter.
+
+    Both implementations print the same result on the data below. Pick the one that fits these requirements and say why.
+variants:
+  - id: A
+    code: |
+      trait Notice {
+          fn log_line(&self) -> String;
+      }
+
+      struct Email {
+          to: String,
+          subject: String,
+      }
+
+      struct Sms {
+          number: String,
+          text: String,
+      }
+
+      impl Notice for Email {
+          fn log_line(&self) -> String {
+              format!("[email] to {}: {}", self.to, self.subject)
+          }
+      }
+
+      impl Notice for Sms {
+          fn log_line(&self) -> String {
+              format!("[sms] to {}: {}", self.number, self.text)
+          }
+      }
+
+      fn main() {
+          let email = Email {
+              to: String::from("ann@example.com"),
+              subject: String::from("Invoice"),
+          };
+          let sms = Sms {
+              number: String::from("555-0100"),
+              text: String::from("Code 1234"),
+          };
+          println!("{}", email.log_line());
+          println!("{}", sms.log_line());
+      }
+  - id: B
+    code: |
+      trait Notice {
+          fn kind(&self) -> &str;
+          fn recipient(&self) -> &str;
+          fn body(&self) -> &str;
+
+          fn log_line(&self) -> String {
+              format!("[{}] to {}: {}", self.kind(), self.recipient(), self.body())
+          }
+      }
+
+      struct Email {
+          to: String,
+          subject: String,
+      }
+
+      struct Sms {
+          number: String,
+          text: String,
+      }
+
+      impl Notice for Email {
+          fn kind(&self) -> &str {
+              "email"
+          }
+
+          fn recipient(&self) -> &str {
+              &self.to
+          }
+
+          fn body(&self) -> &str {
+              &self.subject
+          }
+      }
+
+      impl Notice for Sms {
+          fn kind(&self) -> &str {
+              "sms"
+          }
+
+          fn recipient(&self) -> &str {
+              &self.number
+          }
+
+          fn body(&self) -> &str {
+              &self.text
+          }
+      }
+
+      fn main() {
+          let email = Email {
+              to: String::from("ann@example.com"),
+              subject: String::from("Invoice"),
+          };
+          let sms = Sms {
+              number: String::from("555-0100"),
+              text: String::from("Code 1234"),
+          };
+          println!("{}", email.log_line());
+          println!("{}", sms.log_line());
+      }
+expect:
+  stdout: |
+    [email] to ann@example.com: Invoice
+    [sms] to 555-0100: Code 1234
+best: B
+rubric:
+  - id: format-in-one-place
+    point:
+      ko: |-
+        B는 로그 형식이 trait의 default method 한 곳에만 있다. 형식을 바꾸는 변경은 한 줄이고 모든 종류에 함께 적용된다. A는 `impl`마다 형식 문자열이 따로 적혀 있어서, 형식을 바꾸려면 종류의 수만큼 고쳐야 하고 하나를 빠뜨려도 컴파일된다. 지난달 사고가 그 구조에서 나왔다.
+      en: |-
+        In B the log format exists in one place, the trait's default method. A change of format is one line and applies to every kind together. In A each `impl` writes the format string separately, so changing the format means editing as many places as there are kinds, and missing one still compiles. Last month's incident came from that structure.
+  - id: new-kind-cannot-drift
+    point:
+      ko: |-
+        다음 분기에 종류가 둘 늘어난다. B에서 새 종류는 `kind`, `recipient`, `body` 세 가지 재료만 내놓고, 빠뜨리면 rustc가 E0046으로 막는다. 형식은 건드리지 않으므로 틀릴 수 없다. A에서 새 종류는 형식 문자열을 다시 손으로 적고, 대괄호나 `to` 하나가 달라도 아무것도 알려 주지 않는다.
+      en: |-
+        Two kinds are added next quarter. In B a new kind supplies only three ingredients, `kind`, `recipient` and `body`, and leaving one out is stopped by rustc with E0046. It never touches the format, so it cannot get it wrong. In A a new kind types the format string out again by hand, and nothing reports a bracket or a `to` that differs.
+  - id: requirement-is-sameness
+    point:
+      ko: |-
+        요구사항은 "모든 종류가 같은 형식"이다. A의 trait은 "`log_line`이 있다"는 것만 약속하고, 그 내용이 서로 같다는 것은 약속하지 않는다. B의 trait은 형식을 스스로 갖고 있어서 같다는 것이 구조에서 나온다.
+      en: |-
+        The requirement is "every kind uses the same format". A's trait promises only that "there is a `log_line`", not that the contents agree. B's trait owns the format itself, so the sameness comes from the structure.
+  - id: override-still-possible
+    core: false
+    point:
+      ko: |-
+        B에서도 어떤 타입이 `log_line`을 직접 구현해서 형식을 바꿀 수 있다. trait은 default method를 덮어쓰지 못하게 막을 수 없다. 리뷰에서 `impl Notice for ...` 안에 `log_line`이 보이면 그 이유를 물어야 한다.
+      en: |-
+        In B a type can still implement `log_line` itself and change the format. A trait cannot forbid overriding a default method. When `log_line` shows up inside an `impl Notice for ...` in review, ask why.
+  - id: a-fits-different-formats
+    core: false
+    point:
+      ko: |-
+        종류마다 로그의 모양이 정말 달라야 한다면 A가 맞다. 그때는 형식을 한 곳에 둘 이유가 없다. 여기서는 요구사항이 반대다.
+      en: |-
+        If each kind really needed a differently shaped log line, A would be right: there would be no reason to keep the format in one place. Here the requirement is the opposite.
+explain:
+  ko: |-
+    **B가 맞습니다.** 두 구현의 차이는 "같아야 하는 것"이 몇 곳에 적혀 있느냐입니다.
+
+    | | A | B |
+    |---|---|---|
+    | 로그 형식이 적힌 곳 | `impl`마다 한 번 | trait 안에 한 번 |
+    | 형식을 바꾸는 변경 | 종류의 수만큼 고친다 | 한 줄 |
+    | 하나를 빠뜨리면 | 컴파일된다. 그 종류만 옛 형식이다 | 빠뜨릴 수 없다 |
+    | 새 종류가 써야 하는 것 | 형식 문자열 전체 | 재료 셋 |
+    | 새 종류가 재료를 빠뜨리면 | 해당 없음 | E0046으로 컴파일되지 않는다 |
+
+    A의 trait이 약속하는 것은 "`log_line`을 부를 수 있다"입니다. 돌려주는 글이 어떤 모양인지는 약속하지 않습니다. 형식이 같다는 것은 두 `impl`을 쓴 사람이 똑같이 적었기 때문이고, rustc는 그것을 모릅니다. 지난달에는 그중 하나를 고치지 않았고, 코드는 컴파일되었고, 테스트는 각 종류의 옛 기대값과 비교하고 있었을 것입니다.
+
+    B는 default method를 써서 **변하는 것과 변하지 않는 것을 나눴습니다.**
+
+    | 부분 | 누가 정하는가 |
+    |---|---|
+    | 종류의 이름, 받는 사람, 내용 | 각 타입. 필수 method |
+    | 그것들을 늘어놓는 형식 | trait. default method |
+
+    B가 더 깁니다. 줄 수로는 A가 낫습니다. 그러나 요구사항이 요구하는 성질인 "모든 종류가 같은 형식"은 B에서만 구조로 보장됩니다.
+
+    B에도 구멍이 하나 있습니다. 타입이 `log_line`을 직접 구현하면 형식이 달라집니다. Rust의 trait은 default method를 덮어쓰지 못하게 할 수 없습니다. 그래서 리뷰에서 `impl Notice for ...` 블록에 `log_line`이 있으면 눈에 띄어야 하고, 이유를 물어야 합니다. 그래도 A보다 낫습니다. A에서는 모든 `impl`에 `log_line`이 있어서 다른 것 하나가 눈에 띄지 않습니다.
+
+    trait을 리뷰할 때는 **어느 method가 필수이고 어느 method가 default인가**를 봅니다. 모든 구현이 같아야 하는 동작이 필수 method로 되어 있으면, 그 동작은 구현의 수만큼 복사됩니다.
+  en: |-
+    **B is right.** The difference between the two is how many places "what must be the same" is written in.
+
+    | | A | B |
+    |---|---|---|
+    | Where the log format is written | once in each `impl` | once, in the trait |
+    | Changing the format | edit as many places as there are kinds | one line |
+    | Missing one | compiles. That kind alone keeps the old format | cannot be missed |
+    | What a new kind has to write | the whole format string | three ingredients |
+    | A new kind leaves an ingredient out | not applicable | does not compile: E0046 |
+
+    What A's trait promises is "`log_line` can be called". It promises nothing about the shape of the text returned. The formats agree because whoever wrote the two `impl`s typed the same thing, and rustc knows nothing of it. Last month one of them was not edited, the code compiled, and the tests were presumably comparing each kind against its own old expected value.
+
+    B uses a default method to **separate what varies from what does not.**
+
+    | Part | Who decides it |
+    |---|---|
+    | the kind's name, the recipient, the body | each type. Required methods |
+    | the format laying them out | the trait. A default method |
+
+    B is longer. By line count A is better. But the property the requirements ask for, "every kind uses the same format", is guaranteed by structure only in B.
+
+    B has one gap. A type that implements `log_line` itself gets a different format. A Rust trait cannot forbid overriding a default method. So a `log_line` inside an `impl Notice for ...` block should stand out in review and prompt the question why. Even so it beats A, where every `impl` has a `log_line` and one that differs does not stand out.
+
+    When reviewing a trait, look at **which methods are required and which are defaults.** If behaviour that must be the same in every implementation is a required method, that behaviour is copied once per implementation.

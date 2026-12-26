@@ -1,0 +1,69 @@
+id: gen-compile-mixed
+kind: compile
+title:
+  ko: 정수와 실수가 섞인 점
+  en: A point mixing an integer and a float
+prompt:
+  ko: |-
+    `Point<T>`로 점 세 개를 만듭니다. 이 코드는 컴파일될까요? 컴파일되지 않는다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    Three points are built from `Point<T>`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  struct Point<T> {
+      x: T,
+      y: T,
+  }
+
+  fn main() {
+      let a = Point { x: 5, y: 10 };
+      let b = Point { x: 1.5, y: 4.0 };
+      let c = Point { x: 5, y: 4.0 };
+      println!("{} {} {}", a.x + a.y, b.x + b.y, c.x);
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 9
+explain:
+  ko: |-
+    **컴파일되지 않습니다.** rustc는 9번째 줄의 `4.0`을 가리키며 E0308 "expected integer, found floating-point number"라고 알립니다.
+
+    | 줄 | `x` | `y` | `T` |
+    |---|---|---|---|
+    | 7 | `5` | `10` | 정수 |
+    | 8 | `1.5` | `4.0` | 실수 |
+    | 9 | `5` | `4.0` | `x`를 보고 정수로 정했다. `y`가 맞지 않는다 |
+
+    7번째 줄과 8번째 줄은 `T`가 서로 다르지만 문제가 없습니다. `a`는 `Point<i32>`, `b`는 `Point<f64>`이고, 둘은 다른 타입입니다. `T` 자리는 **쓸 때마다** 따로 채워집니다. 문제는 한 번 쓸 때 `T`가 두 가지여야 하는 9번째 줄입니다. `struct Point<T> { x: T, y: T }`는 `x`와 `y`에 같은 글자를 썼고, 같은 글자는 같은 타입입니다.
+
+    고치는 길은 둘이고, 뜻이 다릅니다.
+
+    | 고치는 방법 | 뜻 |
+    |---|---|
+    | `Point { x: 5.0, y: 4.0 }` | 좌표는 언제나 같은 타입이다. 값을 맞춘다 |
+    | `struct Point<T, U> { x: T, y: U }` | 좌표의 타입이 달라도 된다 |
+
+    둘째가 더 자유로워 보이지만 잃는 것이 있습니다. `Point<T>`는 "`x`와 `y`가 같은 타입"이라는 것을 타입이 보장하므로, 둘을 더하거나 비교하는 코드를 쓸 수 있습니다. `Point<T, U>`에서는 `x + y`가 어떤 뜻인지부터 정해야 합니다. 좌표처럼 두 값이 같은 종류여야 하는 자리에는 글자 하나가 맞고, key와 value처럼 서로 상관없는 자리에는 글자 둘이 맞습니다.
+
+    리뷰에서 타입 자리가 여럿인 struct를 보면, 그 자리들이 정말 서로 달라질 수 있어야 하는지를 봅니다.
+  en: |-
+    **It does not compile.** rustc points at the `4.0` on line 9 with E0308, "expected integer, found floating-point number".
+
+    | Line | `x` | `y` | `T` |
+    |---|---|---|---|
+    | 7 | `5` | `10` | an integer |
+    | 8 | `1.5` | `4.0` | a float |
+    | 9 | `5` | `4.0` | settled as an integer from `x`. `y` does not fit |
+
+    Lines 7 and 8 have different `T`s and that is fine. `a` is a `Point<i32>` and `b` a `Point<f64>`, and those are two different types. The blank `T` is filled separately **at each use.** The trouble is line 9, where one use needs `T` to be two things. `struct Point<T> { x: T, y: T }` writes the same letter for `x` and `y`, and the same letter is the same type.
+
+    There are two ways to fix it, and they mean different things.
+
+    | Fix | Meaning |
+    |---|---|
+    | `Point { x: 5.0, y: 4.0 }` | coordinates always share a type. Adjust the values |
+    | `struct Point<T, U> { x: T, y: U }` | the coordinates may differ in type |
+
+    The second looks freer, and something is lost. With `Point<T>` the type guarantees that `x` and `y` are of one type, so code can add or compare them. With `Point<T, U>`, what `x + y` even means has to be decided first. One letter suits a place where the two values must be of one kind, like coordinates; two letters suit unrelated places, like a key and a value.
+
+    On seeing a struct with several type blanks in a review, check whether those blanks really need to be able to differ.

@@ -131,6 +131,80 @@
         "stdout": "9 [3, 4, 5]"
       }
     },
+    "bound-compile-caller": {
+      "hash": "f06e85164f5b9b08",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 19,
+        "relatedLines": [],
+        "rendered": "error[E0277]: can't compare `Score` with `Score`\n  --> main.rs:19:28\n   |\n19 |     println!(\"{}\", largest(&scores).points);\n   |                    ------- ^^^^^^^ no implementation for `Score < Score` and `Score > Score`\n   |                    |\n   |                    required by a bound introduced by this call\n   |\n   = help: the trait `PartialOrd` is not implemented for `Score`\nnote: required by a bound in `largest`\n  --> main.rs:1:15\n   |\n 1 | fn largest<T: PartialOrd>(list: &[T]) -> &T {\n   |               ^^^^^^^^^^ required by this bound in `largest`\nhelp: consider annotating `Score` with `#[derive(PartialOrd)]`\n   |\n11 + #[derive(PartialOrd)]\n12 | struct Score {\n   |"
+      }
+    },
+    "bound-compile-missing-plus": {
+      "hash": "0e1c3a5641959d3c",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0369",
+        "primaryLine": 4,
+        "relatedLines": [],
+        "rendered": "error[E0369]: binary operation `>` cannot be applied to type `T`\n --> main.rs:4:10\n  |\n4 |     if a > b {\n  |        - ^ - T\n  |        |\n  |        T\n  |\nhelp: consider further restricting type parameter `T` with trait `PartialOrd`\n  |\n3 | fn report<T: Display + std::cmp::PartialOrd>(a: T, b: T) {\n  |                      ++++++++++++++++++++++"
+      }
+    },
+    "bound-compile-same-type": {
+      "hash": "a5d45591308ad793",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 40,
+        "relatedLines": [],
+        "rendered": "error[E0308]: mismatched types\n  --> main.rs:40:32\n   |\n40 |     println!(\"{}\", pair(&post, &article));\n   |                    ----        ^^^^^^^^ expected `&Post`, found `&Article`\n   |                    |\n   |                    arguments to this function are incorrect\n   |\n   = note: expected reference `&Post`\n              found reference `&Article`\nnote: function defined here\n  --> main.rs:25:4\n   |\n25 | fn pair<T: Summary>(a: &T, b: &T) -> String {\n   |    ^^^^                    -----"
+      }
+    },
+    "bound-fix-count-above": {
+      "hash": "d6a3719d01a3cbdb",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0308]: arguments to this function are incorrect\n  --> main.rs:15:20\n   |\n15 |     println!(\"{}\", count_above(&words, \"kiwi\"));\n   |                    ^^^^^^^^^^^ ------  ------ expected `i32`, found `&str`\n   |                                |\n   |                                expected `&[i32]`, found `&[&str; 3]`\n   |\n   = note: expected reference `&[i32]`\n              found reference `&[&str; 3]`\nnote: function defined here\n  --> main.rs:1:4\n   |\n 1 | fn count_above(list: &[i32], limit: i32) -> usize {\n   |    ^^^^^^^^^^^ ------------  ----------"
+      }
+    },
+    "bound-probe-return-impl": {
+      "hash": "b12cd31b38036c82",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 31,
+        "relatedLines": [
+          {
+            "line": 27,
+            "label": "expected because of this"
+          },
+          {
+            "line": 26,
+            "label": "`if` and `else` have incompatible types"
+          }
+        ],
+        "rendered": "error[E0308]: `if` and `else` have incompatible types\n  --> main.rs:31:9\n   |\n26 | /       if breaking {\n27 | | /         Article {\n28 | | |             title: String::from(\"Rust 2.0\"),\n29 | | |         }\n   | | |_________- expected because of this\n30 | |       } else {\n31 | | /         Post {\n32 | | |             text: String::from(\"nothing new\"),\n33 | | |         }\n   | | |_________^ expected `Article`, found `Post`\n34 | |       }\n   | |_______- `if` and `else` have incompatible types\n   |\nhelp: you could change the return type to be a boxed trait object\n   |\n25 - fn latest(breaking: bool) -> impl Summary {\n25 + fn latest(breaking: bool) -> Box<dyn Summary> {\n   |\nhelp: if you change the return type to expect trait objects, box the returned expressions\n   |\n27 ~         Box::new(Article {\n28 |             title: String::from(\"Rust 2.0\"),\n29 ~         })\n30 |     } else {\n31 ~         Box::new(Post {\n32 |             text: String::from(\"nothing new\"),\n33 ~         })\n   |"
+      }
+    },
+    "bound-trace-blanket": {
+      "hash": "1db6533966c370db",
+      "facts": {
+        "kind": "trace",
+        "stdout": "42!\nHI!\n2.5!\nTRUE!\nFERRIS! ferris"
+      }
+    },
+    "bound-trace-partial-order": {
+      "hash": "0851d9d74278b994",
+      "facts": {
+        "kind": "trace",
+        "stdout": "9\npear\n3\nNaN"
+      }
+    },
     "colls-lab-compare-remove": {
       "hash": "6f1866e5336f8438",
       "facts": {
@@ -639,6 +713,100 @@
         "stdout": "log 3\n()"
       }
     },
+    "gen-compile-first": {
+      "hash": "cccd44c590794422",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0508",
+        "primaryLine": 2,
+        "relatedLines": [],
+        "rendered": "error[E0508]: cannot move out of type `[T]`, a non-copy slice\n --> main.rs:2:5\n  |\n2 |     list[0]\n  |     ^^^^^^^\n  |     |\n  |     cannot move out of here\n  |     move occurs because `list[_]` has type `T`, which does not implement the `Copy` trait\n  |\nhelp: if `T` implemented `Clone`, you could clone the value\n --> main.rs:1:10\n  |\n1 | fn first<T>(list: &[T]) -> T {\n  |          ^ consider constraining this type parameter with `Clone`\n2 |     list[0]\n  |     ------- you could clone this value"
+      }
+    },
+    "gen-compile-mixed": {
+      "hash": "69ef83a3b5d7dfbe",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 9,
+        "relatedLines": [],
+        "rendered": "error[E0308]: mismatched types\n --> main.rs:9:30\n  |\n9 |     let c = Point { x: 5, y: 4.0 };\n  |                              ^^^ expected integer, found floating-point number"
+      }
+    },
+    "gen-compile-specific-impl": {
+      "hash": "e7482e94d5b54c59",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0599",
+        "primaryLine": 23,
+        "relatedLines": [
+          {
+            "line": 1,
+            "label": "method `distance_from_origin` not found for this struct"
+          }
+        ],
+        "rendered": "error[E0599]: no method named `distance_from_origin` found for struct `Point<{integer}>` in the current scope\n  --> main.rs:23:22\n   |\n 1 | struct Point<T> {\n   | --------------- method `distance_from_origin` not found for this struct\n...\n23 |     println!(\"{}\", b.distance_from_origin());\n   |                      ^^^^^^^^^^^^^^^^^^^^ method not found in `Point<{integer}>`\n   |\n   = note: the method was found for `Point<f64>`"
+      }
+    },
+    "gen-fix-entry": {
+      "hash": "6138e126dc838aa4",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0308]: mismatched types\n  --> main.rs:14:46\n   |\n14 |     let width = Entry { key: \"width\", value: 80 };\n   |                                              ^^ expected `&str`, found integer"
+      }
+    },
+    "gen-probe-largest": {
+      "hash": "e0e6a2ac4af44893",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0369",
+        "primaryLine": 4,
+        "relatedLines": [],
+        "rendered": "error[E0369]: binary operation `>` cannot be applied to type `&T`\n --> main.rs:4:17\n  |\n4 |         if item > largest {\n  |            ---- ^ ------- &T\n  |            |\n  |            &T\n  |\nhelp: consider restricting type parameter `T` with trait `PartialOrd`\n  |\n1 | fn largest<T: std::cmp::PartialOrd>(list: &[T]) -> &T {\n  |             ++++++++++++++++++++++"
+      }
+    },
+    "gen-trace-pair": {
+      "hash": "e0744c0c03004c0f",
+      "facts": {
+        "kind": "trace",
+        "stdout": "one 1\none 2.5\nx 2.5"
+      }
+    },
+    "gen-trace-type-name": {
+      "hash": "08566bac921b51d9",
+      "facts": {
+        "kind": "trace",
+        "stdout": "i32\nf64\nchar\n&str\nbool\nu8\ni64"
+      }
+    },
+    "gtl-lab-compare-default": {
+      "hash": "7a3a04eb871c344c",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "gtl-lab-compare-generic": {
+      "hash": "727c36bfac9e4455",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "gtl-lab-design-export": {
+      "hash": "cad0705dbc0d0349",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "gtl-lab-review-search": {
+      "hash": "bb3b4be8a2956a75",
+      "facts": {
+        "kind": "review"
+      }
+    },
     "iflet-compile-expression": {
       "hash": "67d3abcfcee4e2b8",
       "facts": {
@@ -726,6 +894,206 @@
       "hash": "44ceecd5b6d60d42",
       "facts": {
         "kind": "review"
+      }
+    },
+    "life-compile-body-mismatch": {
+      "hash": "40507af2ffcf08ad",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0621",
+        "primaryLine": 3,
+        "relatedLines": [],
+        "rendered": "error[E0621]: explicit lifetime required in the type of `y`\n --> main.rs:3:9\n  |\n3 |         y\n  |         ^ lifetime `'a` required\n  |\nhelp: add explicit lifetime `'a` to the type of `y`\n  |\n1 | fn pick<'a>(x: &'a str, y: &'a str) -> &'a str {\n  |                             ++"
+      }
+    },
+    "life-compile-inner-ok": {
+      "hash": "a87d5a88b1a7bb45",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "long string is long"
+      }
+    },
+    "life-compile-only-x": {
+      "hash": "0e64a20d28426112",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "ignoring inner\nouter"
+      }
+    },
+    "life-compile-outlives": {
+      "hash": "ca8e9d81107c2017",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0597",
+        "primaryLine": 14,
+        "relatedLines": [
+          {
+            "line": 15,
+            "label": "`inner` dropped here while still borrowed"
+          },
+          {
+            "line": 13,
+            "label": "binding `inner` declared here"
+          },
+          {
+            "line": 16,
+            "label": "borrow later used here"
+          }
+        ],
+        "rendered": "error[E0597]: `inner` does not live long enough\n  --> main.rs:14:42\n   |\n13 |         let inner = String::from(\"xyz\");\n   |             ----- binding `inner` declared here\n14 |         result = longest(outer.as_str(), inner.as_str());\n   |                                          ^^^^^ borrowed value does not live long enough\n15 |     }\n   |     - `inner` dropped here while still borrowed\n16 |     println!(\"{result}\");\n   |                ------ borrow later used here"
+      }
+    },
+    "life-compile-return-local": {
+      "hash": "678869ccb2f0c16c",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0515",
+        "primaryLine": 3,
+        "relatedLines": [],
+        "rendered": "error[E0515]: cannot return value referencing local variable `loud`\n --> main.rs:3:5\n  |\n3 |     loud.as_str()\n  |     ----^^^^^^^^^\n  |     |\n  |     returns a value referencing data owned by the current function\n  |     `loud` is borrowed here"
+      }
+    },
+    "life-compile-still-borrowed": {
+      "hash": "699782c4c1d50874",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0502",
+        "primaryLine": 13,
+        "relatedLines": [
+          {
+            "line": 12,
+            "label": "immutable borrow occurs here"
+          },
+          {
+            "line": 14,
+            "label": "immutable borrow later used here"
+          }
+        ],
+        "rendered": "error[E0502]: cannot borrow `b` as mutable because it is also borrowed as immutable\n  --> main.rs:13:5\n   |\n12 |     let winner = longest(&a, &b);\n   |                              -- immutable borrow occurs here\n13 |     b.push_str(\"s\");\n   |     ^^^^^^^^^^^^^^^ mutable borrow occurs here\n14 |     println!(\"{winner} {b}\");\n   |                ------ immutable borrow later used here"
+      }
+    },
+    "life-fix-pick": {
+      "hash": "0c0d83a930c42ff0",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0106]: missing lifetime specifier\n --> main.rs:1:61\n  |\n1 | fn pick(primary: &str, fallback: &str, log_prefix: &str) -> &str {\n  |                  ----            ----              ----     ^ expected named lifetime parameter\n  |\n  = help: this function's return type contains a borrowed value, but the signature does not say whether it is borrowed from `primary`, `fallback`, or `log_prefix`\nhelp: consider introducing a named lifetime parameter\n  |\n1 | fn pick<'a>(primary: &'a str, fallback: &'a str, log_prefix: &'a str) -> &'a str {\n  |        ++++           ++                 ++                   ++          ++"
+      }
+    },
+    "life-probe-longest": {
+      "hash": "6f03137e1fd0ec6e",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0106",
+        "primaryLine": 1,
+        "relatedLines": [],
+        "rendered": "error[E0106]: missing lifetime specifier\n --> main.rs:1:33\n  |\n1 | fn longest(x: &str, y: &str) -> &str {\n  |               ----     ----     ^ expected named lifetime parameter\n  |\n  = help: this function's return type contains a borrowed value, but the signature does not say whether it is borrowed from `x` or `y`\nhelp: consider introducing a named lifetime parameter\n  |\n1 | fn longest<'a>(x: &'a str, y: &'a str) -> &'a str {\n  |           ++++     ++          ++          ++"
+      }
+    },
+    "lstruct-compile-method-self": {
+      "hash": "837752f4ec552389",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "attention: new excerpt\nCall me Ishmael"
+      }
+    },
+    "lstruct-compile-no-input": {
+      "hash": "a25eb0d8d021e62f",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0106",
+        "primaryLine": 1,
+        "relatedLines": [],
+        "rendered": "error[E0106]: missing lifetime specifier\n --> main.rs:1:22\n  |\n1 | fn default_name() -> &str {\n  |                      ^ expected named lifetime parameter\n  |\n  = help: this function's return type contains a borrowed value, but there is no value for it to be borrowed from\nhelp: consider using the `'static` lifetime, but this is uncommon unless you're returning a borrowed value from a `const` or a `static`\n  |\n1 | fn default_name() -> &'static str {\n  |                       +++++++\nhelp: instead, you are more likely to want to return an owned value\n  |\n1 - fn default_name() -> &str {\n1 + fn default_name() -> String {\n  |"
+      }
+    },
+    "lstruct-compile-outlive": {
+      "hash": "c9997a71aa4e476d",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0597",
+        "primaryLine": 17,
+        "relatedLines": [
+          {
+            "line": 19,
+            "label": "`novel` dropped here while still borrowed"
+          },
+          {
+            "line": 15,
+            "label": "binding `novel` declared here"
+          },
+          {
+            "line": 20,
+            "label": "borrow later used here"
+          }
+        ],
+        "rendered": "error[E0597]: `novel` does not live long enough\n  --> main.rs:17:34\n   |\n15 |         let novel = String::from(\"Call me Ishmael. Some years ago...\");\n   |             ----- binding `novel` declared here\n16 |         excerpt = Excerpt {\n17 |             part: first_sentence(&novel),\n   |                                  ^^^^^^ borrowed value does not live long enough\n18 |         };\n19 |     }\n   |     - `novel` dropped here while still borrowed\n20 |     println!(\"{}\", excerpt.part);\n   |                    ------------ borrow later used here"
+      }
+    },
+    "lstruct-compile-rest": {
+      "hash": "d213805662f964d0",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0597",
+        "primaryLine": 16,
+        "relatedLines": [
+          {
+            "line": 17,
+            "label": "`parser` dropped here while still borrowed"
+          },
+          {
+            "line": 15,
+            "label": "binding `parser` declared here"
+          },
+          {
+            "line": 18,
+            "label": "borrow later used here"
+          }
+        ],
+        "rendered": "error[E0597]: `parser` does not live long enough\n  --> main.rs:16:16\n   |\n15 |         let parser = Parser { text: &source };\n   |             ------ binding `parser` declared here\n16 |         tail = parser.rest();\n   |                ^^^^^^ borrowed value does not live long enough\n17 |     }\n   |     - `parser` dropped here while still borrowed\n18 |     println!(\"{tail}\");\n   |                ---- borrow later used here"
+      }
+    },
+    "lstruct-fix-line": {
+      "hash": "c95d599ced6eb66d",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0106]: missing lifetime specifier\n --> main.rs:2:11\n  |\n2 |     text: &str,\n  |           ^ expected named lifetime parameter\n  |\nhelp: consider introducing a named lifetime parameter\n  |\n1 ~ struct Line<'a> {\n2 ~     text: &'a str,\n  |"
+      }
+    },
+    "lstruct-probe-elision": {
+      "hash": "1a34bb68aeec772a",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "hello"
+      }
+    },
+    "lstruct-trace-together": {
+      "hash": "4fa42e8441a7ba33",
+      "facts": {
+        "kind": "trace",
+        "stdout": "note: 3\nlifetimes\nnote: tie\ncd"
+      }
+    },
+    "lstruct-trace-word": {
+      "hash": "d4a5ba64ba06bdc4",
+      "facts": {
+        "kind": "trace",
+        "stdout": "jumped 5\nto 1\n0"
       }
     },
     "map-compile-get-mut": {
@@ -2537,6 +2905,92 @@
       "hash": "4187969652499e19",
       "facts": {
         "kind": "review"
+      }
+    },
+    "trait-compile-extra-method": {
+      "hash": "3adcc7d521887367",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0407",
+        "primaryLine": 14,
+        "relatedLines": [],
+        "rendered": "error[E0407]: method `perimeter` is not a member of trait `Shape`\n  --> main.rs:14:5\n   |\n14 | /     fn perimeter(&self) -> f64 {\n15 | |         self.side * 4.0\n16 | |     }\n   | |_____^ not a member of trait `Shape`"
+      }
+    },
+    "trait-compile-missing": {
+      "hash": "abcbd92b81998dc0",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0046",
+        "primaryLine": 13,
+        "relatedLines": [
+          {
+            "line": 2,
+            "label": "`author` from trait"
+          }
+        ],
+        "rendered": "error[E0046]: not all trait items implemented, missing: `author`\n  --> main.rs:13:1\n   |\n 2 |     fn author(&self) -> String;\n   |     --------------------------- `author` from trait\n...\n13 | impl Summary for Post {\n   | ^^^^^^^^^^^^^^^^^^^^^ missing `author` in implementation"
+      }
+    },
+    "trait-compile-not-in-scope": {
+      "hash": "5b90f283b7f1b6b4",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0599",
+        "primaryLine": 19,
+        "relatedLines": [
+          {
+            "line": 3,
+            "label": "the method is available for `Square` here"
+          },
+          {
+            "line": 6,
+            "label": "method `area` not found for this struct"
+          }
+        ],
+        "rendered": "error[E0599]: no method named `area` found for struct `Square` in the current scope\n  --> main.rs:19:22\n   |\n 3 |         fn area(&self) -> f64;\n   |            ---- the method is available for `Square` here\n...\n 6 |     pub struct Square(pub f64);\n   |     ----------------- method `area` not found for this struct\n...\n19 |     println!(\"{}\", s.area());\n   |                      ^^^^ method not found in `Square`\n   |\n   = help: items from traits can only be used if the trait is in scope\nhelp: trait `Area` which provides `area` is implemented but not in scope; perhaps you want to import it\n   |\n 1 + use crate::shapes::Area;\n   |"
+      }
+    },
+    "trait-fix-display": {
+      "hash": "763cffc7036e8694",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0277]: `Celsius` doesn't implement `std::fmt::Display`\n --> main.rs:8:19\n  |\n8 |         println!(\"{room}\");\n  |                   ^^^^^^ `Celsius` cannot be formatted with the default formatter\n  |\nhelp: the trait `std::fmt::Display` is not implemented for `Celsius`\n --> main.rs:1:1\n  |\n1 | struct Celsius {\n  | ^^^^^^^^^^^^^^\n  = note: in format strings you may be able to use `{:?}` (or {:#?} for pretty-print) instead"
+      }
+    },
+    "trait-probe-orphan": {
+      "hash": "07a404845b134c6e",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0117",
+        "primaryLine": 1,
+        "relatedLines": [],
+        "rendered": "error[E0117]: only traits defined in the current crate can be implemented for types defined outside of the crate\n --> main.rs:1:1\n  |\n1 | impl ToString for Vec<i32> {\n  | ^^^^^^^^^^^^^^^^^^--------\n  |                   |\n  |                   `Vec` is not defined in the current crate\n  |\n  = note: impl doesn't have any local type before any uncovered type parameters\n  = note: for more information see https://doc.rust-lang.org/reference/items/implementations.html#orphan-rules\n  = note: define and implement a trait or new type instead"
+      }
+    },
+    "trait-trace-default": {
+      "hash": "70cab77c8726388d",
+      "facts": {
+        "kind": "trace",
+        "stdout": "(Read more from @ferris...)\nTraits, by Ann\n@ferris hello"
+      }
+    },
+    "trait-trace-derived-order": {
+      "hash": "1d5fa10ff7496aba",
+      "facts": {
+        "kind": "trace",
+        "stdout": "false\ntrue\nfalse\ntrue"
+      }
+    },
+    "trait-trace-display": {
+      "hash": "4e91decb5d6a31a9",
+      "facts": {
+        "kind": "trace",
+        "stdout": "$12.50\ntotal: $12.50 + $0.05\n$0.05 5"
       }
     },
     "types-compile-index": {

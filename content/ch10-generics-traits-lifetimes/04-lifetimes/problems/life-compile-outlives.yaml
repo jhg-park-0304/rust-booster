@@ -1,0 +1,101 @@
+id: life-compile-outlives
+kind: compile
+title:
+  ko: 바깥 scope에서 쓰는 결과
+  en: A result used in the outer scope
+prompt:
+  ko: |-
+    앞 문제와 같은 `longest`입니다. 이번에는 결과를 안쪽 scope가 끝난 뒤에 출력합니다. 두 문자열 중 긴 쪽은 `outer`입니다. 이 코드는 컴파일될까요? 컴파일되지 않는다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    The same `longest` as in the previous problem. This time the result is printed after the inner scope has ended. The longer of the two strings is `outer`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn longest<'a>(x: &'a str, y: &'a str) -> &'a str {
+      if x.len() > y.len() {
+          x
+      } else {
+          y
+      }
+  }
+
+  fn main() {
+      let outer = String::from("long string is long");
+      let result;
+      {
+          let inner = String::from("xyz");
+          result = longest(outer.as_str(), inner.as_str());
+      }
+      println!("{result}");
+  }
+expect:
+  compiles: false
+  error: E0597
+  line: 14
+explain:
+  ko: |-
+    **컴파일되지 않습니다.** rustc는 14번째 줄의 `inner`를 가리키며 E0597 "`inner` does not live long enough"라고 알립니다.
+
+    ```text
+    14 |         result = longest(outer.as_str(), inner.as_str());
+       |                                          ^^^^^ borrowed value does not live long enough
+    15 |     }
+       |     - `inner` dropped here while still borrowed
+    16 |     println!("{result}");
+       |                ------ borrow later used here
+    ```
+
+    실행한다면 `longest`는 `outer`를 돌려주고, `outer`는 16번째 줄에서도 살아 있습니다. 사람이 보기에는 안전한 프로그램입니다. rustc는 다르게 봅니다.
+
+    | 누가 | 아는 것 |
+    |---|---|
+    | 본문을 읽은 사람 | 이 입력에서는 `outer`가 돌아온다 |
+    | rustc | 시그니처에 따르면 결과는 `x`와 `y` **둘 다**에 묶여 있다 |
+
+    시그니처는 "결과는 `x`와 `y`가 둘 다 유효한 동안에만 유효하다"고 약속했습니다. `y`로 넘긴 `inner`는 15번째 줄에서 사라지므로 결과도 거기까지입니다. 16번째 줄은 그 뒤입니다.
+
+    rustc가 틀린 것은 아닙니다. 두 문자열이 사용자 입력이었다면 어느 쪽이 긴지는 실행해야 알 수 있고, `inner`가 더 길면 16번째 줄은 사라진 값을 읽게 됩니다. rustc는 이 호출이 **모든 입력에서** 안전한지를 묻습니다.
+
+    본문과도 상관없습니다. `longest`의 본문을 `x`만 돌려주게 바꾸고 시그니처를 그대로 두어도 같은 에러가 납니다. 호출하는 쪽의 검사에는 시그니처만 쓰입니다.
+
+    에러가 가리키는 줄은 4장의 dangling reference 문제와 같은 규칙입니다. 빌린 곳(14번째 줄)이 에러의 위치이고, 값이 사라지는 곳(15번째 줄)과 나중에 쓰는 곳(16번째 줄)이 함께 표시됩니다. 4장과 다른 점은 빌린 것이 함수를 한 번 거쳐서 `result`에 들어갔다는 것입니다. 그 연결을 rustc에게 알려 준 것이 `'a`입니다.
+
+    고치는 방법은 상황에 따라 다릅니다.
+
+    | 방법 | 뜻 |
+    |---|---|
+    | `println!`을 안쪽 scope로 옮긴다 | 결과를 `inner`가 살아 있는 동안에만 쓴다 |
+    | `inner`를 바깥 scope에 선언한다 | 두 원본을 결과만큼 오래 살려 둔다 |
+    | `longest`가 `String`을 돌려주게 한다 | 결과가 원본을 빌리지 않는다. 대신 복사가 생긴다 |
+  en: |-
+    **It does not compile.** rustc points at `inner` on line 14 with E0597, "`inner` does not live long enough".
+
+    ```text
+    14 |         result = longest(outer.as_str(), inner.as_str());
+       |                                          ^^^^^ borrowed value does not live long enough
+    15 |     }
+       |     - `inner` dropped here while still borrowed
+    16 |     println!("{result}");
+       |                ------ borrow later used here
+    ```
+
+    If it ran, `longest` would return `outer`, and `outer` is still alive on line 16. To a person this is a safe program. rustc sees it differently.
+
+    | Who | What they know |
+    |---|---|
+    | Someone who read the body | with this input, `outer` comes back |
+    | rustc | by the signature, the result is tied to **both** `x` and `y` |
+
+    The signature promised that "the result is valid only while `x` and `y` are both valid". The `inner` passed as `y` goes away on line 15, so the result ends there too. Line 16 is after that.
+
+    rustc is not wrong. Had the two strings been user input, which is longer would be known only by running, and with a longer `inner` line 16 would read a value that is gone. rustc asks whether this call is safe **for every input.**
+
+    The body does not matter either. Change the body of `longest` to return only `x`, leave the signature as it is, and the same error appears. Checking the caller uses the signature alone.
+
+    The line the error points at follows the rule of chapter 4's dangling reference problem. The borrow (line 14) is the location of the error, and where the value goes away (line 15) and where it is used later (line 16) are shown with it. What differs from chapter 4 is that the borrow passed through a function on its way into `result`. It was `'a` that told rustc of that link.
+
+    The fix depends on the situation.
+
+    | Fix | Meaning |
+    |---|---|
+    | move the `println!` into the inner scope | use the result only while `inner` is alive |
+    | declare `inner` in the outer scope | keep both originals alive as long as the result |
+    | have `longest` return a `String` | the result borrows no original. A copy is made in exchange |

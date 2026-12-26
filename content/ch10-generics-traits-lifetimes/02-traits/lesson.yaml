@@ -1,0 +1,17 @@
+id: ch10-traits
+title:
+  ko: trait을 정의하고 구현하기
+  en: Defining and implementing traits
+book:
+  section: "10.2"
+  url: https://doc.rust-lang.org/book/ch10-02-traits.html
+probes:
+  - trait-probe-orphan
+problems:
+  - trait-trace-default
+  - trait-compile-missing
+  - trait-compile-extra-method
+  - trait-compile-not-in-scope
+  - trait-trace-display
+  - trait-trace-derived-order
+  - trait-fix-display

@@ -1,0 +1,93 @@
+id: trait-probe-orphan
+kind: compile
+title:
+  ko: Vec에 to_string 붙이기
+  en: Attaching to_string to a Vec
+prompt:
+  ko: |-
+    `Vec<i32>`에는 `to_string()`이 없습니다. 그래서 직접 붙이려 합니다. `ToString`은 표준 라이브러리에 있는 trait이고, `to_string` method 하나를 요구합니다. 이 코드는 컴파일될까요? 컴파일되지 않는다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `Vec<i32>` has no `to_string()`, so the plan is to attach one. `ToString` is a trait in the standard library that requires one method, `to_string`. Does this code compile? If not, pick the line rustc points at.
+notes:
+  ko: |-
+    - trait은 method 목록에 붙인 이름입니다. `impl ToString for Vec<i32> { ... }`는 "`Vec<i32>`가 `ToString`의 method를 이렇게 구현한다"는 뜻입니다.
+  en: |-
+    - A trait is a name given to a list of methods. `impl ToString for Vec<i32> { ... }` means "this is how `Vec<i32>` implements the methods of `ToString`".
+code: |
+  impl ToString for Vec<i32> {
+      fn to_string(&self) -> String {
+          format!("{} items", self.len())
+      }
+  }
+
+  fn main() {
+      let v = vec![1, 2, 3];
+      println!("{}", v.to_string());
+  }
+expect:
+  compiles: false
+  error: E0117
+  line: 1
+explain:
+  ko: |-
+    **컴파일되지 않습니다.** rustc는 1번째 줄을 가리키며 E0117 "only traits defined in the current crate can be implemented for types defined outside of the crate"라고 알립니다.
+
+    본문에는 잘못이 없습니다. 문제는 `ToString`도 `Vec`도 이 crate에서 만든 것이 아니라는 점입니다. 둘 다 표준 라이브러리의 것입니다. Rust는 trait과 타입 중 적어도 하나가 내 crate의 것일 때만 `impl`을 허락합니다.
+
+    | trait | 타입 | 구현할 수 있는가 |
+    |---|---|---|
+    | 내 것 | 내 것 | 된다 |
+    | 내 것 | 남의 것 | 된다 |
+    | 남의 것 | 내 것 | 된다 |
+    | 남의 것 | 남의 것 | **안 된다** |
+
+    이 규칙이 없다고 해 봅니다. crate A가 `impl ToString for Vec<i32>`를 쓰고 crate B도 다른 내용으로 같은 `impl`을 씁니다. 두 crate를 함께 쓰는 프로그램에서 `v.to_string()`이 어느 쪽을 부를지 정할 방법이 없습니다. Python에서 두 모듈이 같은 class에 같은 이름의 method를 붙이면 나중에 import된 쪽이 조용히 이깁니다. Rust는 그런 상황 자체를 만들 수 없게 합니다. 한 프로그램 안에서 "이 타입의 이 trait 구현"은 하나뿐이고, 그것은 trait을 만든 crate나 타입을 만든 crate 안에 있습니다.
+
+    rustc가 알려 주는 길은 둘입니다.
+
+    ```rust
+    trait Describe {
+        fn describe(&self) -> String;
+    }
+
+    impl Describe for Vec<i32> {
+        fn describe(&self) -> String {
+            format!("{} items", self.len())
+        }
+    }
+    ```
+
+    첫째는 **내 trait**을 만드는 것입니다. trait이 내 것이므로 남의 타입에 구현할 수 있고, `v.describe()`라고 부릅니다. 둘째는 **내 타입**을 만드는 것입니다. `struct Items(Vec<i32>);`로 감싸면 `Items`는 내 타입이므로 `ToString`이나 `Display`를 구현할 수 있습니다.
+
+    남의 타입에 method를 붙이는 일은 Rust에서도 흔합니다. 다만 그 method는 언제나 이름 있는 trait에 속해 있고, 그 trait을 `use`한 파일에서만 보입니다. 리뷰에서 처음 보는 method가 표준 타입에 붙어 있으면, 그 파일의 `use` 줄에서 그 method를 준 trait을 찾습니다.
+  en: |-
+    **It does not compile.** rustc points at line 1 with E0117, "only traits defined in the current crate can be implemented for types defined outside of the crate".
+
+    Nothing is wrong in the body. The trouble is that neither `ToString` nor `Vec` was made in this crate. Both belong to the standard library. Rust allows an `impl` only when at least one of the trait and the type is your crate's own.
+
+    | Trait | Type | May it be implemented? |
+    |---|---|---|
+    | yours | yours | yes |
+    | yours | someone else's | yes |
+    | someone else's | yours | yes |
+    | someone else's | someone else's | **no** |
+
+    Suppose the rule were not there. Crate A writes `impl ToString for Vec<i32>`, and crate B writes the same `impl` with different content. In a program using both crates there is no way to settle which one `v.to_string()` calls. In Python, when two modules attach a method of the same name to one class, whichever was imported later quietly wins. Rust makes the situation impossible to create. In one program there is a single "implementation of this trait for this type", and it lives in the crate that made the trait or the crate that made the type.
+
+    rustc names two ways out.
+
+    ```rust
+    trait Describe {
+        fn describe(&self) -> String;
+    }
+
+    impl Describe for Vec<i32> {
+        fn describe(&self) -> String {
+            format!("{} items", self.len())
+        }
+    }
+    ```
+
+    The first is to make **a trait of your own.** The trait is yours, so it can be implemented for someone else's type, and the call is `v.describe()`. The second is to make **a type of your own.** Wrap the vector as `struct Items(Vec<i32>);` and `Items` is your type, so `ToString` or `Display` can be implemented for it.
+
+    Attaching methods to someone else's type is common in Rust too. Such a method always belongs to a named trait, though, and is visible only in a file that has a `use` for that trait. On meeting an unfamiliar method on a standard type in a review, look in the file's `use` lines for the trait that supplies it.

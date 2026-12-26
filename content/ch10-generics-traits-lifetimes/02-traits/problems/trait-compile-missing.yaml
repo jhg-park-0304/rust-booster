@@ -1,0 +1,86 @@
+id: trait-compile-missing
+kind: compile
+title:
+  ko: summarize만 구현한 Post
+  en: A Post that implements summarize only
+prompt:
+  ko: |-
+    `Post`는 `summarize`만 쓰면 되므로 `summarize`만 구현했습니다. 이 코드는 컴파일될까요? 컴파일되지 않는다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `Post` only needs `summarize`, so only `summarize` was implemented. Does this code compile? If not, pick the line rustc points at.
+code: |
+  trait Summary {
+      fn author(&self) -> String;
+
+      fn summarize(&self) -> String {
+          format!("(Read more from {}...)", self.author())
+      }
+  }
+
+  struct Post {
+      username: String,
+  }
+
+  impl Summary for Post {
+      fn summarize(&self) -> String {
+          format!("a post by {}", self.username)
+      }
+  }
+
+  fn main() {
+      let post = Post {
+          username: String::from("ferris"),
+      };
+      println!("{}", post.summarize());
+  }
+expect:
+  compiles: false
+  error: E0046
+  line: 13
+explain:
+  ko: |-
+    **컴파일되지 않습니다.** rustc는 13번째 줄의 `impl Summary for Post`를 가리키며 E0046 "not all trait items implemented, missing: `author`"라고 알립니다.
+
+    | method | trait 안의 모양 | `Post`의 `impl` | 결과 |
+    |---|---|---|---|
+    | `author` | 본문이 없다. 필수 | 쓰지 않았다 | **에러** |
+    | `summarize` | 본문이 있다. default | 썼다 | `Post`의 본문이 쓰인다 |
+
+    이 `impl`은 쓰지 않아도 되는 것을 쓰고, 꼭 써야 하는 것을 빠뜨렸습니다.
+
+    이 프로그램에서 `author`는 한 번도 불리지 않습니다. `Post`의 `summarize`는 `author`를 부르지 않고, `main`도 부르지 않습니다. 그래도 에러입니다. `impl Summary for Post`는 "`Post`는 `Summary`가 요구하는 것을 **모두** 갖고 있다"는 선언이고, 지금 쓰이는지와 상관없이 전부 있어야 합니다. `Summary`를 받는 다른 코드는 `author()`를 부를 수 있다고 믿고 쓰이기 때문입니다.
+
+    Python의 `ABC`도 비슷하지만 알게 되는 때가 다릅니다.
+
+    | | 필수 method를 빠뜨리면 |
+    |---|---|
+    | Python `@abstractmethod` | class 정의는 통과한다. `Post()`로 인스턴스를 만들 때 `TypeError` |
+    | Python, `ABC` 없이 | 그 method가 실제로 불릴 때 `AttributeError` |
+    | Rust | `impl` 줄에서 컴파일 에러 |
+
+    에러 위치가 `main`이 아니라 `impl` 줄이라는 점도 봅니다. 어느 코드도 `Post`를 쓰지 않더라도 이 `impl`은 그 자체로 틀렸습니다.
+
+    고치려면 `author`를 구현합니다. 그러면 `summarize`를 따로 쓸 이유가 남는지도 다시 봅니다. default 본문의 모양이 `Post`에 맞으면 `summarize`를 지우고 `author`만 남기는 것이 더 짧습니다.
+  en: |-
+    **It does not compile.** rustc points at `impl Summary for Post` on line 13 with E0046, "not all trait items implemented, missing: `author`".
+
+    | Method | How it looks in the trait | `Post`'s `impl` | Outcome |
+    |---|---|---|---|
+    | `author` | no body. Required | not written | **error** |
+    | `summarize` | has a body. Default | written | `Post`'s body is used |
+
+    This `impl` writes what was optional and leaves out what was mandatory.
+
+    `author` is never called in this program. `Post`'s `summarize` does not call it, and neither does `main`. It is an error all the same. `impl Summary for Post` declares that "`Post` has **everything** `Summary` requires", and all of it must be there whether or not it is used right now. Other code that accepts a `Summary` is written trusting that `author()` can be called.
+
+    Python's `ABC` is similar, and the moment of finding out differs.
+
+    | | A required method is left out |
+    |---|---|
+    | Python `@abstractmethod` | the class definition passes. `TypeError` when `Post()` makes an instance |
+    | Python, without `ABC` | `AttributeError` when the method is actually called |
+    | Rust | a compile error on the `impl` line |
+
+    Notice too that the error is on the `impl` line, not in `main`. Even if no code used `Post`, this `impl` would be wrong in itself.
+
+    The fix is to implement `author`. Then look again at whether there is still a reason to write `summarize`. If the shape of the default body suits `Post`, deleting `summarize` and keeping only `author` is shorter.

@@ -1,0 +1,103 @@
+id: lstruct-compile-method-self
+kind: compile
+title:
+  ko: reference 둘을 받는 method
+  en: A method taking two references
+prompt:
+  ko: |-
+    `announce`는 `&self`와 `message` 두 reference를 받고 `&str`을 돌려줍니다. lifetime은 적혀 있지 않습니다. `main`은 `message`가 사라진 뒤에 결과를 출력합니다. 이 코드는 컴파일될까요? 컴파일된다면 출력을 쓰세요.
+  en: |-
+    `announce` takes two references, `&self` and `message`, and returns a `&str`. No lifetime is written. `main` prints the result after `message` is gone. Does this code compile? If it does, write the output.
+code: |
+  struct Excerpt<'a> {
+      part: &'a str,
+  }
+
+  impl<'a> Excerpt<'a> {
+      fn announce(&self, message: &str) -> &str {
+          println!("attention: {message}");
+          self.part
+      }
+  }
+
+  fn main() {
+      let excerpt = Excerpt {
+          part: "Call me Ishmael",
+      };
+      let part;
+      {
+          let message = String::from("new excerpt");
+          part = excerpt.announce(&message);
+      }
+      println!("{part}");
+  }
+expect:
+  compiles: true
+  stdout: |
+    attention: new excerpt
+    Call me Ishmael
+explain:
+  ko: |-
+    **컴파일됩니다.** 출력은 `attention: new excerpt`와 `Call me Ishmael`입니다.
+
+    인자의 reference가 둘인데 lifetime 없이 컴파일된다는 점에서 `longest`와 다릅니다. 셋째 규칙 때문입니다.
+
+    | 순서 | 규칙 | `announce`에 적용하면 |
+    |---|---|---|
+    | 1 | 인자의 reference마다 lifetime을 하나씩 준다 | `&self`와 `message`가 서로 다른 lifetime을 받는다 |
+    | 2 | 인자의 lifetime이 하나뿐이면 결과가 그것을 받는다 | 둘이므로 적용되지 않는다 |
+    | 3 | `&self`가 있으면 결과는 `self`의 lifetime을 받는다 | **적용된다** |
+
+    그래서 이 시그니처는 "결과는 `self`를 빌린 것이다. `message`와는 상관없다"는 뜻입니다. `message`는 20번째 줄에서 사라지지만 `part`는 `excerpt`에 묶여 있고, `excerpt`는 21번째 줄에서 살아 있습니다.
+
+    method는 대개 자기 자신의 일부를 돌려주므로 이 규칙이 대부분의 경우에 맞습니다. 덕분에 method 시그니처에는 lifetime을 적을 일이 드뭅니다.
+
+    맞지 않는 경우도 있습니다. method가 `self`가 아니라 **다른 인자**를 돌려주려 하면, 규칙이 채운 약속과 본문이 어긋납니다.
+
+    ```rust
+    fn or_default(&self, default: &str) -> &str {
+        if self.part.is_empty() {
+            default
+        } else {
+            self.part
+        }
+    }
+    ```
+
+    이 코드는 "lifetime may not live long enough"로 거절됩니다. 규칙 3이 결과를 `self`에 묶었는데 본문이 `default`를 돌려주기 때문입니다. 이때는 lifetime을 직접 적어서 결과가 두 인자 모두에 묶인다고 말해야 합니다.
+
+    규칙은 본문을 보지 않고 채운다는 것을 다시 확인합니다. rustc는 "`&self`가 있으니 결과는 `self`에서 왔을 것"이라고 가정하고, 그 가정이 본문과 맞는지를 그 다음에 검사합니다.
+
+    리뷰에서 표기 없는 method가 reference를 돌려주면 "이것은 `self`를 빌린 것"이라고 읽습니다. 그 결과를 들고 있는 동안에는 `self`를 `&mut`로 쓸 수 없습니다. 5장에서 `inbox.first()`의 결과를 들고 `inbox.clear()`를 부르려다 본 에러가 이 규칙에서 나온 것입니다.
+  en: |-
+    **It compiles.** The output is `attention: new excerpt` and `Call me Ishmael`.
+
+    It differs from `longest` in compiling with two references among the arguments and no lifetimes. The third rule is why.
+
+    | Order | Rule | Applied to `announce` |
+    |---|---|---|
+    | 1 | each reference among the arguments gets a lifetime of its own | `&self` and `message` get different lifetimes |
+    | 2 | if the arguments have exactly one lifetime, the result gets it | there are two, so it does not apply |
+    | 3 | with `&self` present, the result gets the lifetime of `self` | **applies** |
+
+    So this signature means "the result borrows `self`, and has nothing to do with `message`". `message` goes away on line 20, but `part` is tied to `excerpt`, and `excerpt` is alive on line 21.
+
+    A method usually returns part of its own value, so this rule is right most of the time. Thanks to it, lifetimes rarely need writing in method signatures.
+
+    There are cases it does not fit. When a method tries to return not `self` but **another argument**, the promise the rule filled in and the body disagree.
+
+    ```rust
+    fn or_default(&self, default: &str) -> &str {
+        if self.part.is_empty() {
+            default
+        } else {
+            self.part
+        }
+    }
+    ```
+
+    This code is rejected with "lifetime may not live long enough". Rule 3 tied the result to `self`, and the body returns `default`. Here the lifetimes have to be written by hand, to say that the result is tied to both arguments.
+
+    This confirms again that the rules fill in without looking at the body. rustc assumes "there is a `&self`, so the result must come from `self`", and checks afterwards whether the assumption fits the body.
+
+    In a review, read a reference returned by a method with nothing written as "this borrows `self`". While that result is held, `self` cannot be used as `&mut`. The error chapter 5 showed, on calling `inbox.clear()` while holding the result of `inbox.first()`, comes from this rule.

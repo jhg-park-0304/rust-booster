@@ -1,0 +1,86 @@
+id: gen-compile-first
+kind: compile
+title:
+  ko: 첫 원소를 돌려주기
+  en: Returning the first element
+prompt:
+  ko: |-
+    `first`는 slice의 첫 원소를 돌려줍니다. 이 프로그램은 `first`를 `i32` 배열로만 부릅니다. 이 코드는 컴파일될까요? 컴파일되지 않는다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `first` returns the first element of a slice. This program only ever calls `first` with an array of `i32`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn first<T>(list: &[T]) -> T {
+      list[0]
+  }
+
+  fn main() {
+      let numbers = [10, 20, 30];
+      println!("{}", first(&numbers));
+  }
+expect:
+  compiles: false
+  error: E0508
+  line: 2
+explain:
+  ko: |-
+    **컴파일되지 않습니다.** rustc는 2번째 줄을 가리키며 E0508 "cannot move out of type `[T]`, a non-copy slice"라고 알립니다.
+
+    `T`를 `i32`로 바꿔 쓴 함수는 컴파일됩니다.
+
+    ```rust
+    fn first(list: &[i32]) -> i32 {
+        list[0]
+    }
+    ```
+
+    `i32`는 `Copy`라서 `list[0]`이 값을 복사합니다. generic 함수에서는 같은 줄이 거절됩니다. rustc는 본문을 모든 `T`에 대해 검사하고, 그중에는 `String`도 있기 때문입니다.
+
+    | `T` | `list[0]`을 값으로 꺼내면 |
+    |---|---|
+    | `i32` | 복사된다. 원래 배열은 그대로다 |
+    | `String` | move다. 빌린 slice에서 원소를 빼 가는 것이므로 4장과 8장의 규칙에 걸린다 |
+
+    이 프로그램이 `first`를 `i32`로만 부른다는 사실은 본문을 검사할 때 쓰이지 않습니다.
+
+    고치는 방법은 셋이고, 시그니처가 서로 다릅니다.
+
+    | 시그니처 | 본문 | `T`에 올 수 있는 타입 | 비용 |
+    |---|---|---|---|
+    | `fn first<T>(list: &[T]) -> &T` | `&list[0]` | 모든 타입 | 없다 |
+    | `fn first<T: Copy>(list: &[T]) -> T` | `list[0]` | `Copy`인 타입만. `String`은 안 된다 | 복사 |
+    | `fn first<T: Clone>(list: &[T]) -> T` | `list[0].clone()` | `Clone`인 타입 | `String`이면 heap 복사 |
+
+    첫째가 기본입니다. reference를 돌려주면 `T`에 아무것도 요구하지 않아도 되고, 복사할지는 받은 쪽이 정합니다. rustc의 도움말은 셋째인 `Clone`을 제안합니다. 컴파일은 되지만, 호출하는 쪽이 값을 잠깐 읽기만 하는 경우에도 매번 복사가 일어납니다.
+
+    Python의 `xs[0]`은 언제나 같은 객체를 가리키는 reference를 돌려주므로 이 질문이 생기지 않습니다. Rust에서는 "값을 돌려주는가, reference를 돌려주는가"가 시그니처에 적혀 있고, generic 함수가 `-> T`를 돌려준다면 그 값이 어디서 왔는지를 봅니다. 받은 인자를 그대로 넘긴 것이 아니라면 복사가 있거나 `Copy`/`Clone` 조건이 붙어 있습니다.
+  en: |-
+    **It does not compile.** rustc points at line 2 with E0508, "cannot move out of type `[T]`, a non-copy slice".
+
+    The function with `T` replaced by `i32` does compile.
+
+    ```rust
+    fn first(list: &[i32]) -> i32 {
+        list[0]
+    }
+    ```
+
+    `i32` is `Copy`, so `list[0]` copies the value. In the generic function the same line is rejected: rustc checks the body for every `T`, and `String` is among them.
+
+    | `T` | Taking `list[0]` out by value |
+    |---|---|
+    | `i32` | a copy. The array is untouched |
+    | `String` | a move. It would take an element out of a borrowed slice, which the rules of chapters 4 and 8 forbid |
+
+    That this program only calls `first` with `i32` plays no part in checking the body.
+
+    There are three ways to fix it, each with a different signature.
+
+    | Signature | Body | Types that may be `T` | Cost |
+    |---|---|---|---|
+    | `fn first<T>(list: &[T]) -> &T` | `&list[0]` | every type | none |
+    | `fn first<T: Copy>(list: &[T]) -> T` | `list[0]` | only `Copy` types. Not `String` | a copy |
+    | `fn first<T: Clone>(list: &[T]) -> T` | `list[0].clone()` | `Clone` types | a heap copy for a `String` |
+
+    The first is the default. Returning a reference demands nothing of `T`, and whether to copy is left to the receiver. rustc's help suggests the third, `Clone`. It compiles, and then a copy is made on every call even when the caller only wants to read the value for a moment.
+
+    Python's `xs[0]` always returns a reference to the same object, so the question never comes up. In Rust "does it return a value or a reference?" is written in the signature, and when a generic function returns `-> T`, look at where that value came from. Unless it is an argument passed straight through, there is a copy, or a `Copy`/`Clone` condition attached.

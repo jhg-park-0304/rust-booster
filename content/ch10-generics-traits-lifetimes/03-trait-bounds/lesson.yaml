@@ -1,0 +1,16 @@
+id: ch10-trait-bounds
+title:
+  ko: trait을 조건으로 쓰기
+  en: Traits as conditions
+book:
+  section: "10.2"
+  url: https://doc.rust-lang.org/book/ch10-02-traits.html#using-traits-as-parameters
+probes:
+  - bound-probe-return-impl
+problems:
+  - bound-compile-same-type
+  - bound-compile-missing-plus
+  - bound-compile-caller
+  - bound-trace-partial-order
+  - bound-trace-blanket
+  - bound-fix-count-above

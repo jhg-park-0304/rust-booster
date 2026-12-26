@@ -1,0 +1,95 @@
+id: lstruct-probe-elision
+kind: compile
+title:
+  ko: lifetime을 적지 않은 함수
+  en: A function with no lifetime written
+prompt:
+  ko: |-
+    앞 단원의 `longest`는 `&str`을 돌려주는데 lifetime이 없어서 컴파일되지 않았습니다. `first_word`도 `&str`을 받아 `&str`을 돌려주고, lifetime이 적혀 있지 않습니다. 이 코드는 컴파일될까요? 컴파일된다면 출력을 쓰세요.
+  en: |-
+    The previous lesson's `longest` returned a `&str` with no lifetime and did not compile. `first_word` also takes a `&str` and returns a `&str`, with no lifetime written. Does this code compile? If it does, write the output.
+notes:
+  ko: |-
+    - `text.find(' ')`는 처음 나오는 빈칸의 위치를 `Some(위치)`로, 빈칸이 없으면 `None`을 돌려줍니다.
+  en: |-
+    - `text.find(' ')` returns the position of the first space as `Some(position)`, or `None` when there is no space.
+code: |
+  fn first_word(text: &str) -> &str {
+      match text.find(' ') {
+          Some(end) => &text[..end],
+          None => text,
+      }
+  }
+
+  fn main() {
+      let sentence = String::from("hello world");
+      let word = first_word(&sentence);
+      println!("{word}");
+  }
+expect:
+  compiles: true
+  stdout: |
+    hello
+explain:
+  ko: |-
+    **컴파일됩니다.** 출력은 `hello`입니다.
+
+    `longest`와 다른 점은 인자의 reference가 **하나**라는 것입니다. 돌려주는 `&str`이 빌려 올 수 있는 곳이 `text`뿐이므로 "어디서 왔는가"를 물을 필요가 없습니다. rustc는 이런 모양에서 lifetime을 대신 채워 줍니다. 위 시그니처는 아래와 같은 뜻입니다.
+
+    ```rust
+    fn first_word<'a>(text: &'a str) -> &'a str {
+    ```
+
+    rustc가 채우는 규칙은 셋이고, 순서대로 적용됩니다.
+
+    | 순서 | 규칙 |
+    |---|---|
+    | 1 | 인자의 reference마다 서로 다른 lifetime을 하나씩 준다 |
+    | 2 | 인자의 lifetime이 하나뿐이면 결과의 reference가 그것을 받는다 |
+    | 3 | 인자 중에 `&self`나 `&mut self`가 있으면 결과의 reference는 `self`의 lifetime을 받는다 |
+
+    두 함수에 적용해 봅니다.
+
+    | 시그니처 | 규칙 1 다음 | 규칙 2 | 결과 |
+    |---|---|---|---|
+    | `fn first_word(text: &str) -> &str` | lifetime 하나 | 적용된다 | 정해졌다 |
+    | `fn longest(x: &str, y: &str) -> &str` | lifetime 둘 | 적용되지 않는다 | 정해지지 않았다. 에러 |
+
+    4장부터 써 온 `&str`을 돌려주는 함수들은 모두 이 규칙으로 컴파일되던 것입니다. lifetime이 없었던 것이 아니라 적지 않았을 뿐입니다.
+
+    적혀 있지 않아도 검사는 똑같이 일어납니다. `word`는 `sentence`를 빌린 것이고, `word`를 쓰는 동안에는 `sentence`를 바꾸거나 버릴 수 없습니다.
+
+    규칙은 **본문을 보지 않습니다.** 시그니처의 모양만 보고 채웁니다. 인자가 하나인 함수가 인자와 상관없는 것을 돌려주려 해도 규칙 2는 "결과는 인자를 빌린 것"으로 채우고, 본문이 그 약속에 맞는지는 그 다음에 검사합니다.
+
+    리뷰할 때는 표기가 없는 시그니처를 머릿속에서 채워 읽습니다. `fn f(x: &T) -> &U`를 보면 "결과는 `x`를 빌린 것이고, 결과를 쓰는 동안 `x`의 원본은 잠긴다"까지 읽습니다.
+  en: |-
+    **It compiles.** The output is `hello`.
+
+    What differs from `longest` is that there is **one** reference among the arguments. The only place the returned `&str` can borrow from is `text`, so there is no need to ask where it came from. In shapes like this rustc fills the lifetimes in for you. The signature above means the same as this one.
+
+    ```rust
+    fn first_word<'a>(text: &'a str) -> &'a str {
+    ```
+
+    rustc fills in by three rules, applied in order.
+
+    | Order | Rule |
+    |---|---|
+    | 1 | each reference among the arguments gets a lifetime of its own |
+    | 2 | if the arguments have exactly one lifetime, the references in the result get it |
+    | 3 | if `&self` or `&mut self` is among the arguments, references in the result get the lifetime of `self` |
+
+    Apply them to the two functions.
+
+    | Signature | After rule 1 | Rule 2 | Outcome |
+    |---|---|---|---|
+    | `fn first_word(text: &str) -> &str` | one lifetime | applies | settled |
+    | `fn longest(x: &str, y: &str) -> &str` | two lifetimes | does not apply | not settled. An error |
+
+    Every function returning a `&str` since chapter 4 was compiling by these rules. The lifetimes were not absent; they were just not written.
+
+    Unwritten, they are checked all the same. `word` borrows `sentence`, and while `word` is in use `sentence` cannot be changed or thrown away.
+
+    The rules **do not look at the body.** They fill in from the shape of the signature alone. Even if a one-argument function tries to return something unrelated to its argument, rule 2 fills in "the result borrows the argument", and whether the body keeps that promise is checked afterwards.
+
+    When reviewing, read a signature with nothing written by filling it in mentally. On seeing `fn f(x: &T) -> &U`, read as far as "the result borrows `x`, and while the result is in use the original behind `x` is locked".

@@ -1,0 +1,104 @@
+id: bound-compile-caller
+kind: compile
+title:
+  ko: 가장 높은 Score
+  en: The highest Score
+prompt:
+  ko: |-
+    `largest`에 `T: PartialOrd`를 붙여서 본문이 컴파일되게 했습니다. 이제 `Score`의 배열에도 써 봅니다. 이 코드는 컴파일될까요? 컴파일되지 않는다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `largest` was given `T: PartialOrd` so that its body compiles. Now it is tried on an array of `Score`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn largest<T: PartialOrd>(list: &[T]) -> &T {
+      let mut largest = &list[0];
+      for item in list {
+          if item > largest {
+              largest = item;
+          }
+      }
+      largest
+  }
+
+  struct Score {
+      points: u32,
+  }
+
+  fn main() {
+      let numbers = [3, 9, 4];
+      let scores = [Score { points: 3 }, Score { points: 9 }];
+      println!("{}", largest(&numbers));
+      println!("{}", largest(&scores).points);
+  }
+expect:
+  compiles: false
+  error: E0277
+  line: 19
+explain:
+  ko: |-
+    **컴파일되지 않습니다.** rustc는 19번째 줄의 `&scores`를 가리키며 E0277 "can't compare `Score` with `Score`"라고 알리고, "the trait `PartialOrd` is not implemented for `Score`"라고 덧붙입니다.
+
+    이 장의 첫 단원에서 본 `largest`와 에러의 자리가 다릅니다.
+
+    | 시그니처 | 에러가 나는 곳 | 메시지 |
+    |---|---|---|
+    | `fn largest<T>` | 본문 4번째 줄 | E0369. `T`에는 `>`를 쓸 수 없다 |
+    | `fn largest<T: PartialOrd>` | 호출하는 19번째 줄 | E0277. `Score`는 `PartialOrd`가 아니다 |
+
+    bound를 붙이자 본문은 통과했고, 검사가 호출하는 쪽으로 옮겨 갔습니다. 18번째 줄은 `i32`가 `PartialOrd`이므로 통과하고, 19번째 줄은 `Score`가 아니므로 걸립니다. `Score` 안의 `u32`가 비교할 수 있는 타입이라는 것은 상관없습니다. `Score`는 새 타입이고, 따로 구현하지 않으면 아무 trait도 갖지 않습니다.
+
+    에러 메시지는 호출한 줄과 함께 **어느 bound 때문인지**도 보여 줍니다.
+
+    ```text
+    note: required by a bound in `largest`
+     1 | fn largest<T: PartialOrd>(list: &[T]) -> &T {
+       |               ^^^^^^^^^^ required by this bound in `largest`
+    ```
+
+    호출한 사람은 `largest`의 본문을 읽지 않아도 무엇이 필요한지 압니다. Python에서는 같은 실수가 본문 깊은 곳의 `TypeError`로 나타나고, 원인을 찾으려면 남이 쓴 함수의 본문을 읽어야 합니다.
+
+    고치려면 `Score`에 `PartialOrd`를 줍니다.
+
+    ```rust
+    #[derive(PartialEq, PartialOrd)]
+    struct Score {
+        points: u32,
+    }
+    ```
+
+    rustc의 도움말은 `#[derive(PartialOrd)]`만 제안하지만, 그것만 붙이면 다시 에러입니다. `PartialOrd`는 `PartialEq`를 먼저 요구합니다. 순서를 비교하려면 같은지부터 말할 수 있어야 하기 때문입니다. 둘을 함께 derive합니다.
+
+    field가 `points` 하나이므로 derive한 순서는 점수 순서입니다. field가 여럿이면 앞 단원에서 본 대로 적힌 순서가 비교 순서가 됩니다.
+  en: |-
+    **It does not compile.** rustc points at `&scores` on line 19 with E0277, "can't compare `Score` with `Score`", adding "the trait `PartialOrd` is not implemented for `Score`".
+
+    Compared with the `largest` in this chapter's first lesson, the error is in a different place.
+
+    | Signature | Where the error is | Message |
+    |---|---|---|
+    | `fn largest<T>` | line 4, in the body | E0369. `>` cannot be used on a `T` |
+    | `fn largest<T: PartialOrd>` | line 19, the call | E0277. `Score` is not `PartialOrd` |
+
+    With the bound attached the body passed, and the checking moved to the caller. Line 18 passes because `i32` is `PartialOrd`; line 19 is caught because `Score` is not. That the `u32` inside `Score` can be compared is beside the point. `Score` is a new type, and it has no traits unless they are implemented for it.
+
+    Along with the calling line, the message shows **which bound is responsible.**
+
+    ```text
+    note: required by a bound in `largest`
+     1 | fn largest<T: PartialOrd>(list: &[T]) -> &T {
+       |               ^^^^^^^^^^ required by this bound in `largest`
+    ```
+
+    The caller knows what is needed without reading the body of `largest`. In Python the same mistake shows up as a `TypeError` deep inside the body, and finding the cause means reading the body of a function someone else wrote.
+
+    The fix is to give `Score` a `PartialOrd`.
+
+    ```rust
+    #[derive(PartialEq, PartialOrd)]
+    struct Score {
+        points: u32,
+    }
+    ```
+
+    rustc's help suggests only `#[derive(PartialOrd)]`, and with that alone there is another error. `PartialOrd` requires `PartialEq` first: to order two values you have to be able to say whether they are equal. Derive the two together.
+
+    With `points` as the only field, the derived order is the order of the points. With several fields, as the previous lesson showed, the order written becomes the order of comparison.

@@ -1,0 +1,193 @@
+id: gtl-lab-design-export
+kind: design
+title:
+  ko: 새 내보내기 형식을 받아들이는 방법
+  en: How to accept new export formats
+prompt:
+  ko: |-
+    보고서를 파일로 내보내는 library crate를 만들려 합니다. 지금 필요한 형식은 CSV와 JSON입니다.
+
+    - 이 crate는 사내 여러 팀이 가져다 쓴다. **다른 팀은 자기 crate 안에서 새 형식을 더할 수 있어야 한다.** 이 crate를 고쳐서 배포해 달라고 요청하지 않아도 되어야 한다.
+    - 이미 두 팀이 자기 형식(XML, 사내 전용 형식)을 준비하고 있다.
+    - 형식 이름을 잘못 써서 실행 중에 "알 수 없는 형식" 에러가 나는 일은 없어야 한다. 컴파일할 때 알아야 한다.
+    - 새 형식이 더해질 때 이미 있는 형식의 코드가 깨지면 안 된다.
+
+    가장 적절한 설계를 고르고 이유를 쓰세요. 고르지 않은 안이 왜 맞지 않는지도 함께 쓰면 좋습니다.
+  en: |-
+    A library crate is needed that exports a report to a file. The formats needed today are CSV and JSON.
+
+    - Several teams in the company use this crate. **Other teams must be able to add a new format inside their own crate**, without asking for this crate to be changed and released.
+    - Two teams are already preparing formats of their own (XML, and an in-house format).
+    - A misspelt format name must never lead to an "unknown format" error while running. It has to be known at compile time.
+    - Adding a new format must not break the code of the formats already there.
+
+    Pick the most suitable design and say why. It helps to also say why the ones you did not pick do not fit.
+options:
+  - id: A
+    title:
+      ko: "형식을 enum으로 두고 match로 나눈다"
+      en: "Formats as an enum, split with a match"
+    code: |
+      pub enum Format {
+          Csv,
+          Json,
+      }
+
+      pub fn export(format: Format, report: &Report) -> String
+  - id: B
+    title:
+      ko: "형식마다 타입을 만들고 trait을 구현한다"
+      en: "A type for each format, implementing a trait"
+    code: |
+      pub trait Exporter {
+          fn export(&self, report: &Report) -> String;
+      }
+
+      pub struct Csv;
+      pub struct Json;
+
+      pub fn save<E: Exporter>(exporter: &E, report: &Report, path: &str)
+  - id: C
+    title:
+      ko: "형식 이름을 문자열로 받는다"
+      en: "The format name as a string"
+    code: |
+      pub fn export(format: &str, report: &Report) -> Result<String, String>
+  - id: D
+    title:
+      ko: "trait 하나에 형식마다 method를 둔다"
+      en: "One trait with a method per format"
+    code: |
+      pub trait Exporter {
+          fn export_csv(&self, report: &Report) -> String;
+          fn export_json(&self, report: &Report) -> String;
+      }
+best: B
+rubric:
+  - id: trait-is-open
+    point:
+      ko: |-
+        B에서 다른 팀은 자기 crate에 타입을 만들고 `impl Exporter for Xml`을 쓰면 된다. 타입이 자기 것이므로 남의 trait을 구현할 수 있고, 이 crate는 한 줄도 바뀌지 않는다. `save`는 `E: Exporter`인 어떤 타입이든 받으므로 새 형식도 그대로 넘길 수 있다.
+      en: |-
+        In B another team makes a type in its own crate and writes `impl Exporter for Xml`. The type is theirs, so they may implement someone else's trait, and not a line of this crate changes. `save` accepts any type with `E: Exporter`, so the new format can be passed as it is.
+  - id: enum-is-closed
+    point:
+      ko: |-
+        A의 enum은 닫혀 있다. variant를 더할 수 있는 곳은 enum이 정의된 이 crate뿐이므로, 다른 팀은 이 crate를 고쳐 달라고 요청해야 한다. 첫 요구사항을 어긴다. variant가 더해질 때마다 `Format`을 `match`하는 모든 코드도 함께 고쳐야 한다.
+      en: |-
+        A's enum is closed. The only place a variant can be added is this crate, where the enum is defined, so other teams have to ask for this crate to be changed. That breaks the first requirement. And each time a variant is added, every piece of code that `match`es on `Format` has to be changed with it.
+  - id: string-fails-at-run-time
+    point:
+      ko: |-
+        C는 형식 이름의 오타가 컴파일된다. `export("cvs", &report)`는 실행 중에 `Err`가 된다. 요구사항은 컴파일할 때 알아야 한다는 것이다. 다른 팀이 새 이름을 더하려면 결국 이 함수의 본문을 고쳐야 하므로 첫 요구사항도 어긴다.
+      en: |-
+        In C a typo in the format name compiles. `export("cvs", &report)` becomes an `Err` while running. The requirement is that it be known at compile time. And for another team to add a new name, the body of this function has to be edited after all, so the first requirement is broken too.
+  - id: method-per-format-breaks-implementors
+    point:
+      ko: |-
+        D는 형식을 더하는 일이 trait에 필수 method를 더하는 일이다. 그 순간 이 trait을 구현한 모든 타입이 E0046으로 컴파일되지 않는다. 마지막 요구사항을 어긴다. trait을 고칠 수 있는 것도 이 crate뿐이므로 다른 팀은 형식을 더할 수 없다.
+      en: |-
+        In D, adding a format means adding a required method to the trait. At that moment every type implementing the trait stops compiling with E0046. That breaks the last requirement. And only this crate can change the trait, so other teams cannot add a format.
+  - id: enum-fits-closed-sets
+    core: false
+    point:
+      ko: |-
+        형식이 이 crate 안에서만 정해지고 늘어날 일이 드물다면 A가 더 낫다. enum은 모든 경우를 한눈에 보여 주고, `match`가 빠진 경우를 컴파일할 때 알려 준다. 어느 쪽이 맞는지는 "누가 경우를 더하는가"로 정해지고, 여기서는 다른 crate다.
+      en: |-
+        If the formats were decided inside this crate alone and rarely grew, A would be the better choice. An enum shows every case at a glance, and a `match` reports a missing case at compile time. Which is right is settled by "who adds cases?", and here it is other crates.
+  - id: generic-takes-one-type-per-call
+    core: false
+    point:
+      ko: |-
+        B의 `save<E: Exporter>`는 호출 하나에 형식 하나를 받는다. 실행 중에 고른 형식을 넘기거나 서로 다른 exporter를 한 `Vec`에 담으려면 `Box<dyn Exporter>`가 필요하고, 그것은 18장에서 다룬다. trait으로 정의해 두면 그때 `Exporter`를 바꾸지 않고 옮겨 갈 수 있다.
+      en: |-
+        B's `save<E: Exporter>` takes one format per call. Passing a format chosen while running, or holding different exporters in one `Vec`, needs `Box<dyn Exporter>`, which chapter 18 covers. With the design defined as a trait, that move can be made later without changing `Exporter`.
+explain:
+  ko: |-
+    **B가 맞습니다.** 이 문제에서 선택을 정하는 것은 "새 형식을 **누가** 더하는가"입니다.
+
+    | 안 | 새 형식을 더하려면 | 다른 crate에서 할 수 있는가 | 오타를 아는 때 | 기존 코드 |
+    |---|---|---|---|---|
+    | A. enum | `Format`에 variant를 더하고 모든 `match`를 고친다 | 없다 | 컴파일할 때 | `match`마다 고쳐야 한다 |
+    | B. trait | 타입을 만들고 `impl Exporter`를 쓴다 | **있다** | 컴파일할 때 | 그대로다 |
+    | C. 문자열 | `export`의 본문에 갈래를 더한다 | 없다 | 실행 중 | 그대로다 |
+    | D. method마다 | trait에 method를 더한다 | 없다 | 컴파일할 때 | **구현한 타입이 모두 깨진다** |
+
+    요구사항 넷을 모두 지키는 것은 B뿐입니다.
+
+    B가 되는 이유는 이 장의 둘째 단원에서 본 규칙입니다. trait과 타입 중 하나가 자기 crate의 것이면 `impl`을 쓸 수 있습니다. 다른 팀은 자기 crate에 `pub struct Xml;`을 만들고 이 crate의 `Exporter`를 구현합니다.
+
+    ```rust
+    use reports::{Exporter, Report, save};
+
+    pub struct Xml;
+
+    impl Exporter for Xml {
+        fn export(&self, report: &Report) -> String { ... }
+    }
+
+    save(&Xml, &report, "out.xml");
+    ```
+
+    `save`는 `E: Exporter`만 요구하므로 `Xml`이 무엇인지 몰라도 받습니다. 형식 이름을 `Xmk`로 잘못 쓰면 그런 타입이 없으므로 컴파일되지 않습니다.
+
+    **A와 B의 차이**가 이 장에서 가장 자주 만나는 설계 질문입니다.
+
+    | | enum | trait |
+    |---|---|---|
+    | 경우를 더하는 곳 | enum의 정의 한 곳 | 어디서든, 다른 crate에서도 |
+    | 경우를 더하는 비용 | 모든 `match`를 고친다 | 새 `impl` 하나 |
+    | **동작**을 더하는 비용 | 함수 하나를 새로 쓴다 | trait에 method를 더하고 모든 `impl`을 고친다 |
+    | 모든 경우를 아는가 | 안다. `match`가 빠진 것을 알려 준다 | 모른다 |
+
+    경우의 목록이 정해져 있고 그것으로 할 일이 늘어나는 쪽이면 enum이 맞습니다. 할 일이 정해져 있고 경우가 늘어나는 쪽이면 trait이 맞습니다. 여기서는 할 일이 "내보낸다" 하나이고 형식이 늘어납니다.
+
+    D는 trait을 쓰지만 enum의 단점만 가져왔습니다. 형식의 목록이 trait의 method 목록에 박혀 있어서, 형식을 더하는 것이 trait을 바꾸는 일이 됩니다. 이 장에서 본 대로 필수 method를 더하면 그 trait을 구현한 모든 타입이 E0046이 됩니다.
+
+    C는 9장의 `message.contains("...")` 문제와 같은 종류입니다. 타입으로 나눌 수 있는 것을 문자열로 나누면 검사가 실행 중으로 밀립니다.
+
+    B의 한계도 적어 둡니다. `save<E: Exporter>`는 컴파일할 때 `E`가 정해집니다. 사용자가 고른 형식을 실행 중에 정하거나 여러 형식을 한 목록에 담으려면 `Box<dyn Exporter>`가 필요하고, 18장에서 다룹니다. 그때도 `Exporter` trait은 바뀌지 않습니다.
+  en: |-
+    **B is right.** What settles the choice in this problem is "**who** adds a new format?"
+
+    | Option | To add a format | Possible from another crate? | When a typo is found | Existing code |
+    |---|---|---|---|---|
+    | A. enum | add a variant to `Format` and fix every `match` | no | at compile time | every `match` has to change |
+    | B. trait | make a type and write `impl Exporter` | **yes** | at compile time | untouched |
+    | C. string | add a branch to the body of `export` | no | while running | untouched |
+    | D. method per format | add a method to the trait | no | at compile time | **every implementing type breaks** |
+
+    Only B keeps all four requirements.
+
+    B works because of a rule from this chapter's second lesson. An `impl` may be written when one of the trait and the type belongs to your own crate. Another team makes `pub struct Xml;` in its crate and implements this crate's `Exporter`.
+
+    ```rust
+    use reports::{Exporter, Report, save};
+
+    pub struct Xml;
+
+    impl Exporter for Xml {
+        fn export(&self, report: &Report) -> String { ... }
+    }
+
+    save(&Xml, &report, "out.xml");
+    ```
+
+    `save` asks only for `E: Exporter`, so it accepts `Xml` without knowing what it is. Misspell the format as `Xmk` and there is no such type, so it does not compile.
+
+    **The difference between A and B** is the design question met most often in this chapter.
+
+    | | enum | trait |
+    |---|---|---|
+    | Where a case is added | one place, the enum's definition | anywhere, other crates included |
+    | The cost of adding a case | fix every `match` | one new `impl` |
+    | The cost of adding **behaviour** | write one new function | add a method to the trait and fix every `impl` |
+    | Are all cases known? | yes. A `match` reports a missing one | no |
+
+    When the list of cases is fixed and the things to do with them grow, an enum is right. When the thing to do is fixed and the cases grow, a trait is right. Here the thing to do is one, "export", and the formats grow.
+
+    D uses a trait and takes only the drawbacks of an enum. The list of formats is baked into the trait's list of methods, so adding a format means changing the trait. As this chapter showed, adding a required method gives E0046 in every type implementing the trait.
+
+    C is of a kind with chapter 9's `message.contains("...")` problem. Splitting by string what could be split by type pushes the check to run time.
+
+    B's limit is worth writing down too. With `save<E: Exporter>`, `E` is settled at compile time. Settling a user's choice of format while running, or holding several formats in one list, needs `Box<dyn Exporter>`, covered in chapter 18. Even then the `Exporter` trait does not change.

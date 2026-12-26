@@ -1,0 +1,102 @@
+id: trait-compile-extra-method
+kind: compile
+title:
+  ko: impl 블록에 method 하나 더
+  en: One more method in the impl block
+prompt:
+  ko: |-
+    `Square`에 둘레를 구하는 method가 필요해서, 이미 있는 `impl` 블록에 `perimeter`를 더했습니다. 이 코드는 컴파일될까요? 컴파일되지 않는다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `Square` needed a method for its perimeter, so `perimeter` was added to the `impl` block already there. Does this code compile? If not, pick the line rustc points at.
+code: |
+  trait Shape {
+      fn area(&self) -> f64;
+  }
+
+  struct Square {
+      side: f64,
+  }
+
+  impl Shape for Square {
+      fn area(&self) -> f64 {
+          self.side * self.side
+      }
+
+      fn perimeter(&self) -> f64 {
+          self.side * 4.0
+      }
+  }
+
+  fn main() {
+      let s = Square { side: 2.0 };
+      println!("{}", s.area());
+  }
+expect:
+  compiles: false
+  error: E0407
+  line: 14
+explain:
+  ko: |-
+    **컴파일되지 않습니다.** rustc는 14번째 줄을 가리키며 E0407 "method `perimeter` is not a member of trait `Shape`"라고 알립니다.
+
+    `impl` 블록은 두 가지이고, 담을 수 있는 것이 다릅니다.
+
+    | 코드 | 뜻 | 담을 수 있는 method |
+    |---|---|---|
+    | `impl Square { ... }` | `Square`의 method | 무엇이든 |
+    | `impl Shape for Square { ... }` | `Square`가 `Shape`를 지키는 방법 | `Shape`에 적힌 것만 |
+
+    9번째 줄의 블록은 둘째입니다. `Shape`에는 `area`만 있으므로 `perimeter`가 들어갈 자리가 없습니다.
+
+    Python class에는 이 구분이 없습니다. `class Square(Shape):` 안에는 `Shape`가 요구한 method와 `Square`만의 method가 섞여 있고, 어느 것이 어느 쪽인지는 base class를 읽어야 압니다. Rust에서는 블록의 첫 줄이 알려 줍니다.
+
+    고치는 길은 둘이고, 뜻이 다릅니다.
+
+    ```rust
+    impl Square {
+        fn perimeter(&self) -> f64 {
+            self.side * 4.0
+        }
+    }
+    ```
+
+    | 고치는 방법 | 뜻 |
+    |---|---|
+    | `impl Square { ... }` 블록을 따로 만든다 | 둘레는 `Square`만의 기능이다 |
+    | `trait Shape`에 `fn perimeter(&self) -> f64;`를 더한다 | 모든 도형이 둘레를 가져야 한다. `Shape`를 구현한 **다른 모든 타입**이 컴파일되지 않게 된다 |
+
+    둘째는 trait을 바꾸는 것이고, 그 trait을 구현한 타입이 다른 crate에 있으면 그 crate까지 깨집니다. 필수 method를 trait에 더하는 변경은 리뷰에서 무겁게 봅니다. default 본문을 함께 주면 기존 타입은 그대로 컴파일됩니다.
+
+    한 타입에 `impl` 블록이 여러 개 있는 것은 정상입니다. 구현한 trait마다 하나씩, 그리고 자기 method용으로 하나 이상 있습니다.
+  en: |-
+    **It does not compile.** rustc points at line 14 with E0407, "method `perimeter` is not a member of trait `Shape`".
+
+    There are two kinds of `impl` block, and they may hold different things.
+
+    | Code | Meaning | Methods it may hold |
+    |---|---|---|
+    | `impl Square { ... }` | methods of `Square` | anything |
+    | `impl Shape for Square { ... }` | how `Square` keeps `Shape` | only those written in `Shape` |
+
+    The block on line 9 is the second kind. `Shape` has only `area`, so there is no place for `perimeter`.
+
+    A Python class has no such division. Inside `class Square(Shape):` the methods `Shape` asked for and the methods that are `Square`'s alone sit mixed together, and telling them apart takes reading the base class. In Rust the first line of the block says which is which.
+
+    There are two ways to fix it, and they mean different things.
+
+    ```rust
+    impl Square {
+        fn perimeter(&self) -> f64 {
+            self.side * 4.0
+        }
+    }
+    ```
+
+    | Fix | Meaning |
+    |---|---|
+    | make a separate `impl Square { ... }` block | a perimeter is a feature of `Square` alone |
+    | add `fn perimeter(&self) -> f64;` to `trait Shape` | every shape must have a perimeter. **Every other type** implementing `Shape` stops compiling |
+
+    The second changes the trait, and when a type implementing it lives in another crate, that crate breaks as well. A change that adds a required method to a trait is weighed heavily in review. Give it a default body and existing types go on compiling.
+
+    Several `impl` blocks for one type is normal: one for each trait implemented, and one or more for its own methods.
