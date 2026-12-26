@@ -53,20 +53,54 @@
 }
 
 .sidebar-nav {
+  display: grid;
   flex: 1;
+  align-content: start;
+  gap: 2px;
   min-height: 0;
   overflow-y: auto;
   padding: 8px 12px 16px;
 }
 
-.sidebar-nav h2 {
-  display: flex;
+/* A chapter is a folder: closed at first, its lessons listed under it when open. */
+.chapter-toggle {
+  display: grid;
+  grid-template-columns: 14px auto minmax(0, 1fr) auto;
   align-items: baseline;
-  gap: 8px;
-  padding: 10px 8px 8px;
-  font-size: 13px;
-  font-weight: 600;
+  column-gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 10px 9px 6px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
   color: var(--text-2);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+
+.chapter-toggle[aria-expanded='true'],
+.chapter-toggle[data-current] {
+  color: var(--text);
+}
+
+.chapter-toggle:focus-visible {
+  outline-offset: -2px;
+}
+
+.chapter-twist {
+  /* Level with the first line of a title that wraps. */
+  align-self: start;
+  margin-top: 3px;
+  color: var(--text-3);
+  transition: transform 120ms var(--ease-out);
+}
+
+.chapter-toggle[aria-expanded='true'] .chapter-twist {
+  transform: rotate(90deg);
 }
 
 .chapter-number {
@@ -76,9 +110,21 @@
   color: var(--accent);
 }
 
+.chapter-toggle .lesson-link-count {
+  font-weight: 400;
+}
+
+/* Lessons sit one level in, on a guide line like an editor's file tree. */
 .sidebar-nav ul {
   display: grid;
   gap: 2px;
+  margin: 2px 0 6px 12px;
+  padding-left: 6px;
+  border-left: 1px solid var(--border);
+}
+
+.sidebar-nav ul[hidden] {
+  display: none;
 }
 
 .lesson-link {
@@ -91,7 +137,7 @@
   border-radius: var(--r-md);
   color: var(--text);
   text-decoration: none;
-  font-size: 14.5px;
+  font-size: 14px;
   transition: background-color 120ms ease;
 }
 
@@ -429,6 +475,7 @@
 
 @media (hover: hover) {
   .lesson-link:hover,
+  .chapter-toggle:hover,
   .llm-chip:hover,
   .suggestion:hover {
     background: var(--surface-2);
