@@ -1,0 +1,145 @@
+id: org-compile-missing-mod-common
+kind: compile
+title:
+  ko: 두 파일이 나눠 쓰는 helper
+  en: A helper shared by two files
+prompt:
+  ko: |-
+    `tests/common/mod.rs`에 두 테스트 파일이 함께 쓸 `sample_cart`가 있습니다. `cargo test`가 이 package를 컴파일할 수 있을까요? 안 된다면 에러가 나는 줄을 고르세요.
+  en: |-
+    `tests/common/mod.rs` holds `sample_cart`, meant for both test files. Can `cargo test` compile this package? If not, pick the line the error is on.
+test: true
+files:
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "pricing"
+      version = "0.1.0"
+      edition = "2024"
+  - path: src/lib.rs
+    code: |
+      pub fn total(prices: &[u32], coupon: u32) -> u32 {
+          apply_coupon(subtotal(prices), coupon)
+      }
+
+      fn subtotal(prices: &[u32]) -> u32 {
+          let mut sum = 0;
+          for price in prices {
+              sum += price;
+          }
+          sum
+      }
+
+      fn apply_coupon(sum: u32, coupon: u32) -> u32 {
+          if coupon > sum { 0 } else { sum - coupon }
+      }
+
+      #[cfg(test)]
+      mod tests {
+          use super::*;
+
+          #[test]
+          fn subtotal_adds() {
+              assert_eq!(subtotal(&[1000, 500]), 1500);
+          }
+
+          #[test]
+          fn coupon_larger_than_sum() {
+              assert_eq!(apply_coupon(500, 800), 0);
+          }
+      }
+  - path: tests/checkout.rs
+    code: |
+      use pricing::total;
+
+      mod common;
+
+      #[test]
+      fn total_with_coupon() {
+          assert_eq!(total(&common::sample_cart(), 300), 1200);
+      }
+  - path: tests/common/mod.rs
+    code: |
+      pub fn sample_cart() -> Vec<u32> {
+          vec![1000, 500]
+      }
+  - path: tests/refunds.rs
+    code: |
+      use pricing::total;
+
+      #[test]
+      fn full_refund_coupon() {
+          assert_eq!(total(&common::sample_cart(), 1500), 0);
+      }
+expect:
+  compiles: false
+  error: E0433
+  file: tests/refunds.rs
+  line: 5
+explain:
+  ko: |-
+    컴파일되지 않습니다. `tests/refunds.rs`의 5번째 줄입니다.
+
+    ```text
+    error[E0433]: cannot find module or crate `common` in this scope
+     --> tests/refunds.rs:5:23
+      |
+    5 |     assert_eq!(total(&common::sample_cart(), 1500), 0);
+      |                       ^^^^^^ use of unresolved module or unlinked crate `common`
+      |
+    help: to make use of source file tests/common/mod.rs, use `mod common` in this file to declare the module
+    ```
+
+    두 파일은 같은 `common::sample_cart()`를 부릅니다. 차이는 한 줄입니다.
+
+    | 파일 | `mod common;` | 결과 |
+    |---|---|---|
+    | `tests/checkout.rs` | 3번째 줄에 있다 | 컴파일된다 |
+    | `tests/refunds.rs` | 없다 | E0433 |
+
+    `tests/` 바로 아래의 파일은 **각각 별도의 crate**입니다. `tests/checkout.rs`의 `mod common;`은 `checkout` crate의 module tree에 `common`을 넣을 뿐입니다. `refunds` crate의 module tree는 따로 있고, 거기에는 `common`이 없습니다. 7장에서 본 대로, 파일이 있다는 것만으로는 module이 되지 않습니다. `mod` 선언이 있어야 합니다.
+
+    고치려면 `tests/refunds.rs`에도 `mod common;`을 적습니다. rustc의 `help`가 알려 주는 그대로입니다.
+
+    helper가 `tests/common.rs`가 아니라 `tests/common/mod.rs`에 있는 데에도 이유가 있습니다. `tests/` 바로 아래의 `.rs` 파일은 모두 테스트 crate로 취급됩니다. `tests/common.rs`로 두면 cargo가 그것도 실행해서, 출력에 테스트가 하나도 없는 구역이 생깁니다.
+
+    ```text
+         Running tests/common.rs (target/debug/deps/common-<hash>)
+
+    running 0 tests
+    ```
+
+    하위 directory는 그렇게 취급되지 않습니다.
+  en: |-
+    It does not compile. The error is on line 5 of `tests/refunds.rs`.
+
+    ```text
+    error[E0433]: cannot find module or crate `common` in this scope
+     --> tests/refunds.rs:5:23
+      |
+    5 |     assert_eq!(total(&common::sample_cart(), 1500), 0);
+      |                       ^^^^^^ use of unresolved module or unlinked crate `common`
+      |
+    help: to make use of source file tests/common/mod.rs, use `mod common` in this file to declare the module
+    ```
+
+    Both files call the same `common::sample_cart()`. One line makes the difference.
+
+    | File | `mod common;` | Result |
+    |---|---|---|
+    | `tests/checkout.rs` | on line 3 | compiles |
+    | `tests/refunds.rs` | missing | E0433 |
+
+    The files directly under `tests/` are **each a separate crate**. `mod common;` in `tests/checkout.rs` only puts `common` into the module tree of the `checkout` crate. The `refunds` crate has its own module tree, and `common` is not in it. As chapter 7 showed, a file existing does not make it a module. There has to be a `mod` declaration.
+
+    The fix is to write `mod common;` in `tests/refunds.rs` as well, exactly as rustc's `help` says.
+
+    There is also a reason the helper is in `tests/common/mod.rs` and not `tests/common.rs`. Every `.rs` file directly under `tests/` is treated as a test crate. As `tests/common.rs`, cargo would run it too, and the output would get a section with no tests in it.
+
+    ```text
+         Running tests/common.rs (target/debug/deps/common-<hash>)
+
+    running 0 tests
+    ```
+
+    Subdirectories are not treated that way.

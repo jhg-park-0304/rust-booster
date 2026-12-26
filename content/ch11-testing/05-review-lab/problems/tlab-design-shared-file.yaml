@@ -1,0 +1,188 @@
+id: tlab-design-shared-file
+kind: design
+title:
+  ko: 가끔 실패하는 테스트
+  en: A test that fails now and then
+prompt:
+  ko: |-
+    `save_report(path, lines)`는 줄들을 파일에 씁니다. 테스트가 둘 있고, 둘 다 임시 directory의 `report.txt`에 쓴 뒤 다시 읽어 내용을 확인합니다.
+
+    ```rust
+    #[test]
+    fn saves_two_lines() {
+        let path = std::env::temp_dir().join("report.txt");
+        save_report(&path, &["a", "b"]);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "a\nb");
+    }
+
+    #[test]
+    fn saves_nothing_for_no_lines() {
+        let path = std::env::temp_dir().join("report.txt");
+        save_report(&path, &[]);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "");
+    }
+    ```
+
+    각 테스트를 따로 돌리면 언제나 통과합니다. `cargo test`로 함께 돌리면 **가끔** 하나가 실패하고, CI에서는 그 빈도가 더 높습니다. `save_report` 자체에는 버그가 없습니다.
+
+    어떻게 고칠지 고르고 이유를 쓰세요.
+  en: |-
+    `save_report(path, lines)` writes lines to a file. There are two tests, and both write to `report.txt` in the temporary directory and then read it back to check the content.
+
+    ```rust
+    #[test]
+    fn saves_two_lines() {
+        let path = std::env::temp_dir().join("report.txt");
+        save_report(&path, &["a", "b"]);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "a\nb");
+    }
+
+    #[test]
+    fn saves_nothing_for_no_lines() {
+        let path = std::env::temp_dir().join("report.txt");
+        save_report(&path, &[]);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "");
+    }
+    ```
+
+    Run one at a time, each test always passes. Run together with `cargo test`, one of them fails **now and then**, more often in CI. There is no bug in `save_report` itself.
+
+    Choose how to fix it and say why.
+options:
+  - id: A
+    title:
+      ko: "CI의 명령을 `cargo test -- --test-threads=1`로 바꾼다"
+      en: "Change the CI command to `cargo test -- --test-threads=1`"
+    code: |
+      # ci.yml
+      run: cargo test -- --test-threads=1
+  - id: B
+    title:
+      ko: "테스트마다 자기만의 파일 이름을 쓴다"
+      en: "Give each test a file name of its own"
+    code: |
+      #[test]
+      fn saves_two_lines() {
+          let path = std::env::temp_dir().join("report_two_lines.txt");
+          ...
+      }
+
+      #[test]
+      fn saves_nothing_for_no_lines() {
+          let path = std::env::temp_dir().join("report_no_lines.txt");
+          ...
+      }
+  - id: C
+    title:
+      ko: "두 테스트를 한 테스트 함수로 합친다"
+      en: "Merge the two tests into one test function"
+    code: |
+      #[test]
+      fn save_report_works() {
+          let path = std::env::temp_dir().join("report.txt");
+          save_report(&path, &["a", "b"]);
+          assert_eq!(fs::read_to_string(&path).unwrap(), "a\nb");
+          save_report(&path, &[]);
+          assert_eq!(fs::read_to_string(&path).unwrap(), "");
+      }
+  - id: D
+    title:
+      ko: "더 자주 실패하는 쪽에 `#[ignore]`를 붙인다"
+      en: "Put `#[ignore]` on the one that fails more often"
+    code: |
+      #[test]
+      #[ignore = "flaky in CI"]
+      fn saves_nothing_for_no_lines() { ... }
+best: B
+rubric:
+  - id: cause-is-the-shared-file
+    point:
+      ko: |-
+        원인은 두 테스트가 같은 파일을 나눠 쓰는 것이다. `cargo test`는 테스트를 여러 thread에서 동시에 실행하고 순서를 정하지 않는다. 한 테스트가 쓰고 읽는 사이에 다른 테스트가 같은 파일을 덮어쓰면 읽은 내용이 기대와 달라진다. 따로 돌리면 통과하고 함께 돌리면 가끔 실패하는 것이 그 증거다.
+      en: |-
+        The cause is that the two tests share one file. `cargo test` runs tests at the same time on several threads, in no set order. If one test overwrites the file between another test's write and its read, what is read differs from what is expected. Passing alone and failing now and then together is the evidence.
+  - id: own-file-removes-the-cause
+    point:
+      ko: |-
+        B는 나눠 쓰는 것을 없앤다. 파일이 다르면 두 테스트는 어떤 순서로, 몇 개의 thread에서 돌려도 서로 영향을 주지 않는다. 병렬 실행을 그대로 두므로 느려지지도 않는다.
+      en: |-
+        B removes the sharing. With different files the two tests do not affect each other, in whatever order and on however many threads they run. Parallel running stays, so nothing gets slower.
+  - id: threads-one-only-hides-it
+    point:
+      ko: |-
+        A는 원인을 그대로 두고 가린다. CI는 통과하지만 누군가 자기 컴퓨터에서 평소대로 `cargo test`를 돌리면 다시 실패한다. 이 package의 모든 테스트가 하나씩 실행되어 전체가 느려진다. 테스트가 명령줄 옵션에 기대어 통과한다는 사실은 코드 어디에도 적혀 있지 않다.
+      en: |-
+        A leaves the cause in place and hides it. CI passes, but when someone runs plain `cargo test` on their own machine it fails again. Every test in the package now runs one at a time and the whole run slows down. That the tests depend on a command-line option to pass is written nowhere in the code.
+  - id: ignore-drops-the-check
+    point:
+      ko: |-
+        D는 확인 자체를 버린다. 꺼 둔 테스트는 실행되지 않으므로 빈 목록을 저장하는 동작은 더는 확인되지 않는다. 버그가 있는 곳은 `save_report`가 아니라 테스트의 구조인데, 그 구조는 그대로 남는다.
+      en: |-
+        D throws the check away. A switched-off test does not run, so saving an empty list is no longer checked. The fault is in the structure of the tests, not in `save_report`, and that structure stays as it is.
+  - id: merging-loses-names-and-recurs
+    core: false
+    point:
+      ko: |-
+        C는 이 두 테스트 사이의 충돌은 없앤다. 대신 첫 assert가 실패하면 둘째 경우는 실행되지 않고, 실패 출력의 이름이 어느 경우인지 말해 주지 않는다. 셋째 테스트가 같은 `report.txt`를 쓰는 순간 같은 문제가 돌아온다.
+      en: |-
+        C does remove the clash between these two tests. In exchange, when the first assert fails the second case does not run, and the name in the failure output does not say which case it was. The moment a third test writes the same `report.txt`, the same problem is back.
+  - id: avoid-the-file-altogether
+    core: false
+    point:
+      ko: |-
+        더 나아가면 파일을 쓰지 않게 할 수도 있다. `save_report`가 경로 대신 `impl Write`를 받게 하면 테스트는 `Vec<u8>`에 쓰고 그 내용을 확인한다. 나눠 쓸 것이 아예 없어진다. 함수의 signature를 바꾸는 일이므로 B보다 큰 변경이다.
+      en: |-
+        Going further, the file can be avoided altogether. If `save_report` takes an `impl Write` instead of a path, a test writes into a `Vec<u8>` and checks its content. Nothing is left to share. It changes the function's signature, so it is a bigger change than B.
+explain:
+  ko: |-
+    **B가 맞습니다.** 네 선택지 가운데 원인을 없애는 것은 B뿐입니다.
+
+    무슨 일이 일어나는지 순서대로 봅시다. 두 테스트가 서로 다른 thread에서 동시에 실행됩니다.
+
+    | 순서 | `saves_two_lines` | `saves_nothing_for_no_lines` | `report.txt`의 내용 |
+    |---|---|---|---|
+    | 1 | `"a\nb"`를 쓴다 | | `a\nb` |
+    | 2 | | `""`를 쓴다 | 비어 있다 |
+    | 3 | 읽는다. `""`가 나온다. **실패** | | 비어 있다 |
+    | 4 | | 읽는다. `""`가 나온다. 통과 | 비어 있다 |
+
+    2번이 1번과 3번 사이에 끼어들 때만 실패합니다. 그래서 가끔입니다. CI의 컴퓨터는 core 수와 부하가 달라서 끼어드는 빈도가 다릅니다.
+
+    | 선택지 | 원인(파일을 나눠 쓴다) | 치르는 값 |
+    |---|---|---|
+    | A. `--test-threads=1` | 그대로 있다. 가려질 뿐이다 | 모든 테스트가 느려진다. 옵션 없이 돌리면 다시 실패한다 |
+    | **B. 테스트마다 자기 파일** | **없어진다** | 없다 |
+    | C. 하나로 합친다 | 이 둘 사이에서는 없어진다 | 이름과 독립성을 잃는다. 셋째 테스트에서 재발한다 |
+    | D. `#[ignore]` | 그대로 있다 | 확인 하나를 잃는다 |
+
+    A와 D는 3단원에서 본 도구입니다. 둘 다 "실패가 보이지 않게" 할 수는 있지만 실패의 원인을 건드리지 않습니다. `--test-threads=1`이 필요한 테스트 묶음은 테스트끼리 무언가를 나눠 쓰고 있다는 신호이고, 고칠 것은 그 나눠 쓰는 것입니다.
+
+    가끔 실패하는 테스트는 언제나 실패하는 테스트보다 해롭습니다. 사람들이 "다시 돌리면 되는 테스트"로 기억하게 되고, 진짜 버그로 실패한 날에도 다시 돌리고 넘어갑니다.
+
+    파일만이 아닙니다. 환경 변수, 현재 directory, 같은 port, 전역 상태도 테스트끼리 나눠 쓰면 같은 일이 생깁니다. 테스트 하나를 읽을 때 "이 테스트가 자기 것이 아닌 무엇을 건드리는가"를 물어보세요.
+  en: |-
+    **B is right.** Of the four options only B removes the cause.
+
+    Follow what happens, step by step. The two tests run at the same time on different threads.
+
+    | Step | `saves_two_lines` | `saves_nothing_for_no_lines` | Content of `report.txt` |
+    |---|---|---|---|
+    | 1 | writes `"a\nb"` | | `a\nb` |
+    | 2 | | writes `""` | empty |
+    | 3 | reads and gets `""`. **Fails** | | empty |
+    | 4 | | reads and gets `""`. Passes | empty |
+
+    It fails only when step 2 slips in between steps 1 and 3. Hence "now and then". CI machines have a different number of cores and a different load, so the slipping in happens at a different rate.
+
+    | Option | The cause (a shared file) | The price |
+    |---|---|---|
+    | A. `--test-threads=1` | still there, only hidden | every test gets slower. Without the option it fails again |
+    | **B. a file per test** | **gone** | none |
+    | C. merge into one | gone between these two | names and independence are lost. It recurs with a third test |
+    | D. `#[ignore]` | still there | one check is lost |
+
+    A and D are tools from lesson 3. Both can make the failure invisible, and neither touches its cause. A suite that needs `--test-threads=1` is a sign that tests share something, and the thing to fix is the sharing.
+
+    A test that fails now and then does more harm than one that always fails. People come to remember it as "the test you just rerun", and on the day it fails because of a real bug they rerun it and move on.
+
+    It is not only files. Environment variables, the current directory, the same port and global state cause the same thing when tests share them. When reading a test, ask "what does this test touch that is not its own?".

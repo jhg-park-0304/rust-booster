@@ -15,8 +15,16 @@ import {
   type SubmitResult,
 } from '../shared/types.ts';
 import { repoView, type Repo } from './repos.ts';
-import { compileAndRun, normalizeOutput, type Source, type SourceFile } from './rust.ts';
-import { ENTRY_FILE, INPUT_SLOT, type IssueDef, type ProblemDef, type ProblemFacts } from './schema.ts';
+import { cargoTest, compileAndRun, normalizeOutput, type Package, type Source, type SourceFile } from './rust.ts';
+import {
+  ENTRY_FILE,
+  INPUT_SLOT,
+  LIB_FILE,
+  MANIFEST_FILE,
+  type IssueDef,
+  type ProblemDef,
+  type ProblemFacts,
+} from './schema.ts';
 
 const MAX_CODE_BYTES = 20_000;
 
@@ -33,6 +41,39 @@ export function sourceOf(def: { code?: string; files?: SourceFile[] }): Source {
 export function fixSource(def: Extract<ProblemDef, { kind: 'fix' }>, code: string): Source {
   if (!def.files) return code;
   return { files: def.files.map((f) => (f.path === def.edit ? { ...f, code } : f)), entry: ENTRY_FILE };
+}
+
+const MANIFEST = `[package]
+name = "booster"
+version = "0.1.0"
+edition = "2024"
+`;
+
+/**
+ * What cargo is given in test mode: the problem's files as a package, or its
+ * one file as the library of a package. A manifest is added when none is given.
+ */
+export function packageOf(def: { code?: string; files?: SourceFile[] }): Package {
+  const files = def.files ?? [{ path: LIB_FILE, code: def.code ?? '' }];
+  return {
+    files: files.some((f) => f.path === MANIFEST_FILE) ? files : [{ path: MANIFEST_FILE, code: MANIFEST }, ...files],
+  };
+}
+
+/** A test-mode fix with the learner's code in place of the editable file. */
+export function fixPackage(def: Extract<ProblemDef, { kind: 'fix' }>, code: string): Package {
+  if (!def.files) return packageOf({ code });
+  return packageOf({ files: def.files.map((f) => (f.path === def.edit ? { ...f, code } : f)) });
+}
+
+/** How a test is named in answers: by name, with its file first in a package of several files. */
+export function testId(test: { file?: string; name: string }, multi: boolean): string {
+  return multi ? `${test.file} ${test.name}` : test.name;
+}
+
+/** `cargo test` plus the arguments of a tests problem, as the learner would type it. */
+export function testCommand(args: string[]): string {
+  return ['cargo', 'test', ...args].join(' ');
 }
 
 function trimFiles(files: SourceFile[] | undefined): SourceFile[] | undefined {
@@ -77,8 +118,33 @@ export function toPublic(def: ProblemDef, probe: boolean, locale: Locale, repos:
   };
   switch (def.kind) {
     case 'trace':
-    case 'compile':
       return { ...base, kind: def.kind, code: def.code?.trimEnd() ?? '', files: trimFiles(def.files) };
+    case 'compile':
+      return {
+        ...base,
+        kind: def.kind,
+        code: def.code?.trimEnd() ?? '',
+        files: trimFiles(def.files),
+        test: def.test,
+      };
+    case 'tests': {
+      const multi = def.files !== undefined;
+      // Offering "did not run" only where it can happen keeps it from being a giveaway.
+      const canSkip = multi || def.args.length > 0 || /#\[ignore\b/.test(def.code ?? '');
+      return {
+        ...base,
+        kind: 'tests',
+        code: def.code?.trimEnd() ?? '',
+        files: trimFiles(def.files),
+        command: testCommand(def.args),
+        tests: def.expect.map((e) => ({
+          id: testId({ file: e.file, name: e.test }, multi),
+          file: e.file,
+          name: e.test,
+        })),
+        outcomes: canSkip ? ['pass', 'fail', 'skip'] : ['pass', 'fail'],
+      };
+    }
     case 'review':
       return { ...base, kind: def.kind, code: def.code.trimEnd() };
     case 'locate':
@@ -97,7 +163,8 @@ export function toPublic(def: ProblemDef, probe: boolean, locale: Locale, repos:
         files: trimFiles(def.files),
         edit: def.edit,
         constraints: [...def.require, ...def.forbid].map((r) => r.message[locale]),
-        expectedStdout: def.expect.stdout.trimEnd(),
+        expectedStdout: def.expect?.stdout.trimEnd() ?? '',
+        test: def.test,
       };
     case 'panic':
       return {
@@ -111,6 +178,7 @@ export function toPublic(def: ProblemDef, probe: boolean, locale: Locale, repos:
         ...base,
         kind: 'compare',
         variants: def.variants.map((v) => ({ id: v.id, code: v.code.trimEnd() })),
+        test: def.test,
       };
     case 'design':
       return {
@@ -146,6 +214,16 @@ export function buildReveal(def: ProblemDef, facts: ProblemFacts, locale: Locale
     }
     case 'fix':
       return { kind: 'fix', explain, solution: def.solution.trimEnd() };
+    case 'tests': {
+      const f = facts as FactsOf<'tests'>;
+      const multi = def.files !== undefined;
+      return {
+        kind: 'tests',
+        explain,
+        tests: f.tests.map((t) => ({ id: testId(t, multi), outcome: t.outcome, ignored: t.ignored })),
+        output: f.output,
+      };
+    }
     case 'panic': {
       const f = facts as FactsOf<'panic'>;
       return {
@@ -170,6 +248,24 @@ export function buildReveal(def: ProblemDef, facts: ProblemFacts, locale: Locale
         },
       };
   }
+}
+
+/** Runs the tests of a package and reports it in the shape of a program run. */
+export async function runTests(pkg: Package): Promise<RustRun & { results: { file: string; name: string; outcome: string }[] }> {
+  const size = pkg.files.reduce((n, f) => n + Buffer.byteLength(f.code), 0);
+  if (size > MAX_CODE_BYTES) throw new BadAnswer('code is too long');
+  const { compile, run } = await cargoTest(pkg);
+  const count = (outcome: string) => run?.tests.filter((t) => t.outcome === outcome).length ?? 0;
+  return {
+    compiled: compile.ok,
+    rendered: compile.rendered,
+    stdout: run?.output ?? '',
+    stderr: '',
+    panicked: false,
+    timedOut: run?.timedOut ?? false,
+    tests: run && { passed: count('passed'), failed: count('failed') },
+    results: run?.tests ?? [],
+  };
 }
 
 export async function runRust(source: Source): Promise<RustRun> {
@@ -240,16 +336,43 @@ export async function check(
         ...def.require.filter((r) => !new RegExp(r.pattern).test(answer.code)),
         ...def.forbid.filter((r) => new RegExp(r.pattern).test(answer.code)),
       ].map((r) => r.message[locale]);
+      if (def.test) {
+        const { results, ...run } = await runTests(fixPackage(def, answer.code));
+        // Deleting or ignoring a test is not a way to make the tests pass.
+        const kept = (facts as FactsOf<'fix'>).tests ?? [];
+        const dropped = kept.filter(
+          (k) => !results.some((r) => r.file === k.file && r.name === k.name && r.outcome !== 'ignored'),
+        );
+        if (run.compiled && dropped.length > 0)
+          violations.push(
+            `${locale === 'ko' ? '원래 있던 테스트는 지우거나 `#[ignore]`로 끄지 마세요' : 'Keep the tests that were there, without `#[ignore]`'}: ${dropped.map((d) => `\`${d.name}\``).join(', ')}`,
+          );
+        const passes = run.compiled && !run.timedOut && run.tests!.failed === 0 && run.tests!.passed > 0;
+        return {
+          status: passes && violations.length === 0 ? 'correct' : 'incorrect',
+          detail: { kind: 'fix', run, stdoutMatches: passes, violations },
+        };
+      }
       const run = await runRust(fixSource(def, answer.code));
       const stdoutMatches =
         run.compiled &&
         !run.panicked &&
         !run.timedOut &&
-        normalizeOutput(run.stdout) === normalizeOutput(def.expect.stdout);
+        normalizeOutput(run.stdout) === normalizeOutput(def.expect?.stdout ?? '');
       return {
         status: stdoutMatches && violations.length === 0 ? 'correct' : 'incorrect',
         detail: { kind: 'fix', run, stdoutMatches, violations },
       };
+    }
+
+    case 'tests': {
+      const f = facts as FactsOf<'tests'>;
+      const multi = def.kind === 'tests' && def.files !== undefined;
+      const perTest: Record<string, boolean> = {};
+      for (const t of f.tests) perTest[testId(t, multi)] = answer.outcomes[testId(t, multi)] === t.outcome;
+      const wrong = Object.values(perTest).filter((ok) => !ok).length;
+      const status: Status = wrong === 0 ? 'correct' : wrong === 1 && f.tests.length > 2 ? 'partial' : 'incorrect';
+      return { status, detail: { kind: 'tests', perTest } };
     }
 
     case 'panic': {

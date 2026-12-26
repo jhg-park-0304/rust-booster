@@ -463,6 +463,19 @@
   word-break: break-all;
 }
 
+/* Tests? — a test is named by its function, under the file of its crate. */
+.case-test {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.case-file {
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
 .case-actual {
   grid-column: 1 / -1;
   display: flex;

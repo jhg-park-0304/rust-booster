@@ -1,0 +1,88 @@
+id: pr-compile-question-mark
+kind: compile
+test: true
+title:
+  ko: 테스트 안에서 ? 쓰기
+  en: Using ? inside a test
+prompt:
+  ko: |-
+    이 파일을 `cargo test`로 빌드합니다. 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    This file is built with `cargo test`. Does it compile? If not, pick the line rustc points at.
+code: |
+  pub fn parse_port(text: &str) -> Result<u16, String> {
+      match text.parse::<u16>() {
+          Ok(port) => Ok(port),
+          Err(_) => Err(format!("not a port: {text}")),
+      }
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      #[test]
+      fn reads_8080() {
+          let port = parse_port("8080")?;
+          assert_eq!(port, 8080);
+      }
+  }
+expect:
+  compiles: false
+  error: E0277
+  line: 14
+explain:
+  ko: |-
+    컴파일되지 않습니다. rustc는 14번째 줄의 `?`를 가리키며 E0277 "the `?` operator can only be used in a function that returns `Result` or `Option`"이라고 알립니다. 13번째 줄에는 "this function should return `Result` or `Option` to accept `?`"라는 표시가 붙습니다.
+
+    9장에서 본 규칙입니다. `?`는 `Err`를 만나면 그것을 **돌려주며** 함수를 끝냅니다. 돌려줄 자리가 있어야 하므로, `?`를 쓰는 함수는 `Result`(또는 `Option`)를 돌려줘야 합니다. 13번째 줄의 `fn reads_8080()`은 아무것도 돌려주지 않습니다.
+
+    테스트도 함수이므로 고치는 방법이 같습니다.
+
+    ```rust
+    #[test]
+    fn reads_8080() -> Result<(), String> {
+        let port = parse_port("8080")?;
+        assert_eq!(port, 8080);
+        Ok(())
+    }
+    ```
+
+    | 바꾼 곳 | 이유 |
+    |---|---|
+    | `-> Result<(), String>` | `?`가 `Err(String)`을 돌려줄 자리를 만든다 |
+    | 끝의 `Ok(())` | 여기까지 왔으면 성공이다. 성공했을 때 줄 값은 없으므로 `()`다 |
+
+    에러 타입은 `parse_port`의 에러 타입인 `String`에 맞췄습니다. 반환 타입을 바꾸지 않고 `parse_port("8080").unwrap()`으로 써도 컴파일됩니다. `Err`일 때 panic하고, panic은 테스트의 실패이기 때문입니다.
+
+    | 모양 | `Err`가 나오면 |
+    |---|---|
+    | `parse_port("8080")?` | 테스트가 `Err`를 돌려주며 실패한다. 출력: `Error: "not a port: ..."` |
+    | `parse_port("8080").unwrap()` | panic하며 실패한다. 출력에 panic한 줄 번호가 나온다 |
+  en: |-
+    It does not compile. rustc points at the `?` on line 14 with E0277, "the `?` operator can only be used in a function that returns `Result` or `Option`". Line 13 carries the label "this function should return `Result` or `Option` to accept `?`".
+
+    This is the rule from chapter 9. On an `Err`, `?` ends the function **by returning it**. There has to be somewhere to return it to, so a function that uses `?` must return a `Result` (or an `Option`). The `fn reads_8080()` on line 13 returns nothing.
+
+    A test is a function, so the fix is the same.
+
+    ```rust
+    #[test]
+    fn reads_8080() -> Result<(), String> {
+        let port = parse_port("8080")?;
+        assert_eq!(port, 8080);
+        Ok(())
+    }
+    ```
+
+    | Change | Why |
+    |---|---|
+    | `-> Result<(), String>` | gives `?` somewhere to return an `Err(String)` |
+    | the final `Ok(())` | getting this far is success. There is nothing to give on success, hence `()` |
+
+    The error type matches that of `parse_port`, a `String`. Leaving the return type alone and writing `parse_port("8080").unwrap()` compiles as well: it panics on an `Err`, and a panic is a failed test.
+
+    | Shape | On an `Err` |
+    |---|---|
+    | `parse_port("8080")?` | the test fails by returning the `Err`. Output: `Error: "not a port: ..."` |
+    | `parse_port("8080").unwrap()` | the test fails by panicking. The output has the line that panicked |

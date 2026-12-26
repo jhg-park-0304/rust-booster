@@ -1,0 +1,109 @@
+id: wt-tests-float
+kind: tests
+title:
+  ko: 실수의 합을 확인하는 테스트
+  en: Tests that check a sum of floats
+prompt:
+  ko: |-
+    `total`은 가격을 모두 더합니다. `cargo test`를 실행하면 각 테스트가 어떻게 되는지 고르세요.
+  en: |-
+    `total` adds up the prices. Decide what happens to each test under `cargo test`.
+notes:
+  ko: |-
+    - `.abs()`는 절댓값입니다.
+    - `1e-9`는 `0.000000001`입니다.
+    - `assert!(조건, "메시지")`의 메시지는 실패했을 때만 출력됩니다.
+  en: |-
+    - `.abs()` is the absolute value.
+    - `1e-9` is `0.000000001`.
+    - The message in `assert!(condition, "message")` is printed only on failure.
+code: |
+  pub fn total(prices: &[f64]) -> f64 {
+      let mut sum = 0.0;
+      for price in prices {
+          sum += price;
+      }
+      sum
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      #[test]
+      fn halves() {
+          assert_eq!(total(&[0.5, 0.25]), 0.75);
+      }
+
+      #[test]
+      fn tenths() {
+          assert_eq!(total(&[0.1, 0.2]), 0.3);
+      }
+
+      #[test]
+      fn tenths_close_enough() {
+          let diff = (total(&[0.1, 0.2]) - 0.3).abs();
+          assert!(diff < 1e-9, "off by {diff}");
+      }
+
+      #[test]
+      fn nothing() {
+          assert_eq!(total(&[]), 0.0);
+      }
+  }
+expect:
+  - test: tests::halves
+    outcome: pass
+  - test: tests::tenths
+    outcome: fail
+  - test: tests::tenths_close_enough
+    outcome: pass
+  - test: tests::nothing
+    outcome: pass
+explain:
+  ko: |-
+    | 테스트 | 결과 | 이유 |
+    |---|---|---|
+    | `halves` | 통과 | `0.5`와 `0.25`는 이진수로 정확히 적을 수 있어서 합이 정확히 `0.75`다 |
+    | `tenths` | **실패** | `0.1 + 0.2`는 `0.30000000000000004`다 |
+    | `tenths_close_enough` | 통과 | 차이가 `1e-9`보다 작은지만 본다 |
+    | `nothing` | 통과 | 아무것도 더하지 않은 `0.0`은 `0.0`이다 |
+
+    `tenths`의 실패 출력이 이유를 그대로 보여 줍니다.
+
+    ```text
+    assertion `left == right` failed
+      left: 0.30000000000000004
+     right: 0.3
+    ```
+
+    `total`에는 버그가 없습니다. `f64`는 `0.1`을 정확히 담지 못하고, 그 작은 오차가 더할 때 드러납니다. Python에서 `0.1 + 0.2 == 0.3`이 `False`인 것과 같은 일입니다. 틀린 쪽은 `==`로 비교한 테스트입니다.
+
+    `halves`가 통과하는 것이 더 위험합니다. 같은 방식으로 쓴 테스트가 어떤 값에서는 통과하므로, `==` 비교가 괜찮다고 믿게 됩니다. 값을 바꾸는 순간 이유 없이 깨지는 테스트가 됩니다.
+
+    실수를 확인할 때는 `tenths_close_enough`처럼 **차이가 충분히 작은지**를 봅니다. 허용할 오차는 값의 크기와 요구사항에 맞춰 정합니다. 뒤에 붙인 `"off by {diff}"`는 실패했을 때 차이가 얼마였는지 알려 줍니다. `assert!`는 조건식만 보여 주므로, 이런 메시지가 없으면 값을 알 수 없습니다.
+
+    금액처럼 오차가 있으면 안 되는 값은 처음부터 `f64`로 두지 않습니다. 가장 작은 단위의 정수(원, 센트)로 담으면 `assert_eq!`로 정확히 비교할 수 있습니다.
+  en: |-
+    | Test | Result | Why |
+    |---|---|---|
+    | `halves` | passes | `0.5` and `0.25` can be written exactly in binary, so the sum is exactly `0.75` |
+    | `tenths` | **fails** | `0.1 + 0.2` is `0.30000000000000004` |
+    | `tenths_close_enough` | passes | it only asks whether the difference is below `1e-9` |
+    | `nothing` | passes | a `0.0` with nothing added is `0.0` |
+
+    The failure output of `tenths` shows the reason as it is.
+
+    ```text
+    assertion `left == right` failed
+      left: 0.30000000000000004
+     right: 0.3
+    ```
+
+    `total` has no bug. An `f64` cannot hold `0.1` exactly, and that small error shows when adding. It is the same thing as `0.1 + 0.2 == 0.3` being `False` in Python. What is wrong is the test that compared with `==`.
+
+    That `halves` passes is the more dangerous part. A test written the same way passes for some values, so you come to trust `==`. It becomes a test that breaks for no visible reason the moment the values change.
+
+    To check floats, ask **whether the difference is small enough**, as `tenths_close_enough` does. The tolerance depends on the size of the values and on the requirement. The `"off by {diff}"` at the end says how far off it was on failure. `assert!` shows only the condition, so without a message like that the value is unknown.
+
+    A value that must not carry any error, such as money, is not kept in an `f64` in the first place. Held as an integer of the smallest unit (cents), it can be compared exactly with `assert_eq!`.

@@ -72,7 +72,12 @@ export function ResultPanel({ step, onUpdate, onReset, onOpenPlace }: Props) {
 
   // The sandbox runs one file, so crates of several files do not get one.
   let sandboxCode: string | undefined;
-  if ((problem.kind === 'trace' || problem.kind === 'compile') && !problem.files) sandboxCode = problem.code;
+  // Code written to be run with `cargo test` has no `main` to run.
+  const sandboxTests =
+    problem.kind === 'tests' ||
+    ((problem.kind === 'compile' || problem.kind === 'fix' || problem.kind === 'compare') && problem.test === true);
+  if ((problem.kind === 'trace' || problem.kind === 'compile' || problem.kind === 'tests') && !problem.files)
+    sandboxCode = problem.code;
   else if (problem.kind === 'panic') sandboxCode = problem.code.replace('INPUT', problem.cases[0].input);
   else if (problem.kind === 'fix' && answer.kind === 'fix' && !problem.files) sandboxCode = answer.code;
   else if (problem.kind === 'compare' && answer.kind === 'compare')
@@ -119,6 +124,10 @@ export function ResultPanel({ step, onUpdate, onReset, onOpenPlace }: Props) {
           </Terminal>
         ))}
 
+      {reveal.kind === 'tests' && problem.kind === 'tests' && (
+        <Terminal label={`$ ${problem.command}`}>{reveal.output}</Terminal>
+      )}
+
       {reveal.kind === 'fix' && (
         <div className="result-block">
           <h3>{problem.kind === 'fix' && problem.edit ? `${t('referenceSolution')}: ${problem.edit}` : t('referenceSolution')}</h3>
@@ -128,7 +137,7 @@ export function ResultPanel({ step, onUpdate, onReset, onOpenPlace }: Props) {
 
       {RUBRIC_KINDS.includes(problem.kind) && <RubricGrade step={step} onUpdate={onUpdate} />}
 
-      {(answer.kind === 'compile' || answer.kind === 'panic') && answer.reason && (
+      {(answer.kind === 'compile' || answer.kind === 'panic' || answer.kind === 'tests') && answer.reason && (
         <ReasonFeedback step={step} onUpdate={onUpdate} />
       )}
 
@@ -145,7 +154,7 @@ export function ResultPanel({ step, onUpdate, onReset, onOpenPlace }: Props) {
         <Markdown>{reveal.explain}</Markdown>
       </div>
 
-      {sandboxCode && <Sandbox key={sandboxCode} code={sandboxCode} />}
+      {sandboxCode && <Sandbox key={sandboxCode} code={sandboxCode} test={sandboxTests} />}
 
       <div className="result-actions">
         <button type="button" className="button button-quiet" onClick={onReset}>

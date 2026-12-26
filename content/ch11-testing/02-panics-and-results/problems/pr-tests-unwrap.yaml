@@ -1,0 +1,131 @@
+id: pr-tests-unwrap
+kind: tests
+title:
+  ko: 테스트 안의 unwrap과 unwrap_err
+  en: unwrap and unwrap_err inside tests
+prompt:
+  ko: |-
+    `parse_port`는 0을 거절하고, 숫자가 아닌 글도 거절합니다. 아래 테스트들은 `Result`를 여러 방법으로 확인합니다. `cargo test`를 실행하면 각 테스트가 어떻게 되는지 고르세요.
+  en: |-
+    `parse_port` rejects 0 and rejects text that is not a number. The tests below check a `Result` in several ways. Decide what happens to each test under `cargo test`.
+notes:
+  ko: |-
+    - `.unwrap()`은 `Ok` 안의 값을 꺼내고, `Err`면 panic합니다.
+    - `.unwrap_err()`는 반대입니다. `Err` 안의 값을 꺼내고, `Ok`면 panic합니다.
+  en: |-
+    - `.unwrap()` takes the value out of an `Ok` and panics on an `Err`.
+    - `.unwrap_err()` is the reverse: it takes the value out of an `Err` and panics on an `Ok`.
+code: |
+  pub fn parse_port(text: &str) -> Result<u16, String> {
+      match text.parse::<u16>() {
+          Ok(0) => Err(String::from("port 0 is reserved")),
+          Ok(port) => Ok(port),
+          Err(_) => Err(format!("not a port: {text}")),
+      }
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      #[test]
+      fn unwrap_on_ok() {
+          assert_eq!(parse_port("443").unwrap(), 443);
+      }
+
+      #[test]
+      fn unwrap_on_err() {
+          assert_eq!(parse_port("0").unwrap(), 0);
+      }
+
+      #[test]
+      fn unwrap_err_on_err() {
+          assert_eq!(parse_port("0").unwrap_err(), "port 0 is reserved");
+      }
+
+      #[test]
+      fn unwrap_err_on_ok() {
+          assert_eq!(parse_port("22").unwrap_err(), "not a port: 22");
+      }
+
+      #[test]
+      fn whole_result() {
+          assert_eq!(parse_port("ssh"), Err(String::from("not a port: ssh")));
+      }
+  }
+expect:
+  - test: tests::unwrap_on_ok
+    outcome: pass
+  - test: tests::unwrap_on_err
+    outcome: fail
+  - test: tests::unwrap_err_on_err
+    outcome: pass
+  - test: tests::unwrap_err_on_ok
+    outcome: fail
+  - test: tests::whole_result
+    outcome: pass
+explain:
+  ko: |-
+    | 테스트 | `parse_port`가 돌려준 것 | 그다음에 일어난 일 | 결과 |
+    |---|---|---|---|
+    | `unwrap_on_ok` | `Ok(443)` | `unwrap()`이 `443`을 꺼냈다 | 통과 |
+    | `unwrap_on_err` | `Err("port 0 is reserved")` | `unwrap()`이 panic했다 | **실패** |
+    | `unwrap_err_on_err` | `Err("port 0 is reserved")` | `unwrap_err()`가 글을 꺼냈고, 같다 | 통과 |
+    | `unwrap_err_on_ok` | `Ok(22)` | `unwrap_err()`가 panic했다 | **실패** |
+    | `whole_result` | `Err("not a port: ssh")` | `Result` 전체를 비교했고, 같다 | 통과 |
+
+    실패한 두 테스트는 `assert_eq!`까지 가지도 못했습니다. 그 전에 `unwrap()`과 `unwrap_err()`가 panic했습니다. 출력에 `left`와 `right`가 없고, 꺼내려던 반대쪽의 값이 나옵니다.
+
+    ```text
+    thread 'tests::unwrap_on_err' panicked at src/lib.rs:20:36:
+    called `Result::unwrap()` on an `Err` value: "port 0 is reserved"
+
+    thread 'tests::unwrap_err_on_ok' panicked at src/lib.rs:30:37:
+    called `Result::unwrap_err()` on an `Ok` value: 22
+    ```
+
+    9장에서는 `unwrap()`을 조심해서 쓰라고 했습니다. 테스트에서는 사정이 다릅니다. panic이 곧 실패이므로, "여기는 `Ok`여야 한다"를 가장 짧게 적는 방법이 `unwrap()`입니다. 실패했을 때 `Err` 안의 값도 보여 줍니다.
+
+    `unwrap_err_on_ok`는 테스트가 틀린 경우입니다. `"22"`는 올바른 port이므로 `Ok(22)`가 맞습니다.
+
+    `Err`를 확인하는 세 가지를 견주면 이렇습니다.
+
+    | 코드 | 틀렸을 때 알 수 있는 것 |
+    |---|---|
+    | `assert!(r.is_err())` | `Err`가 아니었다는 것만 |
+    | `assert_eq!(r.unwrap_err(), "...")` | `Ok`였다면 그 값, `Err`였다면 두 메시지 |
+    | `assert_eq!(r, Err(String::from("...")))` | 돌려준 `Result` 전체와 기대한 `Result` 전체 |
+
+    마지막 모양은 `Result`의 양쪽 타입에 `PartialEq`와 `Debug`가 있어야 합니다. `u16`과 `String`에는 둘 다 있습니다.
+  en: |-
+    | Test | What `parse_port` returned | What happened next | Result |
+    |---|---|---|---|
+    | `unwrap_on_ok` | `Ok(443)` | `unwrap()` took out `443` | passes |
+    | `unwrap_on_err` | `Err("port 0 is reserved")` | `unwrap()` panicked | **fails** |
+    | `unwrap_err_on_err` | `Err("port 0 is reserved")` | `unwrap_err()` took out the text, and it matches | passes |
+    | `unwrap_err_on_ok` | `Ok(22)` | `unwrap_err()` panicked | **fails** |
+    | `whole_result` | `Err("not a port: ssh")` | the whole `Result` was compared, and it matches | passes |
+
+    The two failing tests never reached `assert_eq!`. `unwrap()` and `unwrap_err()` panicked before that. The output has no `left` and `right`; it shows the value on the side that was not expected.
+
+    ```text
+    thread 'tests::unwrap_on_err' panicked at src/lib.rs:20:36:
+    called `Result::unwrap()` on an `Err` value: "port 0 is reserved"
+
+    thread 'tests::unwrap_err_on_ok' panicked at src/lib.rs:30:37:
+    called `Result::unwrap_err()` on an `Ok` value: 22
+    ```
+
+    Chapter 9 said to be careful with `unwrap()`. In a test things are different. A panic is a failure, so `unwrap()` is the shortest way to write "this must be `Ok` here". On failure it also shows the value inside the `Err`.
+
+    `unwrap_err_on_ok` is a case of the test being wrong. `"22"` is a valid port, so `Ok(22)` is right.
+
+    The three ways of checking for an `Err` compare like this.
+
+    | Code | What you learn when it is wrong |
+    |---|---|
+    | `assert!(r.is_err())` | only that it was not an `Err` |
+    | `assert_eq!(r.unwrap_err(), "...")` | the value if it was `Ok`, both messages if it was an `Err` |
+    | `assert_eq!(r, Err(String::from("...")))` | the whole `Result` returned and the whole `Result` expected |
+
+    The last shape needs `PartialEq` and `Debug` on both types of the `Result`. `u16` and `String` have both.

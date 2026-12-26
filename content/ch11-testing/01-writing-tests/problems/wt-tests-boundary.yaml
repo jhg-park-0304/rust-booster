@@ -1,0 +1,95 @@
+id: wt-tests-boundary
+kind: tests
+title:
+  ko: 5만 원 이상이면 무료 배송
+  en: Free shipping from 50,000
+prompt:
+  ko: |-
+    요구사항은 "주문 금액이 **5만 원 이상**이면 배송비가 0원이고, 그보다 적으면 3,000원"입니다. `cargo test`를 실행하면 각 테스트가 어떻게 되는지 고르세요.
+  en: |-
+    The requirement is: "shipping is free when the order total is **50,000 or more**, and 3,000 below that". Decide what happens to each test under `cargo test`.
+code: |
+  pub fn shipping_fee(total: u32) -> u32 {
+      if total > 50_000 { 0 } else { 3_000 }
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      #[test]
+      fn small_order_pays() {
+          assert_eq!(shipping_fee(49_999), 3_000);
+      }
+
+      #[test]
+      fn exactly_at_the_line() {
+          assert_eq!(shipping_fee(50_000), 0);
+      }
+
+      #[test]
+      fn large_order_is_free() {
+          assert!(shipping_fee(70_000) == 0);
+      }
+
+      #[test]
+      fn empty_order_is_not_free() {
+          assert_ne!(shipping_fee(0), 0);
+      }
+  }
+expect:
+  - test: tests::small_order_pays
+    outcome: pass
+  - test: tests::exactly_at_the_line
+    outcome: fail
+  - test: tests::large_order_is_free
+    outcome: pass
+  - test: tests::empty_order_is_not_free
+    outcome: pass
+explain:
+  ko: |-
+    | 테스트 | 넣은 값 | 코드가 낸 값 | 결과 |
+    |---|---|---|---|
+    | `small_order_pays` | 49,999 | 3,000 | 통과 |
+    | `exactly_at_the_line` | 50,000 | 3,000 | **실패** |
+    | `large_order_is_free` | 70,000 | 0 | 통과 |
+    | `empty_order_is_not_free` | 0 | 3,000 | 통과 |
+
+    2번째 줄의 조건은 `total > 50_000`입니다. 요구사항은 "5만 원 **이상**"이므로 `>=`여야 합니다. 두 조건은 딱 한 값, 50,000에서만 다르게 답합니다.
+
+    그래서 버그를 잡은 테스트는 그 값을 넣은 `exactly_at_the_line` 하나입니다. 나머지 세 테스트는 `>`든 `>=`든 통과합니다. 49,999와 70,000만 있었다면 `cargo test`는 전부 `ok`였을 것이고, 버그는 그대로 나갔을 것입니다.
+
+    실패 출력은 이렇습니다.
+
+    ```text
+    assertion `left == right` failed
+      left: 3000
+     right: 0
+    ```
+
+    `left`는 `assert_eq!`의 첫째 인자인 `shipping_fee(50_000)`의 값이고, `right`는 둘째 인자 `0`입니다. 코드는 3,000을 냈고 테스트는 0을 기대했습니다.
+
+    `large_order_is_free`는 `assert!(... == 0)`으로 썼습니다. 결과는 `assert_eq!`와 같지만, 실패하면 조건식의 글자만 나오고 `shipping_fee(70_000)`이 실제로 얼마였는지는 나오지 않습니다. `assert_ne!`는 두 값이 **다르면** 통과합니다. "0원이 아니다"만 확인하므로 3,000이 아니라 2,000이어도 통과한다는 점은 알아 둘 만합니다.
+  en: |-
+    | Test | Value passed | What the code returns | Result |
+    |---|---|---|---|
+    | `small_order_pays` | 49,999 | 3,000 | passes |
+    | `exactly_at_the_line` | 50,000 | 3,000 | **fails** |
+    | `large_order_is_free` | 70,000 | 0 | passes |
+    | `empty_order_is_not_free` | 0 | 3,000 | passes |
+
+    The condition on line 2 is `total > 50_000`. The requirement says "50,000 **or more**", so it has to be `>=`. The two conditions answer differently at exactly one value, 50,000.
+
+    So the one test that catches the bug is `exactly_at_the_line`, the one that passes that value. The other three pass with `>` and with `>=` alike. With only 49,999 and 70,000, `cargo test` would have been all `ok` and the bug would have shipped.
+
+    The failure output is:
+
+    ```text
+    assertion `left == right` failed
+      left: 3000
+     right: 0
+    ```
+
+    `left` is the value of the first argument of `assert_eq!`, `shipping_fee(50_000)`, and `right` is the second argument, `0`. The code produced 3,000 and the test expected 0.
+
+    `large_order_is_free` is written as `assert!(... == 0)`. The verdict is the same as with `assert_eq!`, but on failure only the text of the condition is printed, not what `shipping_fee(70_000)` actually was. `assert_ne!` passes when the two values **differ**. It only checks "not zero", so note that it would also pass if the fee were 2,000 instead of 3,000.

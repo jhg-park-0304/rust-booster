@@ -1,0 +1,125 @@
+id: rt-tests-ignored
+kind: tests
+title:
+  ko: 꺼 둔 테스트와 사라진 출력
+  en: A switched-off test and the output that vanished
+prompt:
+  ko: |-
+    `count_primes(limit)`은 `limit`보다 작은 소수의 개수를 돌려줍니다. 세 테스트는 각각 `println!`으로 한 줄을 출력합니다. 인자 없이 `cargo test`를 실행하면 각 테스트가 어떻게 되는지 고르세요. 세 줄의 출력 중 화면에 나오는 것이 어느 것인지도 정해 보세요.
+  en: |-
+    `count_primes(limit)` returns how many primes are below `limit`. Each of the three tests prints one line with `println!`. Decide what happens to each test under `cargo test` with no arguments. Also decide which of the three printed lines appear on the screen.
+notes:
+  ko: |-
+    - 20보다 작은 소수는 2, 3, 5, 7, 11, 13, 17, 19입니다.
+  en: |-
+    - The primes below 20 are 2, 3, 5, 7, 11, 13, 17 and 19.
+code: |
+  pub fn count_primes(limit: u32) -> u32 {
+      let mut count = 0;
+      for n in 2..limit {
+          let mut is_prime = true;
+          for d in 2..n {
+              if n % d == 0 {
+                  is_prime = false;
+              }
+          }
+          if is_prime {
+              count += 1;
+          }
+      }
+      count
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      #[test]
+      fn below_ten() {
+          println!("checking below 10");
+          assert_eq!(count_primes(10), 4);
+      }
+
+      #[test]
+      fn below_twenty() {
+          println!("checking below 20");
+          assert_eq!(count_primes(20), 9);
+      }
+
+      #[test]
+      #[ignore]
+      fn below_three_thousand() {
+          println!("checking below 3000");
+          assert_eq!(count_primes(3_000), 400);
+      }
+  }
+expect:
+  - test: tests::below_ten
+    outcome: pass
+  - test: tests::below_twenty
+    outcome: fail
+  - test: tests::below_three_thousand
+    outcome: skip
+explain:
+  ko: |-
+    | 테스트 | 결과 | `println!`의 출력 |
+    |---|---|---|
+    | `below_ten` | 통과 | 나오지 않는다 |
+    | `below_twenty` | **실패** | **나온다** |
+    | `below_three_thousand` | 실행 안 됨 (`ignored`) | 나오지 않는다. 실행되지 않았다 |
+
+    ```text
+    running 3 tests
+    test tests::below_ten ... ok
+    test tests::below_three_thousand ... ignored
+    test tests::below_twenty ... FAILED
+
+    failures:
+
+    ---- tests::below_twenty stdout ----
+    checking below 20
+
+    thread 'tests::below_twenty' panicked at src/lib.rs:30:9:
+    assertion `left == right` failed
+      left: 8
+     right: 9
+
+    test result: FAILED. 1 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out
+    ```
+
+    **`below_twenty`가 실패하는 이유.** 20보다 작은 소수는 8개입니다. 함수는 8을 돌려주었고, 테스트가 9를 기대했습니다. 틀린 쪽은 테스트입니다. 실패한 테스트를 보면 코드부터 의심하게 되지만, `left`와 `right` 중 어느 쪽이 맞는 값인지는 따로 확인해야 합니다.
+
+    **출력.** 세 테스트가 모두 `println!`을 부르지만 화면에는 `checking below 20` 한 줄만 나옵니다. 테스트의 출력은 가로채였다가, 그 테스트가 실패했을 때만 `---- 이름 stdout ----` 아래에 나옵니다. 통과한 `below_ten`의 출력은 버려집니다. `cargo test -- --show-output`을 쓰면 통과한 테스트의 출력도 나옵니다.
+
+    **`below_three_thousand`.** `#[ignore]`가 붙어 있어 실행되지 않고, 결과 줄에 `1 ignored`로 세어집니다. 이 테스트가 통과하는지 실패하는지는 이 출력으로는 알 수 없습니다. 다음 문제에서 실행해 봅니다.
+  en: |-
+    | Test | Result | Output of its `println!` |
+    |---|---|---|
+    | `below_ten` | passes | not shown |
+    | `below_twenty` | **fails** | **shown** |
+    | `below_three_thousand` | not run (`ignored`) | not shown. It did not run |
+
+    ```text
+    running 3 tests
+    test tests::below_ten ... ok
+    test tests::below_three_thousand ... ignored
+    test tests::below_twenty ... FAILED
+
+    failures:
+
+    ---- tests::below_twenty stdout ----
+    checking below 20
+
+    thread 'tests::below_twenty' panicked at src/lib.rs:30:9:
+    assertion `left == right` failed
+      left: 8
+     right: 9
+
+    test result: FAILED. 1 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out
+    ```
+
+    **Why `below_twenty` fails.** There are 8 primes below 20. The function returned 8 and the test expected 9. The wrong side is the test. A failing test makes you suspect the code first, but which of `left` and `right` is the correct value has to be checked separately.
+
+    **The output.** All three tests call `println!`, and only the line `checking below 20` reaches the screen. A test's output is captured and shown only if that test fails, under `---- name stdout ----`. The output of `below_ten`, which passed, is thrown away. `cargo test -- --show-output` shows the output of passing tests too.
+
+    **`below_three_thousand`.** It is marked `#[ignore]`, so it does not run and is counted as `1 ignored` on the result line. Whether it passes or fails cannot be told from this output. The next problem runs it.

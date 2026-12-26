@@ -1,0 +1,81 @@
+id: wt-probe-no-assert
+kind: tests
+title:
+  ko: 확인하는 줄이 없는 테스트
+  en: Tests with no line that checks
+prompt:
+  ko: |-
+    `discount`는 정가에서 `percent`퍼센트를 깎은 값을 돌려줍니다. `cargo test`를 실행하면 아래 세 테스트가 각각 통과할지 실패할지 고르세요.
+  en: |-
+    `discount` returns the price with `percent` percent taken off. Decide whether each of the three tests below passes or fails under `cargo test`.
+notes:
+  ko: |-
+    - `#[test]`가 붙은 함수가 테스트입니다. `cargo test`가 하나씩 실행합니다.
+    - `use super::*;`는 바깥 module의 `discount`를 이 module로 가져옵니다.
+    - `u32`는 음수를 담을 수 없는 정수입니다.
+  en: |-
+    - A function marked `#[test]` is a test. `cargo test` runs them one by one.
+    - `use super::*;` brings the outer module's `discount` into this module.
+    - A `u32` is an integer that cannot hold a negative number.
+code: |
+  pub fn discount(price: u32, percent: u32) -> u32 {
+      price - price * percent / 100
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      #[test]
+      fn ten_percent_off() {
+          assert_eq!(discount(200, 10), 180);
+      }
+
+      #[test]
+      fn free_item() {
+          let paid = discount(200, 100);
+          println!("paid {paid}");
+      }
+
+      #[test]
+      fn more_than_all() {
+          let paid = discount(200, 150);
+          println!("paid {paid}");
+      }
+  }
+expect:
+  - test: tests::ten_percent_off
+    outcome: pass
+  - test: tests::free_item
+    outcome: pass
+  - test: tests::more_than_all
+    outcome: fail
+explain:
+  ko: |-
+    | 테스트 | 결과 | 이유 |
+    |---|---|---|
+    | `ten_percent_off` | 통과 | `200 - 200 * 10 / 100`은 `180`이고 `assert_eq!`가 그것을 확인한다 |
+    | `free_item` | 통과 | 확인하는 줄이 없다. `discount`가 무엇을 돌려주든 panic하지 않는다 |
+    | `more_than_all` | 실패 | `200 - 300`을 `u32`로 계산하다가 2번째 줄에서 panic한다 |
+
+    테스트가 통과하는 조건은 하나입니다. **panic하지 않고 끝나는 것**입니다. Rust는 "맞는 값이 나왔는가"를 스스로 판단하지 않습니다.
+
+    그래서 `free_item`은 통과합니다. `discount(200, 100)`이 `0`을 돌려주든 `999`를 돌려주든 결과는 같습니다. `println!`은 값을 출력할 뿐 확인하지 않고, 통과한 테스트의 출력은 화면에 나오지도 않습니다. 이 테스트는 "`discount(200, 100)`을 불러도 panic하지 않는다"만 알려 줍니다.
+
+    `more_than_all`은 `assert`가 없는데도 실패합니다. 출력의 위치가 `src/lib.rs:2:5`인 것을 보세요. 테스트 안이 아니라 `discount`의 본문입니다. 테스트는 debug 빌드로 실행되고, debug 빌드는 정수 overflow에서 panic합니다.
+
+    두 테스트는 같은 모양인데 결과가 다릅니다. 통과와 실패를 가른 것은 테스트가 무엇을 확인했는가가 아니라 panic이 있었는가입니다. `free_item`을 진짜 테스트로 만들려면 `assert_eq!(discount(200, 100), 0);`이 필요합니다.
+  en: |-
+    | Test | Result | Why |
+    |---|---|---|
+    | `ten_percent_off` | passes | `200 - 200 * 10 / 100` is `180`, and `assert_eq!` checks it |
+    | `free_item` | passes | no line checks anything. Whatever `discount` returns, nothing panics |
+    | `more_than_all` | fails | computing `200 - 300` as a `u32` panics on line 2 |
+
+    A test passes on one condition: **it finishes without panicking.** Rust does not judge on its own whether the right value came out.
+
+    That is why `free_item` passes. Whether `discount(200, 100)` returns `0` or `999`, the result is the same. `println!` prints the value without checking it, and the output of a passing test is not even shown. All this test tells you is that calling `discount(200, 100)` does not panic.
+
+    `more_than_all` fails although it has no `assert`. Look at the location in the output, `src/lib.rs:2:5`. That is the body of `discount`, not the test. Tests run as a debug build, and a debug build panics on integer overflow.
+
+    The two tests have the same shape and different results. What separated passing from failing was not what the test checked but whether there was a panic. To make `free_item` a real test it needs `assert_eq!(discount(200, 100), 0);`.

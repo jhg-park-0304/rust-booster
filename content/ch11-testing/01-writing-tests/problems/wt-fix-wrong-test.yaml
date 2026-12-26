@@ -1,0 +1,159 @@
+id: wt-fix-wrong-test
+kind: fix
+test: true
+title:
+  ko: 틀린 쪽이 테스트일 때
+  en: When the test is the side that is wrong
+prompt:
+  ko: |-
+    요구사항은 "이름은 **3자 이상 12자 이하**여야 한다"입니다. `valid_name`은 그 조건을 확인합니다.
+
+    테스트 넷 중 하나가 실패합니다. 테스트를 돌려 실패 출력을 읽고, 요구사항과 대조해서 **틀린 쪽을** 고치세요. 모든 테스트가 통과해야 하고, 테스트를 지워서는 안 됩니다.
+  en: |-
+    The requirement is: "a name must be **3 to 12 characters long, inclusive**". `valid_name` checks that condition.
+
+    One of the four tests fails. Run the tests, read the failure output, compare it with the requirement, and fix **the side that is wrong**. Every test must pass, and no test may be removed.
+notes:
+  ko: |-
+    - `name.chars().count()`는 글자 수입니다.
+    - `assert!(!x)`는 `x`가 `false`일 때 통과합니다.
+  en: |-
+    - `name.chars().count()` is the number of characters.
+    - `assert!(!x)` passes when `x` is `false`.
+code: |
+  pub fn valid_name(name: &str) -> bool {
+      let len = name.chars().count();
+      len >= 3 && len <= 12
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      #[test]
+      fn two_chars() {
+          assert!(!valid_name("ab"));
+      }
+
+      #[test]
+      fn three_chars() {
+          assert!(valid_name("abc"));
+      }
+
+      #[test]
+      fn twelve_chars() {
+          assert!(!valid_name("abcdefghijkl"), "12 characters should be too long");
+      }
+
+      #[test]
+      fn thirteen_chars() {
+          assert!(!valid_name("abcdefghijklm"));
+      }
+  }
+starter:
+  fails:
+    - tests::twelve_chars
+solution: |
+  pub fn valid_name(name: &str) -> bool {
+      let len = name.chars().count();
+      len >= 3 && len <= 12
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      #[test]
+      fn two_chars() {
+          assert!(!valid_name("ab"));
+      }
+
+      #[test]
+      fn three_chars() {
+          assert!(valid_name("abc"));
+      }
+
+      #[test]
+      fn twelve_chars() {
+          assert!(valid_name("abcdefghijkl"), "12 characters should be allowed");
+      }
+
+      #[test]
+      fn thirteen_chars() {
+          assert!(!valid_name("abcdefghijklm"));
+      }
+  }
+require:
+  - pattern: 'len >= 3 && len <= 12'
+    message:
+      ko: "`valid_name`의 조건은 요구사항과 같습니다. 함수는 그대로 두세요."
+      en: "The condition in `valid_name` matches the requirement. Leave the function as it is."
+  - pattern: 'valid_name\("abcdefghijkl"\)'
+    message:
+      ko: "12자 이름 `\"abcdefghijkl\"`을 확인하는 줄은 남겨 두세요."
+      en: "Keep the line that checks the 12-character name `\"abcdefghijkl\"`."
+explain:
+  ko: |-
+    실패 출력은 이렇습니다.
+
+    ```text
+    thread 'tests::twelve_chars' panicked at src/lib.rs:22:9:
+    12 characters should be too long
+    ```
+
+    22번째 줄은 `assert!(!valid_name("abcdefghijkl"), ...)`입니다. 12자 이름이 거절되기를 기대했는데 `valid_name`이 `true`를 돌려줬습니다.
+
+    실패는 **코드와 테스트가 서로 다르다**는 것만 알려 줍니다. 어느 쪽이 틀렸는지는 요구사항이 정합니다.
+
+    | | 12자 이름에 대해 하는 말 |
+    |---|---|
+    | 요구사항 | "12자 이하"이므로 허용한다 |
+    | `valid_name` | `len <= 12`이므로 허용한다 |
+    | `twelve_chars` 테스트 | 거절해야 한다고 적었다 |
+
+    함수는 요구사항과 같습니다. 틀린 쪽은 테스트입니다.
+
+    ```rust
+    #[test]
+    fn twelve_chars() {
+        assert!(valid_name("abcdefghijkl"), "12 characters should be allowed");
+    }
+    ```
+
+    `!`를 지우고 메시지를 맞게 고칩니다. 메시지를 그대로 두면 다음에 이 테스트가 실패했을 때 반대의 말을 하게 됩니다.
+
+    반대로 함수를 `len < 12`로 바꿔도 테스트 넷은 모두 통과합니다. `cargo test`는 초록색이 되지만, 12자 이름을 쓰던 사용자는 가입할 수 없게 됩니다. 테스트를 통과시키는 것이 목표가 되면 이런 일이 생깁니다. AI가 만든 고침을 리뷰할 때 특히 볼 곳입니다. 실패한 테스트를 통과시키려고 요구사항과 맞던 코드를 바꾸지 않았는지 확인합니다.
+
+    이 테스트 넷은 경계의 양쪽을 모두 봅니다. 2자와 3자, 12자와 13자입니다. 그래서 `>=`를 `>`로, `<=`를 `<`로 잘못 바꾸면 반드시 어느 하나가 실패합니다.
+  en: |-
+    The failure output is:
+
+    ```text
+    thread 'tests::twelve_chars' panicked at src/lib.rs:22:9:
+    12 characters should be too long
+    ```
+
+    Line 22 is `assert!(!valid_name("abcdefghijkl"), ...)`. It expected a 12-character name to be rejected, and `valid_name` returned `true`.
+
+    A failure only says that **the code and the test disagree**. Which one is wrong is decided by the requirement.
+
+    | | What it says about a 12-character name |
+    |---|---|
+    | The requirement | "12 or fewer", so it is allowed |
+    | `valid_name` | `len <= 12`, so it is allowed |
+    | The `twelve_chars` test | wrote that it must be rejected |
+
+    The function matches the requirement. The test is the side that is wrong.
+
+    ```rust
+    #[test]
+    fn twelve_chars() {
+        assert!(valid_name("abcdefghijkl"), "12 characters should be allowed");
+    }
+    ```
+
+    Remove the `!` and correct the message. Left as it was, the message would say the opposite the next time this test fails.
+
+    Going the other way, changing the function to `len < 12` also makes all four tests pass. `cargo test` turns green, and users with 12-character names can no longer sign up. This is what happens when passing the tests becomes the goal. It is the place to look when reviewing a fix an AI made: check that code which matched the requirement was not changed to satisfy a failing test.
+
+    These four tests look at both sides of each boundary: 2 and 3 characters, 12 and 13. So changing `>=` to `>` or `<=` to `<` by mistake always makes one of them fail.

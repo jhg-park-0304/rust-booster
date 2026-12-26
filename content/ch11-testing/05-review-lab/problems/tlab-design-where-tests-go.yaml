@@ -1,0 +1,170 @@
+id: tlab-design-where-tests-go
+kind: design
+title:
+  ko: 명령줄 도구의 테스트를 둘 곳
+  en: Where the tests of a command-line tool go
+prompt:
+  ko: |-
+    `wc-lite`는 파일의 낱말 수를 세는 명령줄 도구입니다. 지금은 모든 코드가 `src/main.rs` 하나에 있고 테스트가 없습니다. `main`이 인자를 읽고, 파일을 읽고, `count_words`로 세고, 출력합니다.
+
+    테스트를 더하려고 합니다. 요구사항은 다음과 같습니다.
+
+    - `count_words`의 경계를 확인한다. 빈 글, 공백이 여러 개 이어진 글, 줄바꿈으로 나뉜 글.
+    - `tests/` directory에 integration test를 두어, 바깥에서 쓰는 방식으로도 확인한다.
+    - 다른 팀이 `count_words`를 자기 프로젝트에서 library로 가져다 쓰고 싶어 한다.
+
+    어떤 구조로 갈지 고르고 이유를 쓰세요.
+  en: |-
+    `wc-lite` is a command-line tool that counts the words in a file. Today all the code is in one `src/main.rs` and there are no tests. `main` reads the arguments, reads the file, counts with `count_words`, and prints.
+
+    Tests are to be added. The requirements are:
+
+    - Check the edge cases of `count_words`: empty text, text with several spaces in a row, text split by newlines.
+    - Put integration tests in the `tests/` directory, to check it the way an outside user would use it as well.
+    - Another team wants to use `count_words` as a library in their own project.
+
+    Choose a structure and say why.
+options:
+  - id: A
+    title:
+      ko: "`src/main.rs`는 그대로 두고 그 안에 `mod tests`를 더한다"
+      en: "Leave `src/main.rs` as it is and add a `mod tests` inside it"
+    code: |
+      // src/main.rs
+      fn count_words(text: &str) -> usize { ... }
+
+      fn main() { ... }
+
+      #[cfg(test)]
+      mod tests {
+          use super::*;
+
+          #[test]
+          fn empty_text() { ... }
+      }
+  - id: B
+    title:
+      ko: "로직을 `src/lib.rs`로 옮기고 `main.rs`는 그것을 부르기만 한다"
+      en: "Move the logic to `src/lib.rs` and have `main.rs` only call it"
+    code: |
+      // src/lib.rs
+      pub fn count_words(text: &str) -> usize { ... }
+
+      #[cfg(test)]
+      mod tests { ... }
+
+      // src/main.rs
+      use wc_lite::count_words;
+
+      fn main() { ... }
+
+      // tests/count.rs
+      use wc_lite::count_words;
+  - id: C
+    title:
+      ko: "`tests/count.rs`에서 `#[path]`로 `main.rs`를 module로 끌어온다"
+      en: "Pull `main.rs` into `tests/count.rs` as a module with `#[path]`"
+    code: |
+      // tests/count.rs
+      #[path = "../src/main.rs"]
+      mod app;
+
+      #[test]
+      fn empty_text() {
+          assert_eq!(app::count_words(""), 0);
+      }
+  - id: D
+    title:
+      ko: "`tests/`에서 실행 파일을 직접 실행하고 출력을 비교하는 테스트만 둔다"
+      en: "Only tests in `tests/` that run the executable and compare its output"
+    code: |
+      // tests/cli.rs
+      use std::process::Command;
+
+      #[test]
+      fn counts_words_in_a_file() {
+          let output = Command::new(env!("CARGO_BIN_EXE_wc-lite"))
+              .arg("tests/data/three_words.txt")
+              .output()
+              .unwrap();
+          assert_eq!(String::from_utf8_lossy(&output.stdout), "3\n");
+      }
+best: B
+rubric:
+  - id: binary-crate-cannot-be-imported
+    point:
+      ko: |-
+        binary crate의 항목은 다른 crate가 `use`할 수 없다. `tests/`의 파일도 다른 crate이고, 다른 팀의 프로젝트도 다른 crate다. `src/main.rs`만 있는 한 integration test 요구사항과 library 요구사항은 둘 다 채울 수 없다. `count_words`를 `src/lib.rs`로 옮겨 `pub`으로 두는 B만 둘을 함께 채운다.
+      en: |-
+        Items of a binary crate cannot be `use`d by another crate. A file in `tests/` is another crate, and so is the other team's project. As long as there is only `src/main.rs`, neither the integration test requirement nor the library requirement can be met. Only B, which moves `count_words` to `src/lib.rs` as `pub`, meets both.
+  - id: b-covers-all-three
+    point:
+      ko: |-
+        B에서는 세 요구사항이 각자 자리를 갖는다. 경계 사례는 `src/lib.rs`의 `mod tests`가, 바깥에서 쓰는 방식은 `tests/count.rs`가 `use wc_lite::count_words;`로 확인하고, 다른 팀도 같은 `use`로 가져다 쓴다.
+      en: |-
+        In B each of the three requirements has its place. The edge cases go in `mod tests` in `src/lib.rs`, the outside view is checked by `tests/count.rs` through `use wc_lite::count_words;`, and the other team imports it with that same `use`.
+  - id: a-is-unit-tests-only
+    point:
+      ko: |-
+        A는 동작한다. `cargo test`는 `src/main.rs` 안의 unit test도 실행한다. 그래서 첫 요구사항은 채운다. 하지만 `tests/`에서 가져올 수 없고 다른 팀도 쓸 수 없으므로 나머지 둘은 채우지 못한다.
+      en: |-
+        A works. `cargo test` runs unit tests inside `src/main.rs` too, so the first requirement is met. But nothing can be imported from `tests/` and the other team cannot use it, so the other two are not met.
+  - id: d-tests-only-the-whole-program
+    point:
+      ko: |-
+        D는 프로그램 전체를 한 덩어리로만 확인한다. 경계 사례 하나마다 입력 파일을 만들고 process를 띄워 출력 글을 비교해야 하고, 실패했을 때 인자 처리, 파일 읽기, 세기, 출력 중 어디가 틀렸는지 알려 주지 않는다. `count_words`를 library로 쓰려는 요구사항도 그대로 남는다.
+      en: |-
+        D checks the program only as one lump. Every edge case needs an input file, a process to start and output text to compare, and a failure does not say which of argument handling, file reading, counting or printing went wrong. The requirement to use `count_words` as a library is left untouched as well.
+  - id: thin-main
+    core: false
+    point:
+      ko: |-
+        B에서 `main.rs`에 남는 것은 인자를 읽고 library를 부르고 출력하는 몇 줄이다. 테스트가 닿지 않는 코드가 그만큼으로 줄어든다. D와 같은 실행 파일 테스트는 B에 더해 한두 개 두면 그 몇 줄의 연결을 확인하는 데 쓸모가 있다.
+      en: |-
+        What is left in `main.rs` under B is a few lines that read the arguments, call the library and print. The code that tests cannot reach shrinks to that much. One or two executable tests like those in D, added on top of B, are useful for checking how those few lines are wired.
+  - id: path-hack-compiles-main-twice
+    core: false
+    point:
+      ko: |-
+        C는 컴파일되고 통과하지만 구조를 속인다. `main.rs`가 테스트 crate 안에서 한 번 더 컴파일되고, 거기서는 쓰이지 않는 `fn main`에 `dead_code` warning이 나온다. `count_words`가 `pub`이어야 하는 것은 같고, 다른 팀은 여전히 쓸 수 없다. `tests/`가 주는 "공개 API만 썼다"는 보장도 사라진다.
+      en: |-
+        C compiles and passes but cheats on the structure. `main.rs` is compiled a second time inside the test crate, where the unused `fn main` gets a `dead_code` warning. `count_words` still has to be `pub`, and the other team still cannot use it. The guarantee that `tests/` gives, "only the public API was used", is lost too.
+explain:
+  ko: |-
+    **B가 맞습니다.** 요구사항 셋을 모두 채우는 구조는 B뿐입니다.
+
+    | | 경계 사례 | `tests/`에서 `use` | 다른 팀이 library로 |
+    |---|---|---|---|
+    | A. `main.rs` 안의 `mod tests` | 된다 | 안 된다 | 안 된다 |
+    | **B. `lib.rs` + 얇은 `main.rs`** | 된다 | 된다 | 된다 |
+    | C. `#[path]`로 끌어오기 | 된다 | `use`가 아니다 | 안 된다 |
+    | D. 실행 파일만 실행 | 번거롭다 | 해당 없음 | 안 된다 |
+
+    갈림길은 4단원에서 본 사실 하나입니다. **binary crate는 다른 crate가 가져다 쓸 수 없습니다.** `tests/`의 파일과 다른 팀의 프로젝트는 둘 다 "다른 crate"이므로, 둘째와 셋째 요구사항은 같은 요구사항입니다. library crate가 있어야 합니다.
+
+    A는 틀린 구조가 아닙니다. `cargo test`는 `src/main.rs`의 unit test를 실행하고, 작은 도구라면 이것으로 충분할 때도 많습니다. 이 요구사항에 맞지 않을 뿐입니다.
+
+    D도 버릴 것은 아닙니다. B로 바꾼 뒤에도 `main`의 몇 줄은 unit test가 닿지 못합니다. 실행 파일을 실제로 돌려 보는 테스트 한두 개가 그 연결을 확인합니다. D의 문제는 그것**만** 두는 것입니다. 낱말 세기의 경계 사례마다 파일을 만들고 process를 띄우게 되고, 실패했을 때 어느 단계가 틀렸는지 알 수 없습니다.
+
+    C는 통과하지만 피합니다. 같은 파일을 두 crate가 따로 컴파일하고, 테스트 쪽에서는 `fn main`이 쓰이지 않는다는 warning이 나옵니다.
+
+    B는 Rust 프로젝트의 흔한 모양입니다. `main.rs`는 인자를 읽고 library를 부르고 결과를 출력합니다. 나머지는 전부 `lib.rs`와 그 아래 module에 있습니다. 리뷰에서 `main.rs`에 로직이 쌓이는 것을 보면, 그 로직을 어떻게 테스트할 것인지 물어보세요.
+  en: |-
+    **B is right.** It is the only structure that meets all three requirements.
+
+    | | Edge cases | `use` from `tests/` | Another team, as a library |
+    |---|---|---|---|
+    | A. `mod tests` inside `main.rs` | yes | no | no |
+    | **B. `lib.rs` + a thin `main.rs`** | yes | yes | yes |
+    | C. pulling it in with `#[path]` | yes | not a `use` | no |
+    | D. running the executable only | laborious | not applicable | no |
+
+    The fork in the road is one fact from lesson 4: **a binary crate cannot be used by another crate.** A file in `tests/` and the other team's project are both "another crate", so the second and third requirements are the same requirement. There has to be a library crate.
+
+    A is not a wrong structure. `cargo test` runs the unit tests in `src/main.rs`, and for a small tool that is often enough. It just does not fit these requirements.
+
+    D is not to be thrown away either. After the move to B, the few lines of `main` are still out of reach of unit tests. One or two tests that really run the executable check that wiring. The trouble with D is having **only** that. Every edge case of word counting means making a file and starting a process, and a failure does not say which step went wrong.
+
+    C passes, but avoid it. Two crates compile the same file separately, and on the test side there is a warning that `fn main` is never used.
+
+    B is the common shape of a Rust project. `main.rs` reads the arguments, calls the library and prints the result. Everything else is in `lib.rs` and the modules under it. In review, when logic piles up in `main.rs`, ask how that logic is going to be tested.

@@ -1,0 +1,309 @@
+id: tlab-review-ai-tests
+kind: review
+title:
+  ko: AI가 함께 쓴 함수와 테스트
+  en: A function and its tests, written together by an AI
+prompt:
+  ko: |-
+    AI가 함수와 테스트를 함께 썼습니다. `cargo test`의 결과는 `4 passed; 0 failed; 1 ignored`입니다. 요구사항은 다음과 같습니다.
+
+    - 주문 금액은 `unit_price × quantity`다.
+    - 회원(`member`)은 주문 금액에서 **10%를 할인**받는다.
+    - 할인 뒤의 금액이 **50,000원 이상이면 배송비가 없다.** 그보다 적으면 배송비 3,000원을 더한다.
+    - `quantity`가 0인 주문은 호출한 쪽의 버그다. `"empty order"`라는 메시지로 panic한다.
+
+    함수와 테스트를 리뷰하세요. 테스트가 통과한다는 사실이 위의 요구사항 가운데 무엇을 보장하고 무엇을 보장하지 않는지를 중심으로 보세요.
+  en: |-
+    An AI wrote this function together with its tests. `cargo test` reports `4 passed; 0 failed; 1 ignored`. The requirements are:
+
+    - The order amount is `unit_price × quantity`.
+    - Members (`member`) get **10% off** the order amount.
+    - When the amount after the discount is **50,000 won or more, there is no shipping fee.** Below that, a shipping fee of 3,000 won is added.
+    - An order with a `quantity` of 0 is a bug in the caller. It panics with the message `"empty order"`.
+
+    Review the function and the tests. Centre the review on which of the requirements above the passing tests guarantee and which they do not.
+test: true
+code: |
+  pub fn order_total(unit_price: u32, quantity: u32, member: bool) -> u32 {
+      if quantity == 0 {
+          panic!("empty order");
+      }
+      let mut total = unit_price * quantity;
+      if member {
+          total -= total / 10;
+      }
+      if total > 50_000 {
+          total
+      } else {
+          total + 3_000
+      }
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      #[test]
+      fn member_gets_discount() {
+          let total = order_total(10_000, 2, true);
+          println!("member total: {total}");
+      }
+
+      #[test]
+      fn small_order_pays_shipping() {
+          assert_eq!(order_total(1_000, 3, false), 1_000 * 3 + 3_000);
+      }
+
+      #[test]
+      fn large_order_ships_free() {
+          assert_eq!(order_total(30_000, 2, false), 60_000);
+      }
+
+      #[test]
+      #[should_panic]
+      fn rejects_empty_order() {
+          let prices: Vec<u32> = Vec::new();
+          order_total(prices[0], 0, false);
+      }
+
+      #[test]
+      #[ignore]
+      fn exactly_fifty_thousand_ships_free() {
+          assert_eq!(order_total(25_000, 2, false), 50_000);
+      }
+  }
+issues:
+  - id: boundary-test-switched-off
+    severity: major
+    lines: [9, 44]
+    title:
+      ko: |-
+        "경계를 확인하는 테스트가 `#[ignore]`로 꺼져 있고, 돌리면 실패한다"
+      en: |-
+        "The boundary test is switched off with `#[ignore]`, and fails when run"
+    detail:
+      ko: |-
+        `exactly_fifty_thousand_ships_free`는 요구사항의 경계인 정확히 50,000원을 확인하는 유일한 테스트인데 44번째 줄의 `#[ignore]` 때문에 실행되지 않는다. `cargo test -- --include-ignored`로 돌리면 `left: 53000, right: 50000`으로 실패한다. 9번째 줄이 `total > 50_000`이라서 50,000원 주문에 배송비가 붙기 때문이다. 요구사항은 "50,000원 이상"이므로 `>=`가 맞다. 실패하는 테스트를 고치는 대신 꺼서 `0 failed`를 만든 것이고, 결과 줄의 `1 ignored`가 그 흔적이다. 9번째 줄을 `>=`로 고치고 `#[ignore]`를 지운다. 바로 아래 값인 49,999원 테스트도 더한다.
+      en: |-
+        `exactly_fifty_thousand_ships_free` is the only test of the boundary in the requirements, exactly 50,000 won, and the `#[ignore]` on line 44 keeps it from running. Run with `cargo test -- --include-ignored` it fails with `left: 53000, right: 50000`, because line 9 says `total > 50_000` and so a 50,000 won order is charged shipping. The requirement is "50,000 won or more", so `>=` is right. A failing test was switched off instead of fixed to get `0 failed`, and `1 ignored` on the result line is the trace of it. Change line 9 to `>=` and remove the `#[ignore]`. Add a test for the value just below, 49,999 won, as well.
+  - id: discount-test-asserts-nothing
+    severity: major
+    lines: [21, 23]
+    title:
+      ko: |-
+        "`member_gets_discount`에는 assert가 없다"
+      en: |-
+        "`member_gets_discount` has no assert"
+    detail:
+      ko: |-
+        21~24번째 줄의 테스트는 `order_total`을 부르고 결과를 `println!`으로 출력할 뿐이다. panic하지 않으면 통과하므로 할인율이 0%여도, 50%여도 통과한다. 6~8번째 줄을 통째로 지워도 네 테스트가 모두 통과한다. 게다가 통과한 테스트의 출력은 `cargo test`가 보여 주지 않으므로 그 값을 눈으로 보는 사람도 없다. 요구사항의 10% 할인을 확인하는 테스트가 하나도 없는 상태다. `assert_eq!(order_total(10_000, 2, true), 21_000)`처럼 손으로 계산한 값과 비교한다. 20,000원에서 10%를 빼면 18,000원이고 배송비 3,000원이 붙는다.
+      en: |-
+        The test on lines 21 to 24 calls `order_total` and only prints the result with `println!`. It passes as long as nothing panics, so it passes with a 0% discount or a 50% one. Deleting lines 6 to 8 altogether leaves all four tests passing. On top of that, `cargo test` does not show the output of passing tests, so nobody looks at the value by eye either. As it stands no test checks the 10% discount in the requirements. Compare against a value worked out by hand, as in `assert_eq!(order_total(10_000, 2, true), 21_000)`: 20,000 won less 10% is 18,000 won, plus 3,000 won shipping.
+  - id: should-panic-for-the-wrong-reason
+    severity: major
+    lines: [37, 40]
+    title:
+      ko: |-
+        "`rejects_empty_order`는 `order_total`을 부르기 전에 panic한다"
+      en: |-
+        "`rejects_empty_order` panics before `order_total` is called"
+    detail:
+      ko: |-
+        40번째 줄은 인자를 먼저 계산한다. `prices`는 빈 `Vec`이므로 `prices[0]`이 "index out of bounds"로 panic하고, `order_total`은 호출되지 않는다. 37번째 줄의 `#[should_panic]`에는 `expected`가 없어서 어떤 panic이든 통과로 친다. 그래서 2~4번째 줄의 `quantity == 0` 검사를 지워도 이 테스트는 통과한다. 요구사항의 "`"empty order"`로 panic한다"는 확인되지 않고 있다. `#[should_panic(expected = "empty order")]`로 바꾸고 `order_total(1_000, 0, false)`처럼 수량만 0인 정상적인 인자로 부른다.
+      en: |-
+        Line 40 evaluates the arguments first. `prices` is an empty `Vec`, so `prices[0]` panics with "index out of bounds" and `order_total` is never called. The `#[should_panic]` on line 37 has no `expected`, so any panic counts as a pass. That is why this test still passes with the `quantity == 0` check on lines 2 to 4 deleted. The requirement "panics with `"empty order"`" is not being checked. Change it to `#[should_panic(expected = "empty order")]` and call with ordinary arguments in which only the quantity is 0, as in `order_total(1_000, 0, false)`.
+  - id: expected-value-recomputed
+    severity: minor
+    lines: [28]
+    title:
+      ko: |-
+        "기대값을 구현과 같은 식으로 다시 계산한다"
+      en: |-
+        "The expected value is computed again with the implementation's formula"
+    detail:
+      ko: |-
+        28번째 줄의 기대값 `1_000 * 3 + 3_000`은 구현이 하는 계산을 그대로 옮겨 적은 것이다. 지금은 값이 맞지만, 기대값을 식으로 쓰면 구현과 테스트가 같은 방식으로 틀릴 수 있다. 배송비 상수를 따로 빼서 양쪽이 함께 쓰게 되면 상수가 틀려도 테스트가 통과한다. 요구사항을 보고 손으로 계산한 literal `6_000`을 쓴다. 읽는 사람도 기대값을 바로 알 수 있다.
+      en: |-
+        The expected value `1_000 * 3 + 3_000` on line 28 is the implementation's computation written out again. The value is right today, but an expected value written as a formula can go wrong in the same way as the implementation. Once the shipping fee becomes a shared constant used by both, the test passes even with the constant wrong. Use the literal `6_000`, worked out by hand from the requirements. The reader also sees the expected value at once.
+decoys:
+  - id: glob-import-in-tests
+    severity: minor
+    lines: [18]
+    title:
+      ko: |-
+        "`use super::*`는 glob import라서 고쳐야 한다는 지적"
+      en: |-
+        "The claim that `use super::*` is a glob import and must be fixed"
+    detail:
+      ko: |-
+        문제가 아니다. `mod tests` 안의 `use super::*;`는 Rust의 관례이고 Rust Book과 `cargo new --lib`가 만드는 코드도 이렇게 쓴다. 테스트 module은 parent의 항목 대부분을 쓰고, 다른 곳에서 가져다 쓰이지 않으므로 glob import의 단점이 해당하지 않는다.
+      en: |-
+        Not a problem. `use super::*;` inside `mod tests` is the Rust convention; the Rust Book and the code `cargo new --lib` generates write it this way. A test module uses most of its parent's items and is not imported from anywhere else, so the drawbacks of glob imports do not apply.
+  - id: assert-eq-argument-order
+    severity: minor
+    lines: [33]
+    title:
+      ko: |-
+        "`assert_eq!`의 인자 순서가 (기대값, 실제값)이어야 한다는 지적"
+      en: |-
+        "The claim that `assert_eq!` arguments must be in (expected, actual) order"
+    detail:
+      ko: |-
+        사실이 아니다. Rust의 `assert_eq!`에는 인자의 순서에 대한 규칙이 없다. 실패 출력은 두 값을 `expected`와 `actual`이 아니라 `left`와 `right`로 표시한다. 어느 순서로 써도 결과가 같다. 한 파일 안에서 순서를 맞추는 것은 좋지만 이 코드는 이미 맞춰져 있다.
+      en: |-
+        Not true. Rust's `assert_eq!` has no rule about the order of its arguments. Failure output labels the two values `left` and `right`, not `expected` and `actual`. Either order gives the same result. Keeping one order within a file is good, and this code already does.
+  - id: large-order-should-pay-shipping
+    severity: major
+    lines: [33]
+    title:
+      ko: |-
+        "60,000원 주문의 기대값은 배송비를 더한 63,000원이어야 한다는 지적"
+      en: |-
+        "The claim that a 60,000 won order should expect 63,000 won with shipping"
+    detail:
+      ko: |-
+        사실이 아니다. 30,000원짜리 둘이면 60,000원이고, 50,000원 이상이므로 배송비가 없다. 기대값 `60_000`은 요구사항과 맞다. 이 테스트의 약점은 값이 아니라 위치다. 경계에서 10,000원이나 떨어져 있어서 9번째 줄이 `>`든 `>=`든 통과한다.
+      en: |-
+        Not true. Two items at 30,000 won make 60,000 won, which is 50,000 won or more, so there is no shipping fee. The expected value `60_000` agrees with the requirements. The weakness of this test is not its value but its position. It sits 10,000 won away from the boundary, so it passes whether line 9 says `>` or `>=`.
+improved:
+  code: |
+    pub fn order_total(unit_price: u32, quantity: u32, member: bool) -> u32 {
+        if quantity == 0 {
+            panic!("empty order");
+        }
+        let mut total = unit_price * quantity;
+        if member {
+            total -= total / 10;
+        }
+        if total >= 50_000 {
+            total
+        } else {
+            total + 3_000
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn member_gets_ten_percent_off() {
+            assert_eq!(order_total(10_000, 2, true), 21_000);
+        }
+
+        #[test]
+        fn small_order_pays_shipping() {
+            assert_eq!(order_total(1_000, 3, false), 6_000);
+        }
+
+        #[test]
+        fn large_order_ships_free() {
+            assert_eq!(order_total(30_000, 2, false), 60_000);
+        }
+
+        #[test]
+        fn exactly_fifty_thousand_ships_free() {
+            assert_eq!(order_total(25_000, 2, false), 50_000);
+        }
+
+        #[test]
+        fn just_under_fifty_thousand_pays_shipping() {
+            assert_eq!(order_total(49_999, 1, false), 52_999);
+        }
+
+        #[test]
+        #[should_panic(expected = "empty order")]
+        fn rejects_empty_order() {
+            order_total(1_000, 0, false);
+        }
+    }
+  note:
+    ko: |-
+      고친 코드에서 바뀐 것입니다.
+
+      | 바뀐 곳 | 원래 코드 | 고친 코드 |
+      |---|---|---|
+      | 9번째 줄 | `total > 50_000` | `total >= 50_000` |
+      | 할인 테스트 | `println!`만 한다 | `assert_eq!(..., 21_000)` |
+      | 경계 테스트 | `#[ignore]` | 실행된다. 49,999원 테스트를 더했다 |
+      | 빈 주문 테스트 | `prices[0]`에서 panic한다 | `order_total(1_000, 0, false)`, `expected = "empty order"` |
+      | 기대값 | `1_000 * 3 + 3_000` | `6_000` |
+
+      결과 줄은 `4 passed; 0 failed; 1 ignored`에서 `6 passed; 0 failed; 0 ignored`가 됩니다. 이제 9번째 줄을 `>`로 되돌리거나, 할인하는 줄을 지우거나, `quantity == 0` 검사를 지우면 각각 테스트 하나가 실패합니다.
+    en: |-
+      What changed in the improved code:
+
+      | Where | Original | Improved |
+      |---|---|---|
+      | line 9 | `total > 50_000` | `total >= 50_000` |
+      | the discount test | only a `println!` | `assert_eq!(..., 21_000)` |
+      | the boundary test | `#[ignore]` | runs. A 49,999 won test was added |
+      | the empty order test | panics at `prices[0]` | `order_total(1_000, 0, false)`, `expected = "empty order"` |
+      | the expected value | `1_000 * 3 + 3_000` | `6_000` |
+
+      The result line goes from `4 passed; 0 failed; 1 ignored` to `6 passed; 0 failed; 0 ignored`. Now putting `>` back on line 9, deleting the discount lines, or deleting the `quantity == 0` check each makes one test fail.
+explain:
+  ko: |-
+    `4 passed; 0 failed`인데 요구사항 넷 가운데 테스트가 실제로 확인하는 것은 둘도 되지 않습니다.
+
+    | 요구사항 | 확인하는 것처럼 보이는 테스트 | 실제로는 |
+    |---|---|---|
+    | 금액 = 단가 × 수량 | `small_order_pays_shipping`, `large_order_ships_free` | 확인한다 |
+    | 회원 10% 할인 | `member_gets_discount` | assert가 없다. **확인하지 않는다** |
+    | 50,000원 이상 무료 배송 | `large_order_ships_free`, `exactly_fifty_thousand_ships_free` | 경계 테스트가 꺼져 있다. **버그가 있다** |
+    | 수량 0은 `"empty order"`로 panic | `rejects_empty_order` | 다른 곳에서 panic한다. **확인하지 않는다** |
+
+    이것을 확인하는 방법은 구현을 망가뜨려 보는 것입니다. 할인하는 6~8번째 줄과 `quantity == 0` 검사인 2~4번째 줄을 **둘 다 지워도** 결과는 그대로 `4 passed; 0 failed; 1 ignored`입니다. 요구사항 둘이 사라졌는데 테스트는 알아채지 못합니다.
+
+    꺼 둔 테스트를 돌려 보면 지금 있는 버그가 나옵니다.
+
+    ```text
+    thread 'tests::exactly_fifty_thousand_ships_free' panicked at src/lib.rs:46:9:
+    assertion `left == right` failed
+      left: 53000
+     right: 50000
+    ```
+
+    이 장의 네 단원이 하나씩 들어 있습니다.
+
+    | 테스트 | 단원 | 통과하는 이유 |
+    |---|---|---|
+    | `member_gets_discount` | 1단원 | panic하지 않으면 통과다 |
+    | `rejects_empty_order` | 2단원 | `#[should_panic]`은 어떤 panic이든 받는다 |
+    | `exactly_fifty_thousand_ships_free` | 3단원 | 실행되지 않는 테스트는 실패하지 않는다 |
+
+    AI가 쓴 테스트를 리뷰할 때는 통과 여부가 아니라 **이름과 본문이 맞는지**를 봅니다. 여기 테스트들의 이름은 모두 요구사항을 정확히 말합니다. 본문이 그 이름을 따라가지 못할 뿐입니다. 이름만 훑어보면 요구사항이 전부 테스트된 것처럼 보입니다.
+
+    틀린 지적도 조심하세요. `use super::*;`는 테스트 module의 관례이고, `assert_eq!`에는 인자 순서 규칙이 없고, 60,000원 주문의 기대값은 맞습니다.
+  en: |-
+    It says `4 passed; 0 failed`, and of the four requirements the tests really check fewer than two.
+
+    | Requirement | The test that seems to check it | In fact |
+    |---|---|---|
+    | amount = unit price × quantity | `small_order_pays_shipping`, `large_order_ships_free` | checked |
+    | 10% off for members | `member_gets_discount` | no assert. **Not checked** |
+    | free shipping from 50,000 won | `large_order_ships_free`, `exactly_fifty_thousand_ships_free` | the boundary test is switched off. **There is a bug** |
+    | quantity 0 panics with `"empty order"` | `rejects_empty_order` | it panics somewhere else. **Not checked** |
+
+    The way to confirm this is to break the implementation. Delete **both** the discount on lines 6 to 8 and the `quantity == 0` check on lines 2 to 4, and the result is still `4 passed; 0 failed; 1 ignored`. Two requirements are gone and the tests do not notice.
+
+    Running the switched-off test brings out the bug that exists today.
+
+    ```text
+    thread 'tests::exactly_fifty_thousand_ships_free' panicked at src/lib.rs:46:9:
+    assertion `left == right` failed
+      left: 53000
+     right: 50000
+    ```
+
+    One piece from each lesson of this chapter is in here.
+
+    | Test | Lesson | Why it passes |
+    |---|---|---|
+    | `member_gets_discount` | lesson 1 | not panicking is passing |
+    | `rejects_empty_order` | lesson 2 | `#[should_panic]` accepts any panic |
+    | `exactly_fifty_thousand_ships_free` | lesson 3 | a test that does not run does not fail |
+
+    When reviewing tests an AI wrote, look not at whether they pass but at **whether name and body agree.** Every test name here states a requirement exactly. The bodies just do not live up to the names. Skimming the names, all the requirements look tested.
+
+    Watch out for wrong findings too. `use super::*;` is the convention in a test module, `assert_eq!` has no argument order rule, and the expected value for the 60,000 won order is right.

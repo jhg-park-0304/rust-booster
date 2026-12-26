@@ -1,0 +1,98 @@
+id: rt-tests-no-match
+kind: tests
+title:
+  ko: 글자 하나가 다른 필터
+  en: A filter one letter off
+prompt:
+  ko: |-
+    첫 문제와 같은 코드입니다. CI 설정을 고치던 사람이 `cargo test Add`라고 적었습니다. 네 테스트가 각각 어떻게 되는지 고르세요. 고르기 전에, 이 명령이 성공으로 끝날지 실패로 끝날지도 정해 보세요.
+  en: |-
+    The same code as in the first problem. Someone editing the CI setup wrote `cargo test Add`. Decide what happens to each of the four tests. Before choosing, also decide whether this command ends in success or in failure.
+args: [Add]
+code: |
+  pub fn add(a: i32, b: i32) -> i32 {
+      a + b
+  }
+
+  pub fn sub(a: i32, b: i32) -> i32 {
+      b - a
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      #[test]
+      fn add_small() {
+          assert_eq!(add(2, 3), 5);
+      }
+
+      #[test]
+      fn add_negative() {
+          assert_eq!(add(-2, -3), -5);
+      }
+
+      #[test]
+      fn sub_small() {
+          assert_eq!(sub(5, 3), 2);
+      }
+
+      #[test]
+      fn sub_after_add() {
+          assert_eq!(sub(add(7, 7), 14), 0);
+      }
+  }
+expect:
+  - test: tests::add_small
+    outcome: skip
+  - test: tests::add_negative
+    outcome: skip
+  - test: tests::sub_small
+    outcome: skip
+  - test: tests::sub_after_add
+    outcome: skip
+explain:
+  ko: |-
+    네 테스트 모두 실행되지 않습니다. 필터는 대소문자를 구별하고, 이름에 대문자 `Add`가 들어 있는 테스트는 없습니다.
+
+    ```text
+    running 0 tests
+
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out
+    ```
+
+    그리고 이 명령은 **성공으로 끝납니다**. 결과는 `ok`이고 종료 코드는 0입니다. `ok`의 뜻은 "실패한 테스트가 없다"이고, 0개를 실행했으면 실패도 0개이기 때문입니다.
+
+    CI는 종료 코드만 봅니다. 그래서 이 설정은 테스트를 하나도 실행하지 않으면서 모든 commit에 초록색 표시를 붙입니다. `sub`의 버그는 물론이고, 앞으로 생길 어떤 버그도 이 CI를 멈추지 못합니다.
+
+    | 출력에서 읽을 것 | 이 실행 |
+    |---|---|
+    | `running N tests` | `0` |
+    | `passed` | `0` |
+    | `filtered out` | `4`. 있는 테스트 전부 |
+
+    `0 passed`인 `ok`는 통과가 아닙니다. 확인한 것이 없다는 뜻입니다.
+
+    막는 방법은 CI에서 필터를 쓰지 않는 것입니다. `cargo test`는 전부를 실행합니다. 일부만 돌려야 할 사정이 있으면 이름의 글자가 아니라 `--lib`, `--test <이름>`, `-p <package>`처럼 대상이 없을 때 에러를 내는 방법으로 고릅니다.
+  en: |-
+    None of the four tests runs. The filter is case-sensitive, and no test has a capital `Add` in its name.
+
+    ```text
+    running 0 tests
+
+    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out
+    ```
+
+    And the command **ends in success**. The result is `ok` and the exit code is 0. `ok` means "no test failed", and with zero tests run there are zero failures.
+
+    CI looks only at the exit code. So this setup puts a green mark on every commit while running no test at all. Neither the bug in `sub` nor any bug to come will stop this CI.
+
+    | What to read in the output | This run |
+    |---|---|
+    | `running N tests` | `0` |
+    | `passed` | `0` |
+    | `filtered out` | `4`, every test there is |
+
+    An `ok` with `0 passed` is not a pass. It means nothing was checked.
+
+    The way to prevent it is not to filter in CI. `cargo test` runs everything. If only a part must run, choose it not by letters in a name but by something that errors when its target does not exist, such as `--lib`, `--test <name>` or `-p <package>`.

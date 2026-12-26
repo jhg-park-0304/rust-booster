@@ -1,0 +1,175 @@
+id: tlab-compare-brittle
+kind: compare
+title:
+  ko: 무엇과 비교하는가
+  en: What to compare against
+prompt:
+  ko: |-
+    `receipt`는 가격 목록으로 영수증을 만듭니다. 이 테스트가 확인하려는 것은 **합계와 줄 목록이 맞는가**입니다.
+
+    - `Receipt`에는 다음 주에 field가 더 붙을 예정입니다. 할인액, 품목 수 같은 것들입니다.
+    - 영수증을 화면에 보여 주는 형식은 다른 module이 정합니다. `{:?}` 출력은 로그에만 쓰입니다.
+
+    A와 B는 지금 둘 다 통과합니다. 이 요구사항에 맞는 쪽을 고르고 이유를 쓰세요.
+  en: |-
+    `receipt` builds a receipt from a list of prices. What this test wants to check is **whether the total and the list of lines are right.**
+
+    - `Receipt` is due to get more fields next week, such as a discount amount and an item count.
+    - How a receipt is shown on screen is decided by another module. The `{:?}` output is used only in logs.
+
+    A and B both pass today. Pick the one that fits these requirements and say why.
+test: true
+variants:
+  - id: A
+    code: |
+      #[derive(Debug, PartialEq)]
+      pub struct Receipt {
+          pub lines: Vec<u32>,
+          pub total: u32,
+      }
+
+      pub fn receipt(prices: &[u32]) -> Receipt {
+          let mut total = 0;
+          for price in prices {
+              total += price;
+          }
+          Receipt { lines: prices.to_vec(), total }
+      }
+
+      #[cfg(test)]
+      mod tests {
+          use super::*;
+
+          #[test]
+          fn two_items() {
+              let text = format!("{:?}", receipt(&[1000, 500]));
+              assert_eq!(text, "Receipt { lines: [1000, 500], total: 1500 }");
+          }
+      }
+  - id: B
+    code: |
+      #[derive(Debug, PartialEq)]
+      pub struct Receipt {
+          pub lines: Vec<u32>,
+          pub total: u32,
+      }
+
+      pub fn receipt(prices: &[u32]) -> Receipt {
+          let mut total = 0;
+          for price in prices {
+              total += price;
+          }
+          Receipt { lines: prices.to_vec(), total }
+      }
+
+      #[cfg(test)]
+      mod tests {
+          use super::*;
+
+          #[test]
+          fn two_items() {
+              let made = receipt(&[1000, 500]);
+              assert_eq!(made.total, 1500);
+              assert_eq!(made.lines, [1000, 500]);
+          }
+      }
+best: B
+rubric:
+  - id: debug-text-changes-with-fields
+    point:
+      ko: |-
+        A는 `{:?}`가 만든 문자열 전체와 비교한다. derive한 `Debug`의 출력에는 모든 field의 이름과 값이 들어간다. field를 하나 더하거나, 이름을 바꾸거나, 순서를 바꾸면 문자열이 달라지고 A는 실패한다. 합계와 줄 목록은 그대로 맞는데도 그렇다. 요구사항은 다음 주에 field가 더 붙는다고 한다.
+      en: |-
+        A compares against the whole string that `{:?}` produces. The output of a derived `Debug` contains the name and value of every field. Add a field, rename one or reorder them, and the string changes and A fails, although the total and the lines are as right as before. The requirements say more fields arrive next week.
+  - id: b-checks-what-the-test-is-about
+    point:
+      ko: |-
+        B는 확인하려는 두 값, `total`과 `lines`만 비교한다. 다른 field가 생겨도 통과하고, 이 둘 중 하나가 틀리면 실패한다. 테스트가 실패하는 조건이 테스트가 확인하려는 것과 같다.
+      en: |-
+        B compares only the two values the test is about, `total` and `lines`. It passes when other fields appear and fails when either of these is wrong. The condition under which the test fails is the same as what the test means to check.
+  - id: debug-is-not-a-contract
+    point:
+      ko: |-
+        `{:?}` 출력은 디버깅용 표현이고, 요구사항에서도 로그에만 쓰인다. 누구에게도 약속한 형식이 아닌 것을 테스트가 고정해 버리면, 테스트가 실패할 때마다 "버그인가, 문자열만 고치면 되는가"를 가려야 한다. 그런 실패가 잦으면 기대 문자열을 출력에서 복사해 붙이는 습관이 생기고 테스트는 아무것도 확인하지 않게 된다.
+      en: |-
+        `{:?}` output is a debugging representation, and in the requirements it is used only in logs. When a test pins down a format that was promised to nobody, every failure raises the question "a bug, or just update the string?". When such failures are frequent, people fall into pasting the expected string from the output, and the test stops checking anything.
+  - id: failure-points-at-the-value
+    core: false
+    point:
+      ko: |-
+        실패했을 때도 B가 읽기 쉽다. B는 `left: 1400, right: 1500`과 줄 번호로 어느 값이 틀렸는지 말해 준다. A는 긴 문자열 두 개를 눈으로 비교해서 다른 곳을 찾아야 한다.
+      en: |-
+        B is also easier to read on failure. B says which value is wrong with `left: 1400, right: 1500` and a line number. With A, two long strings have to be compared by eye to find where they differ.
+  - id: whole-value-compare-has-its-place
+    core: false
+    point:
+      ko: |-
+        `Receipt`는 `PartialEq`를 derive하고 있으므로 `assert_eq!(made, Receipt { lines: vec![1000, 500], total: 1500 })`로 값 전체를 비교할 수도 있다. 모든 field가 확인 대상일 때는 좋은 선택이다. field가 늘면 이 테스트는 컴파일 에러로 알려 주므로 A처럼 실행 중에 깨지는 것보다 낫다. 다만 이 테스트의 목적은 두 값이므로 B가 더 맞다.
+      en: |-
+        `Receipt` derives `PartialEq`, so the whole value could be compared with `assert_eq!(made, Receipt { lines: vec![1000, 500], total: 1500 })`. That is a good choice when every field is under test. When a field is added, this test reports it as a compile error, which beats breaking at run time as A does. But this test is about two values, so B fits better.
+  - id: string-compare-when-format-is-the-requirement
+    core: false
+    point:
+      ko: |-
+        문자열 비교가 맞는 경우도 있다. 출력 형식 자체가 요구사항일 때다. 사용자에게 보여 주는 영수증 글이나 파일 형식이 그렇다. 그때는 `Debug`가 아니라 그 형식을 만드는 함수의 출력을 비교한다.
+      en: |-
+        There are cases where comparing strings is right: when the output format itself is the requirement, such as receipt text shown to a user or a file format. Then the thing to compare is the output of the function that produces that format, not `Debug`.
+explain:
+  ko: |-
+    **B가 맞습니다.** A는 확인하려는 것보다 훨씬 많은 것을 고정합니다.
+
+    다음 주의 변경을 미리 해 봅시다. `Receipt`에 `pub count: usize`를 더하고 `receipt`가 그 값을 채웁니다. 합계와 줄 목록은 건드리지 않았습니다.
+
+    | | A | B |
+    |---|---|---|
+    | 결과 | **실패** | 통과 |
+
+    ```text
+    assertion `left == right` failed
+      left: "Receipt { lines: [1000, 500], total: 1500, count: 2 }"
+     right: "Receipt { lines: [1000, 500], total: 1500 }"
+    ```
+
+    A가 실패한 이유는 버그가 아닙니다. 테스트가 `{:?}`의 출력 전체를 기대값으로 삼았고, 그 출력에는 모든 field가 들어가기 때문입니다.
+
+    | A가 실패하는 변경 | 합계나 줄 목록이 틀렸는가 |
+    |---|---|
+    | field를 더한다 | 아니다 |
+    | field의 이름을 바꾼다 | 아니다 |
+    | field의 순서를 바꾼다 | 아니다 |
+    | `total` 계산이 틀린다 | 그렇다 |
+
+    네 경우 중 하나만 진짜 실패입니다. 테스트가 이유 없이 자주 깨지면 사람들은 실패를 읽지 않게 됩니다. 출력에 나온 `left`를 복사해서 기대값에 붙여 넣고 넘어갑니다. 그 순간부터 테스트는 "지금 출력이 지금 출력과 같다"만 확인합니다.
+
+    B의 두 assert는 한 번의 호출이 만든 값 하나를 두 면에서 봅니다. 앞 문제에서 말한, assert가 여럿이어도 괜찮은 경우입니다.
+
+    좋은 테스트는 **확인하려는 것이 틀렸을 때 실패하고, 그 밖의 변경에는 통과합니다.** 리뷰에서 기대값이 긴 문자열이면, 그 문자열의 어느 부분이 요구사항이고 어느 부분이 우연히 따라온 것인지 물어보세요.
+  en: |-
+    **B is right.** A pins down far more than it means to check.
+
+    Make next week's change now. Add `pub count: usize` to `Receipt` and have `receipt` fill it in. The total and the lines are untouched.
+
+    | | A | B |
+    |---|---|---|
+    | Result | **fails** | passes |
+
+    ```text
+    assertion `left == right` failed
+      left: "Receipt { lines: [1000, 500], total: 1500, count: 2 }"
+     right: "Receipt { lines: [1000, 500], total: 1500 }"
+    ```
+
+    A did not fail because of a bug. The test took the whole `{:?}` output as its expected value, and that output contains every field.
+
+    | A change that fails A | Is the total or the list of lines wrong? |
+    |---|---|
+    | adding a field | no |
+    | renaming a field | no |
+    | reordering the fields | no |
+    | a wrong `total` computation | yes |
+
+    Only one of the four is a real failure. When a test breaks often for no reason, people stop reading the failures. They copy `left` from the output, paste it over the expected value and move on. From that moment the test checks only that "today's output equals today's output".
+
+    B's two asserts look at one value, made by one call, from two sides. It is the case from the previous problem where several asserts are fine.
+
+    A good test **fails when what it means to check is wrong, and passes through every other change.** In review, when an expected value is a long string, ask which part of that string is a requirement and which part merely came along.

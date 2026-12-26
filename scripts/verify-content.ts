@@ -7,18 +7,22 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { FACTS_PATH, hashProblem, loadContent } from '../server/content.ts';
-import { fixSource, sourceOf } from '../server/problems.ts';
+import { fixPackage, fixSource, packageOf, sourceOf } from '../server/problems.ts';
 import { declarationOf, definitionOf, entryOf, lineText, RepoError, routeTo, symbolAt, type Repo } from '../server/repos.ts';
 import {
+  cargoCheck,
+  cargoTest,
   compileAndRun,
   compileOnly,
   EDITION,
   normalizeOutput,
   rustcVersion,
   type BuildAndRun,
+  type BuildAndTest,
   type CompileResult,
+  type TestRun,
 } from '../server/rust.ts';
-import { FactsFile, INPUT_SLOT, type ProblemDef, type ProblemFacts } from '../server/schema.ts';
+import { FactsFile, INPUT_SLOT, LIB_FILE, type ProblemDef, type ProblemFacts } from '../server/schema.ts';
 
 class Mismatch extends Error {}
 
@@ -55,6 +59,21 @@ function mustPrint(r: BuildAndRun, expected: string, what: string): string {
       `${what} printed something else.\n    expected:\n${indent(expected.trimEnd())}\n    actual:\n${indent(run.stdout.trimEnd())}`,
     );
   return run.stdout.trimEnd();
+}
+
+/** A package whose tests are shown running must build clean and finish. */
+function mustRunTests(r: BuildAndTest, what: string): TestRun {
+  mustBeClean(r.compile, what);
+  const run = r.run!;
+  if (run.timedOut) fail(`the tests of ${what} timed out`);
+  if (run.tests.length === 0) fail(`${what} has no tests`);
+  return run;
+}
+
+function mustPassTests(r: BuildAndTest, what: string): void {
+  const run = mustRunTests(r, what);
+  const failing = run.tests.filter((t) => t.outcome === 'failed');
+  if (failing.length > 0) fail(`${what} fails ${failing.map((t) => t.name).join(', ')}:\n${indent(run.output)}`);
 }
 
 function mustFailWith(c: CompileResult, code: string, what: string) {
@@ -123,11 +142,12 @@ async function verify(def: ProblemDef, repos: Map<string, Repo>): Promise<Proble
         const stdout = mustPrint(await compileAndRun(sourceOf(def)), def.expect.stdout!, 'code');
         return { kind: 'compile', compiles: true, relatedLines: [], stdout };
       }
-      const error = mustFailWith(await compileOnly(sourceOf(def)), def.expect.error!, 'code');
+      const compiled = def.test ? await cargoCheck(packageOf(def)) : await compileOnly(sourceOf(def));
+      const error = mustFailWith(compiled, def.expect.error!, 'code');
       const primary = error.spans.find((s) => s.primary);
       if (!primary) fail('rustc reported no primary span in the code');
-      // A single-file problem names no file; rustc sees it as main.rs.
-      const expectFile = def.expect.file ?? 'main.rs';
+      // A single-file problem names no file; rustc sees it as main.rs, cargo as the library.
+      const expectFile = def.expect.file ?? (def.test ? LIB_FILE : 'main.rs');
       if (primary.line !== def.expect.line || primary.file !== expectFile)
         fail(
           `rustc points at ${primary.file}:${primary.line}, not ${expectFile}:${def.expect.line}:\n${indent(error.rendered)}`,
@@ -147,8 +167,27 @@ async function verify(def: ProblemDef, repos: Map<string, Repo>): Promise<Proble
     }
 
     case 'fix': {
-      const starter = mustFailWith(await compileOnly(sourceOf(def)), def.starter.error, 'starter');
-      mustPrint(await compileAndRun(fixSource(def, def.solution)), def.expect.stdout, 'solution');
+      let starterRendered: string;
+      let tests: { file: string; name: string }[] | undefined;
+      if (def.test) {
+        if (def.starter.error) {
+          starterRendered = mustFailWith(await cargoCheck(packageOf(def)), def.starter.error, 'starter').rendered;
+        } else {
+          const run = mustRunTests(await cargoTest(packageOf(def)), 'starter');
+          const failed = run.tests.filter((t) => t.outcome === 'failed').map((t) => t.name);
+          const expected = def.starter.fails!;
+          if (failed.length !== expected.length || expected.some((name) => !failed.includes(name)))
+            fail(`starter should fail ${expected.join(', ')}, but fails ${failed.join(', ') || 'nothing'}`);
+          starterRendered = run.output;
+        }
+        const solution = await cargoTest(fixPackage(def, def.solution));
+        mustPassTests(solution, 'solution');
+        const solved = solution.run!;
+        tests = solved.tests.filter((t) => t.outcome === 'passed').map((t) => ({ file: t.file, name: t.name }));
+      } else {
+        starterRendered = mustFailWith(await compileOnly(sourceOf(def)), def.starter.error!, 'starter').rendered;
+        mustPrint(await compileAndRun(fixSource(def, def.solution)), def.expect!.stdout, 'solution');
+      }
       for (const rule of def.forbid) {
         if (new RegExp(rule.pattern).test(def.solution))
           fail(`solution matches its own forbidden pattern /${rule.pattern}/`);
@@ -157,7 +196,25 @@ async function verify(def: ProblemDef, repos: Map<string, Repo>): Promise<Proble
         if (!new RegExp(rule.pattern).test(def.solution))
           fail(`solution does not match its own required pattern /${rule.pattern}/`);
       }
-      return { kind: 'fix', starterRendered: starter.rendered };
+      return { kind: 'fix', starterRendered, ...(tests ? { tests } : {}) };
+    }
+
+    case 'tests': {
+      const run = mustRunTests(await cargoTest(packageOf(def), def.args), 'code');
+      const multi = def.files !== undefined;
+      const outcomeOf = { passed: 'pass', failed: 'fail', ignored: 'skip', 'not-run': 'skip' } as const;
+      const where = (file: string | undefined, name: string) => (multi ? `${file} ${name}` : name);
+      const unlisted = run.tests.filter((t) => !def.expect.some((e) => where(e.file, e.test) === where(t.file, t.name)));
+      if (unlisted.length > 0)
+        fail(`expect does not list every test. Missing: ${unlisted.map((t) => where(t.file, t.name)).join(', ')}`);
+      const facts = def.expect.map((e) => {
+        const actual = run.tests.find((t) => where(t.file, t.name) === where(e.file, e.test));
+        if (!actual) fail(`there is no test "${where(e.file, e.test)}". cargo lists: ${run.tests.map((t) => where(t.file, t.name)).join(', ')}`);
+        if (outcomeOf[actual.outcome] !== e.outcome)
+          fail(`"${where(e.file, e.test)}" is ${actual.outcome}, not ${e.outcome}:\n${indent(run.output)}`);
+        return { file: actual.file, name: actual.name, outcome: e.outcome, ignored: actual.outcome === 'ignored' };
+      });
+      return { kind: 'tests', tests: facts, output: run.output };
     }
 
     case 'panic': {
@@ -178,6 +235,10 @@ async function verify(def: ProblemDef, repos: Map<string, Repo>): Promise<Proble
 
     case 'compare': {
       for (const v of def.variants) {
+        if (def.test) {
+          mustPassTests(await cargoTest(packageOf({ code: v.code })), `variant ${v.id}`);
+          continue;
+        }
         const r = await compileAndRun(v.code);
         if (def.expect) mustPrint(r, def.expect.stdout, `variant ${v.id}`);
         else {
@@ -189,13 +250,18 @@ async function verify(def: ProblemDef, repos: Map<string, Repo>): Promise<Proble
     }
 
     case 'review': {
-      mustPrint(await compileAndRun(`${def.code}\n${def.harness}`), def.expect.stdout, 'code + harness');
-      if (def.improved)
-        mustPrint(
-          await compileAndRun(`${def.improved.code}\n${def.improved.harness ?? def.harness}`),
-          def.improved.expect?.stdout ?? def.expect.stdout,
-          'improved + harness',
-        );
+      if (def.test) {
+        mustPassTests(await cargoTest(packageOf({ code: def.code })), 'code');
+        if (def.improved) mustPassTests(await cargoTest(packageOf({ code: def.improved.code })), 'improved');
+      } else {
+        mustPrint(await compileAndRun(`${def.code}\n${def.harness}`), def.expect!.stdout, 'code + harness');
+        if (def.improved)
+          mustPrint(
+            await compileAndRun(`${def.improved.code}\n${def.improved.harness ?? def.harness}`),
+            def.improved.expect?.stdout ?? def.expect!.stdout,
+            'improved + harness',
+          );
+      }
       const lineCount = def.code.trimEnd().split('\n').length;
       for (const issue of [...def.issues, ...def.decoys]) {
         for (const line of issue.lines)

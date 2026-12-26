@@ -18,7 +18,17 @@ import {
 import type { Content, Facts, Lesson } from './content.ts';
 import { activeProviderId, gradeAnswer, LlmError, providerStatuses, reasonFeedback, tutorReply } from './llm/index.ts';
 import type { TutorContext } from './llm/prompts.ts';
-import { BadAnswer, buildReveal, check, rubricOf, runRust, statusFromGrade, toPublic } from './problems.ts';
+import {
+  BadAnswer,
+  buildReveal,
+  check,
+  packageOf,
+  rubricOf,
+  runRust,
+  runTests,
+  statusFromGrade,
+  toPublic,
+} from './problems.ts';
 import { progress } from './progress.ts';
 import { linksOf, readRepoFile, repoView, RepoError } from './repos.ts';
 import { rustcVersion } from './rust.ts';
@@ -38,6 +48,11 @@ const AnswerSchema = z.discriminatedUnion('kind', [
     reason: z.string().max(4_000).optional(),
   }),
   z.object({ kind: z.literal('fix'), code: z.string().min(1).max(20_000) }),
+  z.object({
+    kind: z.literal('tests'),
+    outcomes: z.record(z.string().max(400), z.enum(['pass', 'fail', 'skip'])),
+    reason: z.string().max(4_000).optional(),
+  }),
   z.object({
     kind: z.literal('panic'),
     panics: z.array(z.string()).max(50),
@@ -295,7 +310,7 @@ export function createApp({ content, facts, ports }: AppDeps): Hono {
     const { locale } = await body(c.req, z.object({ locale: LocaleSchema }));
     const state = requireState(def.id);
     const { answer } = state;
-    if ((answer.kind !== 'compile' && answer.kind !== 'panic') || !answer.reason?.trim())
+    if ((answer.kind !== 'compile' && answer.kind !== 'panic' && answer.kind !== 'tests') || !answer.reason?.trim())
       throw new HttpError(400, 'this answer has no written reason');
     const feedback = await reasonFeedback(def, problemFacts, answer, locale, facts.rustc);
     const next: ProblemState = { ...state, reasonFeedback: feedback };
@@ -310,8 +325,13 @@ export function createApp({ content, facts, ports }: AppDeps): Hono {
   });
 
   api.post('/run', async (c) => {
-    const { code } = await body(c.req, z.object({ code: z.string().min(1).max(20_000) }));
-    return c.json(await runRust(code));
+    const { code, test } = await body(
+      c.req,
+      z.object({ code: z.string().min(1).max(20_000), test: z.boolean().optional() }),
+    );
+    if (!test) return c.json(await runRust(code));
+    const { results: _results, ...run } = await runTests(packageOf({ code }));
+    return c.json(run);
   });
 
   api.post('/tutor', async (c) => {

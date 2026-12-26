@@ -1750,6 +1750,145 @@
         "stdout": "13 2"
       }
     },
+    "org-compile-binary-only": {
+      "hash": "f0ab10462519fd8e",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0432",
+        "primaryLine": 1,
+        "primaryFile": "tests/cli.rs",
+        "relatedLines": [],
+        "rendered": "error[E0432]: unresolved import `greeter`\n --> tests/cli.rs:1:5\n  |\n1 | use greeter::greeting;\n  |     ^^^^^^^ use of unresolved module or unlinked crate `greeter`\n  |\n  = help: if you wanted to use a crate named `greeter`, use `cargo add greeter` to add it to your `Cargo.toml`"
+      }
+    },
+    "org-compile-missing-mod-common": {
+      "hash": "af23d2342b0a9d9b",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0433",
+        "primaryLine": 5,
+        "primaryFile": "tests/refunds.rs",
+        "relatedLines": [],
+        "rendered": "error[E0433]: cannot find module or crate `common` in this scope\n --> tests/refunds.rs:5:23\n  |\n5 |     assert_eq!(total(&common::sample_cart(), 1500), 0);\n  |                       ^^^^^^ use of unresolved module or unlinked crate `common`\n  |\nhelp: to make use of source file tests/common/mod.rs, use `mod common` in this file to declare the module\n  |\n1 + mod common;\n  |"
+      }
+    },
+    "org-fix-pub": {
+      "hash": "a9774a6c587daaf6",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0603]: function `subtotal` is private\n --> tests/checkout.rs:1:15\n  |\n1 | use pricing::{subtotal, total};\n  |               ^^^^^^^^ private function\n  |\nnote: the function `subtotal` is defined here\n --> src/lib.rs:5:1\n  |\n5 | fn subtotal(prices: &[u32]) -> u32 {\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::coupon_larger_than_sum"
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::subtotal_adds"
+          },
+          {
+            "file": "tests/checkout.rs",
+            "name": "subtotal_before_coupon"
+          },
+          {
+            "file": "tests/checkout.rs",
+            "name": "total_with_coupon"
+          }
+        ]
+      }
+    },
+    "org-probe-integration-private": {
+      "hash": "1774b1cbe952459b",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0603",
+        "primaryLine": 1,
+        "primaryFile": "tests/checkout.rs",
+        "relatedLines": [],
+        "rendered": "error[E0603]: function `apply_coupon` is private\n  --> tests/checkout.rs:1:15\n   |\n 1 | use pricing::{apply_coupon, total};\n   |               ^^^^^^^^^^^^ private function\n   |\nnote: the function `apply_coupon` is defined here\n  --> src/lib.rs:13:1\n   |\n13 | fn apply_coupon(sum: u32, coupon: u32) -> u32 {\n   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+      }
+    },
+    "org-tests-select-target": {
+      "hash": "48285b50b2aecb1c",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::subtotal_adds",
+            "outcome": "skip",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::coupon_larger_than_sum",
+            "outcome": "skip",
+            "ignored": false
+          },
+          {
+            "file": "tests/checkout.rs",
+            "name": "total_with_coupon",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "tests/checkout.rs",
+            "name": "total_without_coupon",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "tests/refunds.rs",
+            "name": "coupon_never_goes_negative",
+            "outcome": "skip",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running tests/checkout.rs (target/debug/deps/checkout-<hash>)\n\nrunning 2 tests\ntest total_with_coupon ... ok\ntest total_without_coupon ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+      }
+    },
+    "org-tests-stop-at-first": {
+      "hash": "f4a50154fd5150f4",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::subtotal_adds",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::coupon_larger_than_sum",
+            "outcome": "fail",
+            "ignored": false
+          },
+          {
+            "file": "tests/checkout.rs",
+            "name": "total_with_coupon",
+            "outcome": "skip",
+            "ignored": false
+          },
+          {
+            "file": "tests/checkout.rs",
+            "name": "total_without_coupon",
+            "outcome": "skip",
+            "ignored": false
+          },
+          {
+            "file": "tests/refunds.rs",
+            "name": "coupon_never_goes_negative",
+            "outcome": "skip",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/pricing-<hash>)\n\nrunning 2 tests\ntest tests::coupon_larger_than_sum ... FAILED\ntest tests::subtotal_adds ... ok\n\nfailures:\n\n---- tests::coupon_larger_than_sum stdout ----\n\nthread 'tests::coupon_larger_than_sum' panicked at src/lib.rs:28:9:\nassertion `left == right` failed\n  left: 0\n right: 300\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    tests::coupon_larger_than_sum\n\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`"
+      }
+    },
     "panic-compile-arm-never": {
       "hash": "8a479176c41b3cc6",
       "facts": {
@@ -2333,6 +2472,171 @@
         "stdout": "1500\n0\nrejected: 150 is over 100\n2000"
       }
     },
+    "pr-compile-question-mark": {
+      "hash": "9a1e946cebe7ae93",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 14,
+        "relatedLines": [
+          {
+            "line": 13,
+            "label": "this function should return `Result` or `Option` to accept `?`"
+          }
+        ],
+        "rendered": "error[E0277]: the `?` operator can only be used in a function that returns `Result` or `Option` (or another type that implements `FromResidual`)\n  --> src/lib.rs:14:38\n   |\n13 |     fn reads_8080() {\n   |     --------------- this function should return `Result` or `Option` to accept `?`\n14 |         let port = parse_port(\"8080\")?;\n   |                                      ^ cannot use the `?` operator in a function that returns `()`\n   |\nhelp: consider adding return type\n   |\n13 ~     fn reads_8080() -> Result<(), Box<dyn std::error::Error>> {\n14 |         let port = parse_port(\"8080\")?;\n15 |         assert_eq!(port, 8080);\n16 ~         Ok(())\n17 ~     }\n   |"
+      }
+    },
+    "pr-fix-guard": {
+      "hash": "812ef75286a0593f",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 2 tests\ntest tests::rejects_nobody - should panic ... FAILED\ntest tests::splits_in_four ... ok\n\nfailures:\n\n---- tests::rejects_nobody stdout ----\n\nthread 'tests::rejects_nobody' panicked at src/lib.rs:2:5:\nattempt to divide by zero\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\nnote: panic did not contain expected string\n      panic message: \"attempt to divide by zero\"\n expected substring: \"at least one person\"\n\nfailures:\n    tests::rejects_nobody\n\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::rejects_nobody"
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::splits_in_four"
+          }
+        ]
+      }
+    },
+    "pr-probe-should-panic": {
+      "hash": "36bca9514b968a2f",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::keeps_fifty",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::rejects_150",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::rejects_100",
+            "outcome": "fail",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 3 tests\ntest tests::keeps_fifty ... ok\ntest tests::rejects_100 - should panic ... FAILED\ntest tests::rejects_150 - should panic ... ok\n\nfailures:\n\n---- tests::rejects_100 stdout ----\nnote: test did not panic as expected at src/lib.rs:25:8\n\nfailures:\n    tests::rejects_100\n\ntest result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`"
+      }
+    },
+    "pr-tests-result": {
+      "hash": "30ae30bfd72d02ea",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::reads_8080",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::reads_zero",
+            "outcome": "fail",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::rejects_text",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::rejects_70000",
+            "outcome": "fail",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 4 tests\ntest tests::reads_8080 ... ok\ntest tests::reads_zero ... FAILED\ntest tests::rejects_70000 ... FAILED\ntest tests::rejects_text ... ok\n\nfailures:\n\n---- tests::reads_zero stdout ----\nError: \"port 0 is reserved\"\n\n---- tests::rejects_70000 stdout ----\nError: \"not a port: 70000\"\n\n\nfailures:\n    tests::reads_zero\n    tests::rejects_70000\n\ntest result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`"
+      }
+    },
+    "pr-tests-unwrap": {
+      "hash": "5f5cb389169d4165",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::unwrap_on_ok",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::unwrap_on_err",
+            "outcome": "fail",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::unwrap_err_on_err",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::unwrap_err_on_ok",
+            "outcome": "fail",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::whole_result",
+            "outcome": "pass",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 5 tests\ntest tests::unwrap_err_on_err ... ok\ntest tests::unwrap_err_on_ok ... FAILED\ntest tests::unwrap_on_err ... FAILED\ntest tests::unwrap_on_ok ... ok\ntest tests::whole_result ... ok\n\nfailures:\n\n---- tests::unwrap_err_on_ok stdout ----\n\nthread 'tests::unwrap_err_on_ok' panicked at src/lib.rs:30:37:\ncalled `Result::unwrap_err()` on an `Ok` value: 22\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n---- tests::unwrap_on_err stdout ----\n\nthread 'tests::unwrap_on_err' panicked at src/lib.rs:20:36:\ncalled `Result::unwrap()` on an `Err` value: \"port 0 is reserved\"\n\n\nfailures:\n    tests::unwrap_err_on_ok\n    tests::unwrap_on_err\n\ntest result: FAILED. 3 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`"
+      }
+    },
+    "pr-tests-wrong-reason": {
+      "hash": "13a43d41cff0de46",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::long_list",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::empty_list",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::long_list_message",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::empty_list_message",
+            "outcome": "fail",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 4 tests\ntest tests::empty_list - should panic ... ok\ntest tests::empty_list_message - should panic ... FAILED\ntest tests::long_list - should panic ... ok\ntest tests::long_list_message - should panic ... ok\n\nfailures:\n\n---- tests::empty_list_message stdout ----\n\nthread 'tests::empty_list_message' panicked at src/lib.rs:9:5:\nattempt to divide by zero\nnote: panic did not contain expected string\n      panic message: \"attempt to divide by zero\"\n expected substring: \"too many scores\"\n\nfailures:\n    tests::empty_list_message\n\ntest result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`"
+      }
+    },
     "prop-compile-box-dyn": {
       "hash": "3ad6ab8a03728540",
       "facts": {
@@ -2582,6 +2886,192 @@
       "facts": {
         "kind": "trace",
         "stdout": "40\nNone\nSome(30)"
+      }
+    },
+    "rt-probe-filter": {
+      "hash": "d31ccc750e57fedf",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::add_small",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::add_negative",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::sub_small",
+            "outcome": "skip",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::sub_after_add",
+            "outcome": "pass",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 3 tests\ntest tests::add_negative ... ok\ntest tests::add_small ... ok\ntest tests::sub_after_add ... ok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s"
+      }
+    },
+    "rt-tests-filter-module": {
+      "hash": "82d41af21afad2d4",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "parse_tests::plain",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "parse_tests::padded",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "format_tests::adult",
+            "outcome": "skip",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "format_tests::after_parse",
+            "outcome": "pass",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 3 tests\ntest format_tests::after_parse ... ok\ntest parse_tests::padded ... ok\ntest parse_tests::plain ... ok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s"
+      }
+    },
+    "rt-tests-ignored": {
+      "hash": "bdddfd1e42563213",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::below_ten",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::below_twenty",
+            "outcome": "fail",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::below_three_thousand",
+            "outcome": "skip",
+            "ignored": true
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 3 tests\ntest tests::below_ten ... ok\ntest tests::below_three_thousand ... ignored\ntest tests::below_twenty ... FAILED\n\nfailures:\n\n---- tests::below_twenty stdout ----\nchecking below 20\n\nthread 'tests::below_twenty' panicked at src/lib.rs:30:9:\nassertion `left == right` failed\n  left: 8\n right: 9\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    tests::below_twenty\n\ntest result: FAILED. 1 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`"
+      }
+    },
+    "rt-tests-ignored-flag": {
+      "hash": "6059b72909220ac7",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::below_ten",
+            "outcome": "skip",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::below_twenty",
+            "outcome": "skip",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::below_three_thousand",
+            "outcome": "fail",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 1 test\ntest tests::below_three_thousand ... FAILED\n\nfailures:\n\n---- tests::below_three_thousand stdout ----\nchecking below 3000\n\nthread 'tests::below_three_thousand' panicked at src/lib.rs:37:9:\nassertion `left == right` failed\n  left: 430\n right: 400\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    tests::below_three_thousand\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`"
+      }
+    },
+    "rt-tests-include-ignored": {
+      "hash": "c4e6519d5428a817",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::scan_small",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::scan_large",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::empty_list",
+            "outcome": "skip",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::empty_words",
+            "outcome": "skip",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 2 tests\ntest tests::scan_large ... ok\ntest tests::scan_small ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s"
+      }
+    },
+    "rt-tests-no-match": {
+      "hash": "66202b3e445ac552",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::add_small",
+            "outcome": "skip",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::add_negative",
+            "outcome": "skip",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::sub_small",
+            "outcome": "skip",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::sub_after_add",
+            "outcome": "skip",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s"
       }
     },
     "slices-compile-clear": {
@@ -2903,6 +3393,36 @@
     },
     "structs-lab-review-cart": {
       "hash": "4187969652499e19",
+      "facts": {
+        "kind": "review"
+      }
+    },
+    "tlab-compare-brittle": {
+      "hash": "b0b3eeda96bcd0a4",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "tlab-compare-one-or-many": {
+      "hash": "bdc1794fa4225d1f",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "tlab-design-shared-file": {
+      "hash": "2a6dfc20a47214e9",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "tlab-design-where-tests-go": {
+      "hash": "d7c980a04d4f4dc3",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "tlab-review-ai-tests": {
+      "hash": "aeaf0a4e025cad8a",
       "facts": {
         "kind": "review"
       }
@@ -3567,6 +4087,167 @@
         "primaryFile": "src/main.rs",
         "relatedLines": [],
         "rendered": "error[E0603]: function `fee` is private\n --> src/main.rs:5:29\n  |\n5 |     println!(\"{}\", account::fee(balance));\n  |                             ^^^ private function\n  |\nnote: the function `fee` is defined here\n --> src/account.rs:5:1\n  |\n5 | fn fee(amount: u32) -> u32 {\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^"
+      }
+    },
+    "wt-compile-assert-debug": {
+      "hash": "0a8c958107a45f9e",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 17,
+        "relatedLines": [],
+        "rendered": "error[E0277]: `Money` doesn't implement `Debug`\n  --> src/lib.rs:17:9\n   |\n17 |         assert_eq!(sum, Money { cents: 400 });\n   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Debug` is not implemented for `Money`\n   |\n   = note: add `#[derive(Debug)]` to `Money` or manually `impl Debug for Money`\nhelp: consider annotating `Money` with `#[derive(Debug)]`\n   |\n 2 + #[derive(Debug)]\n 3 | pub struct Money {\n   |"
+      }
+    },
+    "wt-compile-no-super": {
+      "hash": "8dfe0896b924e1de",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0425",
+        "primaryLine": 9,
+        "relatedLines": [],
+        "rendered": "error[E0425]: cannot find function `double` in this scope\n --> src/lib.rs:9:20\n  |\n9 |         assert_eq!(double(4), 8);\n  |                    ^^^^^^ not found in this scope\n  |\nhelp: perhaps you intended to use this type\n  |\n9 -         assert_eq!(double(4), 8);\n9 +         assert_eq!(f64(4), 8);\n  |\nhelp: consider importing this function\n  |\n7 +     use crate::double;\n  |"
+      }
+    },
+    "wt-fix-pages": {
+      "hash": "1d7f263500c556c3",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 3 tests\ntest tests::full_pages ... ok\ntest tests::no_items ... ok\ntest tests::partial_page ... FAILED\n\nfailures:\n\n---- tests::partial_page stdout ----\n\nthread 'tests::partial_page' panicked at src/lib.rs:16:9:\nassertion `left == right` failed\n  left: 2\n right: 3\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    tests::partial_page\n\ntest result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::full_pages"
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::no_items"
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::partial_page"
+          }
+        ]
+      }
+    },
+    "wt-fix-wrong-test": {
+      "hash": "957c4241f08ac1fa",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 4 tests\ntest tests::thirteen_chars ... ok\ntest tests::three_chars ... ok\ntest tests::twelve_chars ... FAILED\ntest tests::two_chars ... ok\n\nfailures:\n\n---- tests::twelve_chars stdout ----\n\nthread 'tests::twelve_chars' panicked at src/lib.rs:22:9:\n12 characters should be too long\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    tests::twelve_chars\n\ntest result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::thirteen_chars"
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::three_chars"
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::twelve_chars"
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::two_chars"
+          }
+        ]
+      }
+    },
+    "wt-probe-no-assert": {
+      "hash": "858710d8ed73a75e",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::ten_percent_off",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::free_item",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::more_than_all",
+            "outcome": "fail",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 3 tests\ntest tests::free_item ... ok\ntest tests::more_than_all ... FAILED\ntest tests::ten_percent_off ... ok\n\nfailures:\n\n---- tests::more_than_all stdout ----\n\nthread 'tests::more_than_all' panicked at src/lib.rs:2:5:\nattempt to subtract with overflow\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    tests::more_than_all\n\ntest result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`"
+      }
+    },
+    "wt-tests-boundary": {
+      "hash": "585a51ef9499f45c",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::small_order_pays",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::exactly_at_the_line",
+            "outcome": "fail",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::large_order_is_free",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::empty_order_is_not_free",
+            "outcome": "pass",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 4 tests\ntest tests::empty_order_is_not_free ... ok\ntest tests::exactly_at_the_line ... FAILED\ntest tests::large_order_is_free ... ok\ntest tests::small_order_pays ... ok\n\nfailures:\n\n---- tests::exactly_at_the_line stdout ----\n\nthread 'tests::exactly_at_the_line' panicked at src/lib.rs:16:9:\nassertion `left == right` failed\n  left: 3000\n right: 0\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    tests::exactly_at_the_line\n\ntest result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`"
+      }
+    },
+    "wt-tests-float": {
+      "hash": "6248200c31c1faeb",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::halves",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::tenths",
+            "outcome": "fail",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::tenths_close_enough",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::nothing",
+            "outcome": "pass",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 4 tests\ntest tests::halves ... ok\ntest tests::nothing ... ok\ntest tests::tenths ... FAILED\ntest tests::tenths_close_enough ... ok\n\nfailures:\n\n---- tests::tenths stdout ----\n\nthread 'tests::tenths' panicked at src/lib.rs:20:9:\nassertion `left == right` failed\n  left: 0.30000000000000004\n right: 0.3\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    tests::tenths\n\ntest result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`"
       }
     }
   }

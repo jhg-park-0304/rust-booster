@@ -1,0 +1,102 @@
+id: rt-probe-filter
+kind: tests
+title:
+  ko: 초록색으로 끝난 CI
+  en: A CI run that ended green
+prompt:
+  ko: |-
+    CI가 `cargo test` 대신 `cargo test add`를 실행하도록 설정되어 있습니다. 이 명령은 이름에 `add`가 들어 있는 테스트만 실행합니다. 네 테스트가 각각 어떻게 되는지 고르세요. 실행되지 않는 테스트는 "실행 안 됨"입니다.
+  en: |-
+    The CI is set up to run `cargo test add` instead of `cargo test`. That command runs only the tests with `add` in their name. Decide what happens to each of the four tests. A test that does not run is "not run".
+args: [add]
+code: |
+  pub fn add(a: i32, b: i32) -> i32 {
+      a + b
+  }
+
+  pub fn sub(a: i32, b: i32) -> i32 {
+      b - a
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      #[test]
+      fn add_small() {
+          assert_eq!(add(2, 3), 5);
+      }
+
+      #[test]
+      fn add_negative() {
+          assert_eq!(add(-2, -3), -5);
+      }
+
+      #[test]
+      fn sub_small() {
+          assert_eq!(sub(5, 3), 2);
+      }
+
+      #[test]
+      fn sub_after_add() {
+          assert_eq!(sub(add(7, 7), 14), 0);
+      }
+  }
+expect:
+  - test: tests::add_small
+    outcome: pass
+  - test: tests::add_negative
+    outcome: pass
+  - test: tests::sub_small
+    outcome: skip
+  - test: tests::sub_after_add
+    outcome: pass
+explain:
+  ko: |-
+    | 테스트 | 이름에 `add`가 있는가 | 결과 |
+    |---|---|---|
+    | `tests::add_small` | 있다 | 통과 |
+    | `tests::add_negative` | 있다 | 통과 |
+    | `tests::sub_small` | 없다 | **실행 안 됨** |
+    | `tests::sub_after_add` | 있다. 이름 끝에 | 통과 |
+
+    ```text
+    running 3 tests
+    test tests::add_negative ... ok
+    test tests::add_small ... ok
+    test tests::sub_after_add ... ok
+
+    test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out
+    ```
+
+    `sub`에는 버그가 있습니다. 6번째 줄이 `a - b`가 아니라 `b - a`입니다. `sub(5, 3)`은 `-2`를 돌려주므로 `sub_small`은 실행되면 실패합니다. 그런데 이 명령은 `sub_small`을 실행하지 않습니다. CI는 초록색으로 끝납니다.
+
+    `sub_after_add`는 실행되지만 버그를 잡지 못합니다. `sub(14, 14)`는 순서를 뒤집어도 `0`이기 때문입니다. `sub`를 부르는 테스트가 통과했다는 것과 `sub`가 맞다는 것은 다른 이야기입니다.
+
+    이 실행에서 버그의 흔적은 마지막 줄의 `1 filtered out`뿐입니다. `ok`는 "실행한 세 개 중에 실패가 없다"는 뜻이고, 네 번째 테스트에 대해서는 아무 말도 하지 않습니다.
+
+    필터는 이름의 **어디에든** 그 글이 있으면 고릅니다. `sub_after_add`처럼 `sub`를 확인하려고 쓴 테스트도 이름에 `add`가 있으면 함께 실행됩니다. 필터는 손으로 테스트 몇 개만 돌려 볼 때 쓰는 도구입니다. CI가 무엇을 확인할지 정하는 데 쓰면 이런 구멍이 생깁니다.
+  en: |-
+    | Test | Is `add` in the name? | Result |
+    |---|---|---|
+    | `tests::add_small` | yes | passes |
+    | `tests::add_negative` | yes | passes |
+    | `tests::sub_small` | no | **not run** |
+    | `tests::sub_after_add` | yes, at the end | passes |
+
+    ```text
+    running 3 tests
+    test tests::add_negative ... ok
+    test tests::add_small ... ok
+    test tests::sub_after_add ... ok
+
+    test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out
+    ```
+
+    `sub` has a bug. Line 6 says `b - a` instead of `a - b`. `sub(5, 3)` returns `-2`, so `sub_small` fails whenever it runs. This command does not run it, and the CI ends green.
+
+    `sub_after_add` does run and still does not catch the bug, because `sub(14, 14)` is `0` in either order. That a test calling `sub` passed and that `sub` is right are two separate statements.
+
+    The only trace of the bug in this run is `1 filtered out` on the last line. `ok` means "none of the three that ran failed", and says nothing about the fourth test.
+
+    The filter chooses a test if the text occurs **anywhere** in its name. A test written to check `sub`, like `sub_after_add`, runs too when its name contains `add`. A filter is a tool for running a few tests by hand. Used to decide what CI checks, it leaves holes like this one.

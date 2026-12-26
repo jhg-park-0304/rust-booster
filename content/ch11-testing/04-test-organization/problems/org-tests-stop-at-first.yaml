@@ -1,0 +1,153 @@
+id: org-tests-stop-at-first
+kind: tests
+title:
+  ko: 실패 뒤에 오는 테스트
+  en: The tests that come after a failure
+prompt:
+  ko: |-
+    이 package에는 테스트가 세 파일에 다섯 개 있습니다. coupon이 합계보다 크면 `total`은 0을 돌려주기로 되어 있습니다. 인자 없이 `cargo test`를 실행하면 다섯 테스트가 각각 어떻게 되는지 고르세요.
+  en: |-
+    This package has five tests in three files. When the coupon is larger than the sum, `total` is meant to return 0. Decide what happens to each of the five tests under `cargo test` with no arguments.
+files:
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "pricing"
+      version = "0.1.0"
+      edition = "2024"
+  - path: src/lib.rs
+    code: |
+      pub fn total(prices: &[u32], coupon: u32) -> u32 {
+          apply_coupon(subtotal(prices), coupon)
+      }
+
+      fn subtotal(prices: &[u32]) -> u32 {
+          let mut sum = 0;
+          for price in prices {
+              sum += price;
+          }
+          sum
+      }
+
+      fn apply_coupon(sum: u32, coupon: u32) -> u32 {
+          if coupon > sum { 0 } else { sum - coupon }
+      }
+
+      #[cfg(test)]
+      mod tests {
+          use super::*;
+
+          #[test]
+          fn subtotal_adds() {
+              assert_eq!(subtotal(&[1000, 500]), 1500);
+          }
+
+          #[test]
+          fn coupon_larger_than_sum() {
+              assert_eq!(apply_coupon(500, 800), 300);
+          }
+      }
+  - path: tests/checkout.rs
+    code: |
+      use pricing::total;
+
+      #[test]
+      fn total_with_coupon() {
+          assert_eq!(total(&[1000, 500], 300), 1200);
+      }
+
+      #[test]
+      fn total_without_coupon() {
+          assert_eq!(total(&[1000, 500], 0), 1500);
+      }
+  - path: tests/refunds.rs
+    code: |
+      use pricing::total;
+
+      #[test]
+      fn coupon_never_goes_negative() {
+          assert_eq!(total(&[500], 800), 0);
+      }
+expect:
+  - file: src/lib.rs
+    test: tests::subtotal_adds
+    outcome: pass
+  - file: src/lib.rs
+    test: tests::coupon_larger_than_sum
+    outcome: fail
+  - file: tests/checkout.rs
+    test: total_with_coupon
+    outcome: skip
+  - file: tests/checkout.rs
+    test: total_without_coupon
+    outcome: skip
+  - file: tests/refunds.rs
+    test: coupon_never_goes_negative
+    outcome: skip
+explain:
+  ko: |-
+    | 테스트 | 결과 |
+    |---|---|
+    | `src/lib.rs` `tests::subtotal_adds` | 통과 |
+    | `src/lib.rs` `tests::coupon_larger_than_sum` | **실패** |
+    | `tests/checkout.rs` `total_with_coupon` | 실행 안 됨 |
+    | `tests/checkout.rs` `total_without_coupon` | 실행 안 됨 |
+    | `tests/refunds.rs` `coupon_never_goes_negative` | 실행 안 됨 |
+
+    ```text
+         Running unittests src/lib.rs (target/debug/deps/pricing-<hash>)
+
+    running 2 tests
+    test tests::coupon_larger_than_sum ... FAILED
+    test tests::subtotal_adds ... ok
+
+    thread 'tests::coupon_larger_than_sum' panicked at src/lib.rs:28:9:
+    assertion `left == right` failed
+      left: 0
+     right: 300
+
+    test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out
+
+    error: test failed, to rerun pass `--lib`
+    ```
+
+    출력은 여기서 끝납니다. `Running tests/checkout.rs`도 `Running tests/refunds.rs`도 없습니다. cargo는 대상을 차례로 실행하다가 한 대상에서 실패가 나오면 그 뒤의 대상을 실행하지 않습니다.
+
+    그래서 이 출력을 "다섯 개 중 하나만 실패했다"로 읽으면 틀립니다. 결과 줄의 숫자는 `1 passed; 1 failed`, 합쳐서 둘입니다. 나머지 셋에 대해서는 아는 것이 없습니다.
+
+    실패의 원인은 테스트 쪽에 있습니다. `apply_coupon(500, 800)`은 정해진 대로 0을 돌려주는데 unit test가 300을 기대합니다. 800에서 500을 뺀 값입니다. `tests/refunds.rs`는 같은 상황에서 0을 기대하고 있어서, 두 테스트가 서로 다른 말을 하고 있습니다.
+
+    `cargo test --no-fail-fast`는 실패가 나와도 끝까지 실행합니다. 그렇게 돌리면 integration test 셋은 모두 통과합니다. 실패 하나를 고치고 다시 돌렸더니 다른 실패가 나오는 일을 줄이려면, 실패를 본 뒤 `--no-fail-fast`로 한 번 더 돌려 전체를 봅니다.
+  en: |-
+    | Test | Result |
+    |---|---|
+    | `src/lib.rs` `tests::subtotal_adds` | passes |
+    | `src/lib.rs` `tests::coupon_larger_than_sum` | **fails** |
+    | `tests/checkout.rs` `total_with_coupon` | not run |
+    | `tests/checkout.rs` `total_without_coupon` | not run |
+    | `tests/refunds.rs` `coupon_never_goes_negative` | not run |
+
+    ```text
+         Running unittests src/lib.rs (target/debug/deps/pricing-<hash>)
+
+    running 2 tests
+    test tests::coupon_larger_than_sum ... FAILED
+    test tests::subtotal_adds ... ok
+
+    thread 'tests::coupon_larger_than_sum' panicked at src/lib.rs:28:9:
+    assertion `left == right` failed
+      left: 0
+     right: 300
+
+    test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out
+
+    error: test failed, to rerun pass `--lib`
+    ```
+
+    The output ends here. There is no `Running tests/checkout.rs` and no `Running tests/refunds.rs`. Cargo runs its targets in order, and after a failure in one target it does not run the ones after it.
+
+    So reading this output as "one of five failed" is wrong. The numbers on the result line are `1 passed; 1 failed`, two in all. About the other three nothing is known.
+
+    The cause of the failure is in the test. `apply_coupon(500, 800)` returns 0 as decided, and the unit test expects 300, which is 800 minus 500. `tests/refunds.rs` expects 0 in the same situation, so the two tests contradict each other.
+
+    `cargo test --no-fail-fast` runs to the end even after a failure. Run that way, all three integration tests pass. To avoid fixing one failure only to meet another on the next run, run once more with `--no-fail-fast` after seeing a failure and look at the whole picture.

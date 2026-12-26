@@ -5,7 +5,16 @@
 export type Locale = 'ko' | 'en';
 export const LOCALES: Locale[] = ['ko', 'en'];
 
-export type ProblemKind = 'trace' | 'locate' | 'compile' | 'fix' | 'panic' | 'compare' | 'review' | 'design';
+export type ProblemKind =
+  | 'trace'
+  | 'locate'
+  | 'compile'
+  | 'fix'
+  | 'tests'
+  | 'panic'
+  | 'compare'
+  | 'review'
+  | 'design';
 export type Stage = 1 | 2 | 3 | 4 | 5 | 6;
 
 export const STAGE_OF: Record<ProblemKind, Stage> = {
@@ -13,6 +22,7 @@ export const STAGE_OF: Record<ProblemKind, Stage> = {
   locate: 1,
   compile: 2,
   fix: 2,
+  tests: 3,
   panic: 3,
   compare: 4,
   review: 5,
@@ -80,6 +90,8 @@ export interface CompileProblem extends ProblemBase {
   kind: 'compile';
   code: string;
   files?: ProjectFile[];
+  /** Set when the code is built with `cargo test` and has no `main`. */
+  test?: boolean;
 }
 
 export interface FixProblem extends ProblemBase {
@@ -92,6 +104,23 @@ export interface FixProblem extends ProblemBase {
   /** Extra constraints, e.g. "do not use .clone()". */
   constraints: string[];
   expectedStdout: string;
+  /** Set when the goal is that every test passes under `cargo test`. */
+  test?: boolean;
+}
+
+/** What `cargo test` reports for one test. `skip`: it did not run. */
+export type TestOutcome = 'pass' | 'fail' | 'skip';
+
+export interface TestsProblem extends ProblemBase {
+  kind: 'tests';
+  code: string;
+  files?: ProjectFile[];
+  /** The command being predicted, e.g. `cargo test -- --ignored`. */
+  command: string;
+  /** `file` is set for packages of several files. */
+  tests: { id: string; file?: string; name: string }[];
+  /** The outcomes on offer. `skip` is left out when no test can be skipped. */
+  outcomes: TestOutcome[];
 }
 
 export interface PanicProblem extends ProblemBase {
@@ -104,6 +133,8 @@ export interface PanicProblem extends ProblemBase {
 export interface CompareProblem extends ProblemBase {
   kind: 'compare';
   variants: { id: string; code: string }[];
+  /** Set when the variants are libraries with tests, run with `cargo test`. */
+  test?: boolean;
 }
 
 export interface ReviewProblem extends ProblemBase {
@@ -121,6 +152,7 @@ export type Problem =
   | LocateProblem
   | CompileProblem
   | FixProblem
+  | TestsProblem
   | PanicProblem
   | CompareProblem
   | ReviewProblem
@@ -133,6 +165,7 @@ export type Answer =
   | { kind: 'locate'; file: string; line: number }
   | { kind: 'compile'; compiles: boolean; line?: number; file?: string; reason?: string }
   | { kind: 'fix'; code: string }
+  | { kind: 'tests'; outcomes: Record<string, TestOutcome>; reason?: string }
   | { kind: 'panic'; panics: string[]; reason?: string }
   | { kind: 'compare'; choice: string; reason: string }
   | { kind: 'review'; review: string }
@@ -148,6 +181,8 @@ export interface RustRun {
   stderr: string;
   panicked: boolean;
   timedOut: boolean;
+  /** Set when the code was run with `cargo test`; `stdout` is then cargo's report. */
+  tests?: { passed: number; failed: number };
 }
 
 export type ResultDetail =
@@ -155,6 +190,7 @@ export type ResultDetail =
   | { kind: 'locate'; fileCorrect: boolean; lineCorrect: boolean }
   | { kind: 'compile'; verdictCorrect: boolean; line: 'primary' | 'related' | 'wrong' | 'n/a' }
   | { kind: 'fix'; run: RustRun; stdoutMatches: boolean; violations: string[] }
+  | { kind: 'tests'; perTest: Record<string, boolean> }
   | { kind: 'panic'; perCase: Record<string, boolean> }
   | { kind: 'compare'; choiceCorrect: boolean }
   | { kind: 'review' }
@@ -222,6 +258,12 @@ export type Reveal =
       stdout?: string;
     })
   | (RevealBase & { kind: 'fix'; solution: string })
+  | (RevealBase & {
+      kind: 'tests';
+      tests: { id: string; outcome: TestOutcome; ignored: boolean }[];
+      /** What the terminal shows for the command, verbatim. */
+      output: string;
+    })
   | (RevealBase & {
       kind: 'panic';
       cases: { id: string; panics: boolean; stdout: string; message?: string }[];
@@ -351,6 +393,8 @@ export interface TutorRequest {
 
 export interface RunRequest {
   code: string;
+  /** Run the code's tests with `cargo test` instead of running `main`. */
+  test?: boolean;
 }
 
 /** A clickable name in a repository file. `to` is missing for names defined outside the snapshot. */

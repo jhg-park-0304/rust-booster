@@ -11,6 +11,7 @@ import { LocateForm } from './LocateForm.tsx';
 import { PanicForm } from './PanicForm.tsx';
 import { ResultPanel } from './ResultPanel.tsx';
 import { ReviewForm } from './ReviewForm.tsx';
+import { TestsForm } from './TestsForm.tsx';
 import { TraceForm } from './TraceForm.tsx';
 
 interface Props {
@@ -97,6 +98,7 @@ export function ProblemView({ step, onUpdate }: Props) {
         {problem.kind === 'locate' && <LocateForm problem={problem} jump={jump} {...form} />}
         {problem.kind === 'compile' && <CompileForm problem={problem} {...form} />}
         {problem.kind === 'fix' && <FixForm problem={problem} {...form} />}
+        {problem.kind === 'tests' && <TestsForm problem={problem} {...form} />}
         {problem.kind === 'panic' && <PanicForm problem={problem} {...form} />}
         {(problem.kind === 'compare' || problem.kind === 'design') && <ChoiceForm problem={problem} {...form} />}
         {problem.kind === 'review' && <ReviewForm problem={problem} {...form} />}

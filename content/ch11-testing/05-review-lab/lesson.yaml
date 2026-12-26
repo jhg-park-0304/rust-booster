@@ -1,0 +1,14 @@
+id: ch11-review-lab
+title:
+  ko: 리뷰 실습
+  en: Review lab
+kind: lab
+book:
+  section: "11"
+  url: https://doc.rust-lang.org/book/ch11-00-testing.html
+problems:
+  - tlab-compare-one-or-many
+  - tlab-compare-brittle
+  - tlab-review-ai-tests
+  - tlab-design-where-tests-go
+  - tlab-design-shared-file

@@ -1,0 +1,124 @@
+id: rt-tests-include-ignored
+kind: tests
+title:
+  ko: "필터와 --include-ignored"
+  en: "A filter together with --include-ignored"
+prompt:
+  ko: |-
+    release 전에 누군가 "꺼 둔 테스트까지 전부 돌렸고 통과했다"며 `cargo test scan -- --include-ignored`의 결과를 보여 줍니다. 네 테스트가 각각 어떻게 되는지 고르세요.
+  en: |-
+    Before a release someone says "I ran everything, the switched-off tests too, and it passed", and shows the result of `cargo test scan -- --include-ignored`. Decide what happens to each of the four tests.
+notes:
+  ko: |-
+    - `["rust"; 50_000]`은 `"rust"`가 50,000개 든 배열입니다.
+    - `#[ignore = "..."]`는 이유를 적은 `#[ignore]`입니다.
+  en: |-
+    - `["rust"; 50_000]` is an array of 50,000 copies of `"rust"`.
+    - `#[ignore = "..."]` is `#[ignore]` with a reason written down.
+args: [scan, --, --include-ignored]
+code: |
+  pub fn longest(words: &[&str]) -> usize {
+      let mut best = 0;
+      for word in words {
+          if word.len() > best {
+              best = word.len();
+          }
+      }
+      best
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      #[test]
+      fn scan_small() {
+          assert_eq!(longest(&["a", "abc"]), 3);
+      }
+
+      #[test]
+      #[ignore = "reads a large fixture"]
+      fn scan_large() {
+          let words = ["rust"; 50_000];
+          assert_eq!(longest(&words), 4);
+      }
+
+      #[test]
+      fn empty_list() {
+          assert_eq!(longest(&[]), 0);
+      }
+
+      #[test]
+      #[ignore]
+      fn empty_words() {
+          assert_eq!(longest(&["", ""]), 1);
+      }
+  }
+expect:
+  - test: tests::scan_small
+    outcome: pass
+  - test: tests::scan_large
+    outcome: pass
+  - test: tests::empty_list
+    outcome: skip
+  - test: tests::empty_words
+    outcome: skip
+explain:
+  ko: |-
+    명령의 두 부분이 따로 일합니다. `scan`은 이름으로 고르고, `--include-ignored`는 **그렇게 고른 것 안에서** `#[ignore]`를 무시합니다.
+
+    | 테스트 | 이름에 `scan` | `#[ignore]` | 결과 |
+    |---|---|---|---|
+    | `scan_small` | 있다 | 없다 | 통과 |
+    | `scan_large` | 있다 | 있다 | 통과. `--include-ignored` 덕분에 실행된다 |
+    | `empty_list` | 없다 | 없다 | **실행 안 됨** |
+    | `empty_words` | 없다 | 있다 | **실행 안 됨** |
+
+    ```text
+    running 2 tests
+    test tests::scan_large ... ok
+    test tests::scan_small ... ok
+
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out
+    ```
+
+    "전부 돌렸다"는 말은 틀렸습니다. 네 개 중 두 개를 돌렸습니다. `--include-ignored`가 붙어 있으니 전부일 것 같지만, 앞의 `scan`이 먼저 절반을 걸러 냅니다. 결과 줄의 `2 filtered out`이 그 사실을 말해 줍니다.
+
+    빠진 `empty_words`는 실행되면 실패합니다. 빈 글 두 개의 가장 긴 길이는 0인데 1을 기대합니다. `cargo test -- --include-ignored`로 필터 없이 실행하면 드러납니다.
+
+    ```text
+    assertion `left == right` failed
+      left: 0
+     right: 1
+    ```
+
+    두 `#[ignore]`를 비교해 보세요. `scan_large`에는 이유가 적혀 있고, 큰 입력을 쓰는 테스트이며, 돌리면 통과합니다. `empty_words`에는 이유가 없고, 느릴 까닭도 없고, 돌리면 실패합니다. 실패하는 테스트를 고치는 대신 꺼 둔 흔적으로 읽는 것이 맞습니다. 리뷰에서 이유 없는 `#[ignore]`를 보면 직접 돌려 봅니다.
+  en: |-
+    The two halves of the command work separately. `scan` chooses by name, and `--include-ignored` disregards `#[ignore]` **among the tests chosen that way**.
+
+    | Test | `scan` in the name | `#[ignore]` | Result |
+    |---|---|---|---|
+    | `scan_small` | yes | no | passes |
+    | `scan_large` | yes | yes | passes. It runs thanks to `--include-ignored` |
+    | `empty_list` | no | no | **not run** |
+    | `empty_words` | no | yes | **not run** |
+
+    ```text
+    running 2 tests
+    test tests::scan_large ... ok
+    test tests::scan_small ... ok
+
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out
+    ```
+
+    "I ran everything" is false. Two of four tests ran. With `--include-ignored` on the command it looks like everything, but the `scan` in front filters out half first. `2 filtered out` on the result line says so.
+
+    `empty_words`, which was left out, fails when it runs. The longest length among two empty strings is 0 and it expects 1. Running without the filter, `cargo test -- --include-ignored`, exposes it.
+
+    ```text
+    assertion `left == right` failed
+      left: 0
+     right: 1
+    ```
+
+    Compare the two `#[ignore]` marks. `scan_large` has a reason written down, works on a large input, and passes when run. `empty_words` has no reason, has no cause to be slow, and fails when run. The right reading is that a failing test was switched off instead of fixed. On seeing an `#[ignore]` without a reason in review, run it yourself.

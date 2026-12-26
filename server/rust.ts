@@ -3,7 +3,8 @@
 // point) comes from here, never from a model.
 
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { closeSync, openSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -11,6 +12,7 @@ export const EDITION = '2024';
 
 const COMPILE_TIMEOUT_MS = 60_000;
 const RUN_TIMEOUT_MS = 5_000;
+const TEST_TIMEOUT_MS = 20_000;
 const MAX_OUTPUT_BYTES = 64 * 1024;
 
 export interface SourceFile {
@@ -62,11 +64,17 @@ interface ProcResult {
   spawnError?: string;
 }
 
-function exec(cmd: string, args: string[], cwd: string, timeoutMs: number): Promise<ProcResult> {
+function exec(
+  cmd: string,
+  args: string[],
+  cwd: string,
+  timeoutMs: number,
+  env: Record<string, string> = {},
+): Promise<ProcResult> {
   return new Promise((resolve) => {
     const child = spawn(cmd, args, {
       cwd,
-      env: { ...process.env, RUST_BACKTRACE: '0', NO_COLOR: '1' },
+      env: { ...process.env, RUST_BACKTRACE: '0', NO_COLOR: '1', ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stdout = '';
@@ -96,6 +104,34 @@ interface RawSpan {
   is_primary: boolean;
   label: string | null;
   file_name: string;
+  /** Set when the span is inside a macro: where that macro was called. */
+  expansion?: { span: RawSpan } | null;
+}
+
+/**
+ * The spans of a diagnostic that lie in the given files. An error raised inside
+ * a standard macro, such as a missing `Debug` in `assert_eq!`, has its primary
+ * span in the macro's own file; it is then placed at the line that called the macro.
+ */
+function spansIn(raw: RawSpan[], paths: Set<string>): Span[] {
+  const toSpan = (s: RawSpan, from: RawSpan = s): Span => ({
+    file: s.file_name,
+    line: s.line_start,
+    label: from.label ?? undefined,
+    primary: from.is_primary,
+  });
+  const direct = raw.filter((s) => paths.has(s.file_name)).map((s) => toSpan(s));
+  if (direct.some((s) => s.primary)) return direct;
+  const called: Span[] = [];
+  for (const s of raw) {
+    let at: RawSpan | undefined = s;
+    while (at && !paths.has(at.file_name)) at = at.expansion?.span;
+    if (!at || at === s) continue;
+    const span = toSpan(at, s);
+    if (!called.some((c) => c.file === span.file && c.line === span.line && c.primary === span.primary))
+      called.push(span);
+  }
+  return [...direct, ...called];
 }
 
 interface RawDiagnostic {
@@ -116,32 +152,39 @@ export function hideToolchainPath(text: string): string {
   return text.replace(/(?:[A-Za-z]:)?[^\s:'"`]*[\\/]lib[\\/]rustlib[\\/]src[\\/]rust[\\/]/g, '<rust-src>/');
 }
 
-function parseDiagnostics(stderr: string, paths: Set<string>): Diagnostic[] {
+/** `cargo --message-format=json` wraps each rustc diagnostic in a message of its own. */
+interface CargoMessage {
+  reason?: string;
+  message?: RawDiagnostic;
+}
+
+function parseDiagnostics(stderr: string, paths: Set<string>, fromCargo = false): Diagnostic[] {
   const out: Diagnostic[] = [];
   for (const line of stderr.split('\n')) {
     if (!line.startsWith('{')) continue;
     let raw: RawDiagnostic;
     try {
-      raw = JSON.parse(line) as RawDiagnostic;
+      const parsed = JSON.parse(line) as RawDiagnostic | CargoMessage;
+      if (fromCargo) {
+        const wrapped = parsed as CargoMessage;
+        if (wrapped.reason !== 'compiler-message' || !wrapped.message) continue;
+        raw = wrapped.message;
+      } else raw = parsed as RawDiagnostic;
     } catch {
       continue;
     }
     if (raw.level !== 'error' && raw.level !== 'warning') continue;
     // "aborting due to 1 previous error" and "1 warning emitted" carry no spans.
     if (raw.spans.length === 0 && !raw.code) continue;
+    const rendered = hideToolchainPath(raw.rendered ?? '').trimEnd();
+    // cargo builds a library twice for its tests, so the same message can come twice.
+    if (fromCargo && out.some((d) => d.rendered === rendered)) continue;
     out.push({
       level: raw.level,
       code: raw.code?.code,
       message: raw.message,
-      rendered: hideToolchainPath(raw.rendered ?? '').trimEnd(),
-      spans: raw.spans
-        .filter((s) => paths.has(s.file_name))
-        .map((s) => ({
-          file: s.file_name,
-          line: s.line_start,
-          label: s.label ?? undefined,
-          primary: s.is_primary,
-        })),
+      rendered,
+      spans: spansIn(raw.spans, paths),
     });
   }
   return out;
@@ -167,9 +210,7 @@ async function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
 
 const SAFE_PATH = /^[A-Za-z0-9_][A-Za-z0-9_./-]*$/;
 
-async function compileIn(dir: string, source: Source): Promise<CompileResult> {
-  const files = typeof source === 'string' ? [{ path: 'main.rs', code: source }] : source.files;
-  const entry = typeof source === 'string' ? 'main.rs' : source.entry;
+async function writeFiles(dir: string, files: SourceFile[]): Promise<void> {
   for (const file of files) {
     // Paths come from content or from a problem definition, never from the
     // learner, but nothing may be written outside the temporary directory.
@@ -179,6 +220,12 @@ async function compileIn(dir: string, source: Source): Promise<CompileResult> {
     await mkdir(path.dirname(target), { recursive: true });
     await writeFile(target, file.code);
   }
+}
+
+async function compileIn(dir: string, source: Source): Promise<CompileResult> {
+  const files = typeof source === 'string' ? [{ path: 'main.rs', code: source }] : source.files;
+  const entry = typeof source === 'string' ? 'main.rs' : source.entry;
+  await writeFiles(dir, files);
   const proc = await exec(
     'rustc',
     ['--edition', EDITION, '--error-format=json', '-C', 'debuginfo=0', '-o', binName, entry],
@@ -221,6 +268,202 @@ export function compileAndRun(source: Source): Promise<BuildAndRun> {
         timedOut: proc.timedOut,
         panicked: panicMessage !== undefined,
         panicMessage,
+      },
+    };
+  });
+}
+
+// ------------------------------------------------------------------ tests
+
+/** A cargo package: `Cargo.toml` and its sources, with package-relative paths. */
+export interface Package {
+  files: SourceFile[];
+}
+
+export type TestOutcome = 'passed' | 'failed' | 'ignored' | 'not-run';
+
+export interface TestResult {
+  /** The file of the test's crate: `src/lib.rs`, or a file under `tests/`. */
+  file: string;
+  /** As libtest prints it, e.g. `tests::adds_two`. */
+  name: string;
+  /** `not-run`: filtered out by name, or in a crate cargo did not run. */
+  outcome: TestOutcome;
+}
+
+export interface TestRun {
+  /** What the terminal shows for `cargo test`, with machine-specific parts evened out. */
+  output: string;
+  /** Every test in the package, whether this run reached it or not. */
+  tests: TestResult[];
+  timedOut: boolean;
+}
+
+export interface BuildAndTest {
+  compile: CompileResult;
+  /** Present only when compilation succeeded. */
+  run?: TestRun;
+}
+
+/** Runs a command with stdout and stderr on one stream, in the order a terminal shows them. */
+async function execMerged(
+  cmd: string,
+  args: string[],
+  cwd: string,
+  timeoutMs: number,
+  env: Record<string, string>,
+): Promise<{ output: string; exitCode: number | null; timedOut: boolean }> {
+  const logPath = path.join(cwd, '.output.log');
+  const fd = openSync(logPath, 'w');
+  try {
+    const done = await new Promise<{ exitCode: number | null; timedOut: boolean; spawnError?: string }>((resolve) => {
+      const child = spawn(cmd, args, {
+        cwd,
+        env: { ...process.env, RUST_BACKTRACE: '0', NO_COLOR: '1', ...env },
+        stdio: ['ignore', fd, fd],
+      });
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        child.kill('SIGKILL');
+      }, timeoutMs);
+      child.on('error', (err) => {
+        clearTimeout(timer);
+        resolve({ exitCode: null, timedOut, spawnError: err.message });
+      });
+      child.on('close', (exitCode) => {
+        clearTimeout(timer);
+        resolve({ exitCode, timedOut });
+      });
+    });
+    if (done.spawnError) throw new Error(`could not run ${cmd}: ${done.spawnError}`);
+    const output = (await readFile(logPath, 'utf8')).slice(0, MAX_OUTPUT_BYTES);
+    return { output, exitCode: done.exitCode, timedOut: done.timedOut };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+const SECTION = /^\s+Running (?:unittests )?(\S+) \(/;
+const DOC_SECTION = /^\s+Doc-tests /;
+const TEST_LINE = /^test (.+?)(?: - should panic)? \.\.\. (ok|FAILED|ignored)\b/;
+const LIST_LINE = /^(.+): test$/;
+
+/** Reads `cargo test` output: which crate each line belongs to, and what it says about a test. */
+function parseTestOutput(output: string, line: RegExp): { file: string; name: string; word?: string }[] {
+  const found: { file: string; name: string; word?: string }[] = [];
+  let file = '';
+  for (const text of output.split('\n')) {
+    const section = SECTION.exec(text);
+    if (section) file = section[1];
+    else if (DOC_SECTION.test(text)) file = 'doc-tests';
+    else {
+      const m = line.exec(text);
+      if (m) found.push({ file, name: m[1], word: m[2] });
+    }
+  }
+  return found;
+}
+
+/**
+ * Removes what differs from run to run or from machine to machine: the
+ * temporary directory, build hashes, timings and thread ids. The recorded
+ * output is committed in content/facts.json and compared across machines.
+ */
+function evenOut(output: string, dirs: string[], packageName: string): string {
+  let text = hideToolchainPath(output.replace(/\r\n/g, '\n'));
+  // cargo prints build products relative to the package, as in `target/debug/deps/...`.
+  for (const dir of dirs) text = text.split(`${dir}/target/`).join('target/');
+  for (const dir of dirs) text = text.split(dir).join(`/projects/${packageName}`);
+  return text
+    .split('\n')
+    .filter((l) => !/^\s+Blocking waiting for file lock/.test(l))
+    .join('\n')
+    .replace(/-[0-9a-f]{16}\)/g, '-<hash>)')
+    .replace(/\bin \d+\.\d+s\b/g, 'in 0.00s')
+    .replace(/^(thread '.*?') \(\d+\) panicked/gm, '$1 panicked')
+    .trimEnd();
+}
+
+function packageName(pkg: Package): string {
+  const manifest = pkg.files.find((f) => f.path === 'Cargo.toml')?.code ?? '';
+  return /^\s*name\s*=\s*"([^"]+)"/m.exec(manifest)?.[1] ?? 'package';
+}
+
+/** Appends libtest flags to what the learner would type after `cargo test`. */
+function withTestFlags(args: string[], ...flags: string[]): string[] {
+  // libtest rejects an option given twice, so one the learner's command has is left alone.
+  const extra = flags.filter((flag) => !args.some((a) => a.split('=')[0] === flag.split('=')[0]));
+  if (extra.length === 0) return args;
+  return args.includes('--') ? [...args, ...extra] : [...args, '--', ...extra];
+}
+
+async function cargoIn<T>(pkg: Package, fn: (dir: string, env: Record<string, string>) => Promise<T>): Promise<T> {
+  if (!pkg.files.some((f) => f.path === 'Cargo.toml')) throw new Error('a package needs a Cargo.toml');
+  return withTempDir(async (dir) => {
+    await writeFiles(dir, pkg.files);
+    // A home of its own keeps the learner's cargo configuration out of the
+    // build, and lets several packages build at once without waiting on a lock.
+    const env = {
+      CARGO_HOME: path.join(dir, '.cargo-home'),
+      CARGO_TARGET_DIR: path.join(dir, 'target'),
+      CARGO_TERM_COLOR: 'never',
+    };
+    return fn(dir, env);
+  });
+}
+
+async function cargoBuild(dir: string, env: Record<string, string>, pkg: Package): Promise<CompileResult> {
+  const proc = await exec('cargo', ['test', '--offline', '--no-run', '--message-format=json'], dir, COMPILE_TIMEOUT_MS, env);
+  if (proc.spawnError) throw new Error(`could not run cargo: ${proc.spawnError}`);
+  if (proc.timedOut) throw new Error('cargo timed out');
+  const diagnostics = parseDiagnostics(proc.stdout, new Set(pkg.files.map((f) => f.path)), true);
+  return {
+    ok: proc.exitCode === 0,
+    diagnostics,
+    rendered: diagnostics.map((d) => d.rendered).join('\n\n'),
+  };
+}
+
+/** Builds a package the way `cargo test` does, without running anything. */
+export function cargoCheck(pkg: Package): Promise<CompileResult> {
+  return cargoIn(pkg, (dir, env) => cargoBuild(dir, env, pkg));
+}
+
+/**
+ * Runs `cargo test <args>` on a package. Tests run on one thread so that the
+ * report comes out in the same order every time.
+ */
+export function cargoTest(pkg: Package, args: string[] = []): Promise<BuildAndTest> {
+  return cargoIn(pkg, async (dir, env) => {
+    const compile = await cargoBuild(dir, env, pkg);
+    if (!compile.ok) return { compile };
+
+    const listing = await execMerged('cargo', ['test', '--offline', '--', '--list'], dir, TEST_TIMEOUT_MS, env);
+    const listed = parseTestOutput(listing.output, LIST_LINE);
+
+    const ran = await execMerged(
+      'cargo',
+      ['test', '--offline', ...withTestFlags(args, '--test-threads=1')],
+      dir,
+      TEST_TIMEOUT_MS,
+      env,
+    );
+    const words: Record<string, TestOutcome> = { ok: 'passed', FAILED: 'failed', ignored: 'ignored' };
+    const reported = new Map(
+      parseTestOutput(ran.output, TEST_LINE).map((t) => [`${t.file}\n${t.name}`, words[t.word!]]),
+    );
+    const dirs = [await realpath(dir), dir];
+    return {
+      compile,
+      run: {
+        output: evenOut(ran.output, dirs, packageName(pkg)),
+        tests: listed.map((t) => ({
+          file: t.file,
+          name: t.name,
+          outcome: reported.get(`${t.file}\n${t.name}`) ?? 'not-run',
+        })),
+        timedOut: ran.timedOut,
       },
     };
   });

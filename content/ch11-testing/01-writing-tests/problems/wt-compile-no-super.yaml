@@ -1,0 +1,60 @@
+id: wt-compile-no-super
+kind: compile
+test: true
+title:
+  ko: 테스트 module에서 바깥 함수 부르기
+  en: Calling the outer function from the test module
+prompt:
+  ko: |-
+    이 파일을 `cargo test`로 빌드합니다. 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    This file is built with `cargo test`. Does it compile? If not, pick the line rustc points at.
+code: |
+  pub fn double(n: i32) -> i32 {
+      n * 2
+  }
+
+  #[cfg(test)]
+  mod tests {
+      #[test]
+      fn doubles() {
+          assert_eq!(double(4), 8);
+      }
+  }
+expect:
+  compiles: false
+  error: E0425
+  line: 9
+explain:
+  ko: |-
+    컴파일되지 않습니다. rustc는 9번째 줄의 `double`을 가리키며 E0425 "cannot find function `double` in this scope"라고 알립니다.
+
+    `mod tests`는 테스트를 담고 있을 뿐 평범한 module입니다. 7장에서 본 규칙이 그대로 적용됩니다. module 안에서는 바깥 module의 이름이 자동으로 보이지 않습니다. `double`은 crate root에 있고, 9번째 줄은 `tests` module 안입니다.
+
+    고치는 방법은 셋이고, 관례는 첫째입니다.
+
+    | 고친 코드 | 뜻 |
+    |---|---|
+    | `use super::*;`를 module 첫 줄에 | 바깥 module의 이름을 모두 가져온다 |
+    | `use super::double;` | 쓰는 이름만 가져온다 |
+    | `assert_eq!(super::double(4), 8);` | 부를 때마다 경로를 적는다 |
+
+    평소 코드에서는 `*`로 모두 가져오는 것을 피합니다. 어떤 이름이 어디서 왔는지 흐려지기 때문입니다. 테스트 module은 예외로 여겨집니다. 테스트는 바로 바깥 module의 것을 거의 다 쓰고, 읽는 사람도 그렇게 예상합니다.
+
+    이 에러는 `cargo build`에서는 나오지 않습니다. `#[cfg(test)]`가 붙은 module은 `cargo test`로 빌드할 때만 컴파일되기 때문입니다. 테스트 코드가 깨졌는지는 `cargo test`를 돌려 봐야 압니다.
+  en: |-
+    It does not compile. rustc points at `double` on line 9 with E0425, "cannot find function `double` in this scope".
+
+    `mod tests` holds tests, but it is an ordinary module. The rule from chapter 7 applies as it is: inside a module, the names of the outer module are not in scope automatically. `double` lives at the crate root, and line 9 is inside the `tests` module.
+
+    There are three ways to fix it, and the first is the convention.
+
+    | Fixed code | Meaning |
+    |---|---|
+    | `use super::*;` as the first line of the module | bring in every name of the outer module |
+    | `use super::double;` | bring in only the name that is used |
+    | `assert_eq!(super::double(4), 8);` | write the path at every call |
+
+    Ordinary code avoids bringing in everything with `*`, because it blurs where a name came from. A test module is treated as the exception. Tests use nearly everything of the module right outside, and readers expect that.
+
+    This error does not show up under `cargo build`. A module marked `#[cfg(test)]` is compiled only when building for `cargo test`. Whether the test code is broken is known only by running `cargo test`.

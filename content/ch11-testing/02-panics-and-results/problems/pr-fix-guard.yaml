@@ -1,0 +1,137 @@
+id: pr-fix-guard
+kind: fix
+test: true
+title:
+  ko: panic은 하는데 테스트가 실패한다
+  en: It panics, and the test still fails
+prompt:
+  ko: |-
+    `split_evenly`는 금액을 사람 수로 나눕니다. 요구사항은 "사람 수가 0이면 `at least one person`이라는 말이 들어간 메시지로 panic한다"입니다.
+
+    테스트 하나가 실패합니다. 테스트를 돌려 실패 출력을 읽고, **테스트는 그대로 두고** `split_evenly`를 고쳐서 모든 테스트가 통과하게 하세요.
+  en: |-
+    `split_evenly` divides an amount by a number of people. The requirement is: "with zero people, panic with a message that contains `at least one person`".
+
+    One test fails. Run the tests, read the failure output, and **leaving the tests as they are**, fix `split_evenly` so that every test passes.
+code: |
+  pub fn split_evenly(total: u32, people: u32) -> u32 {
+      total / people
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      #[test]
+      fn splits_in_four() {
+          assert_eq!(split_evenly(100, 4), 25);
+      }
+
+      #[test]
+      #[should_panic(expected = "at least one person")]
+      fn rejects_nobody() {
+          split_evenly(100, 0);
+      }
+  }
+starter:
+  fails:
+    - tests::rejects_nobody
+solution: |
+  pub fn split_evenly(total: u32, people: u32) -> u32 {
+      if people == 0 {
+          panic!("needs at least one person");
+      }
+      total / people
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      #[test]
+      fn splits_in_four() {
+          assert_eq!(split_evenly(100, 4), 25);
+      }
+
+      #[test]
+      #[should_panic(expected = "at least one person")]
+      fn rejects_nobody() {
+          split_evenly(100, 0);
+      }
+  }
+require:
+  - pattern: 'should_panic\(expected = "at least one person"\)\]\s*fn rejects_nobody\(\) \{\s*split_evenly\(100, 0\);'
+    message:
+      ko: "`rejects_nobody` 테스트와 그 `expected`는 바꾸지 마세요."
+      en: "Leave the `rejects_nobody` test and its `expected` as they are."
+explain:
+  ko: |-
+    실패 출력은 이렇습니다.
+
+    ```text
+    thread 'tests::rejects_nobody' panicked at src/lib.rs:2:5:
+    attempt to divide by zero
+    note: panic did not contain expected string
+          panic message: "attempt to divide by zero"
+     expected substring: "at least one person"
+    ```
+
+    `should_panic` 테스트인데 panic하고도 실패했습니다. 이유는 마지막 세 줄에 있습니다. panic은 났지만 그 메시지에 `at least one person`이 들어 있지 않았습니다.
+
+    panic한 곳도 봅니다. `src/lib.rs:2:5`는 `total / people`입니다. 함수가 0을 **확인해서** 거절한 것이 아니라, 확인 없이 나누다가 죽은 것입니다. 요구사항대로 거절하는 코드를 더합니다.
+
+    ```rust
+    pub fn split_evenly(total: u32, people: u32) -> u32 {
+        if people == 0 {
+            panic!("needs at least one person");
+        }
+        total / people
+    }
+    ```
+
+    `assert!`로 써도 같습니다. 조건이 거짓이면 뒤의 메시지로 panic합니다.
+
+    ```rust
+    assert!(people > 0, "needs at least one person, got {people}");
+    ```
+
+    메시지가 `expected`와 똑같을 필요는 없습니다. `expected`의 글이 메시지 **안에 들어 있으면** 됩니다.
+
+    이 테스트에 `expected`가 없었다면 처음부터 통과했을 것입니다. 0으로 나누는 panic도 panic이기 때문입니다. 그러면 "0명을 거절한다"는 요구사항이 구현되지 않은 채로 테스트가 초록색이었을 것입니다. `expected`는 **의도한 거절**과 **우연한 충돌**을 구별해 줍니다.
+
+    두 panic은 사용자에게도 다릅니다. `attempt to divide by zero`는 무엇을 잘못 넘겼는지 알려 주지 않고, `needs at least one person`은 알려 줍니다.
+  en: |-
+    The failure output is:
+
+    ```text
+    thread 'tests::rejects_nobody' panicked at src/lib.rs:2:5:
+    attempt to divide by zero
+    note: panic did not contain expected string
+          panic message: "attempt to divide by zero"
+     expected substring: "at least one person"
+    ```
+
+    It is a `should_panic` test, it panicked, and it still failed. The last three lines say why. There was a panic, but its message did not contain `at least one person`.
+
+    Look at where it panicked too. `src/lib.rs:2:5` is `total / people`. The function did not **check** for zero and reject it; it divided without checking and died. Add the code that rejects it as the requirement says.
+
+    ```rust
+    pub fn split_evenly(total: u32, people: u32) -> u32 {
+        if people == 0 {
+            panic!("needs at least one person");
+        }
+        total / people
+    }
+    ```
+
+    Writing it with `assert!` is the same. When the condition is false it panics with the message that follows.
+
+    ```rust
+    assert!(people > 0, "needs at least one person, got {people}");
+    ```
+
+    The message does not have to equal `expected`. It is enough that the message **contains** the text of `expected`.
+
+    Without `expected`, this test would have passed from the start, because a division by zero is a panic too. The test would have been green with the requirement "reject zero people" not implemented. `expected` tells an **intended rejection** from an **accidental crash**.
+
+    The two panics differ for the user as well. `attempt to divide by zero` does not say what was passed wrongly, and `needs at least one person` does.

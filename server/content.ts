@@ -14,6 +14,7 @@ import {
   FactsFile,
   INPUT_SLOT,
   LessonDef,
+  LIB_FILE,
   ProblemDef,
   type ProblemFacts,
 } from './schema.ts';
@@ -77,12 +78,19 @@ function checkProblem(def: ProblemDef, file: string, repos: Map<string, Repo>): 
     throw new ContentError(`${path.relative(ROOT, file)}: ${msg}`);
   };
 
-  if (def.kind === 'trace' || def.kind === 'compile' || def.kind === 'fix') {
+  // The title is shown as plain text, in the page and in the step list.
+  if (def.title.ko.includes('`') || def.title.en.includes('`')) fail('a title is plain text: write it without backticks');
+
+  if (def.kind === 'trace' || def.kind === 'compile' || def.kind === 'fix' || def.kind === 'tests') {
     if ((def.code === undefined) === (def.files === undefined)) fail('set exactly one of code and files');
+    // In test mode the files are a cargo package, which may be a library.
+    const testMode = def.kind === 'tests' || (def.kind !== 'trace' && def.test === true);
     if (def.files) {
       const paths = def.files.map((f) => f.path);
       if (new Set(paths).size !== paths.length) fail('files has the same path twice');
-      if (!paths.includes(ENTRY_FILE)) fail(`files must include the crate root ${ENTRY_FILE}`);
+      if (testMode && !paths.includes(LIB_FILE) && !paths.includes(ENTRY_FILE))
+        fail(`files must include ${LIB_FILE} or ${ENTRY_FILE}`);
+      if (!testMode && !paths.includes(ENTRY_FILE)) fail(`files must include the crate root ${ENTRY_FILE}`);
       if (def.kind === 'compile' && !def.expect.compiles && !paths.includes(def.expect.file ?? ''))
         fail('expect.file must name one of files when expect.compiles is false');
       if (def.kind === 'fix' && !paths.includes(def.edit ?? '')) fail('edit must name one of files');
@@ -100,16 +108,42 @@ function checkProblem(def: ProblemDef, file: string, repos: Map<string, Repo>): 
       break;
     }
     case 'compile':
+      if (def.test && def.expect.compiles)
+        fail('a test-mode compile problem must fail to compile; ask what the tests report with a tests problem');
       if (def.expect.compiles && def.expect.stdout === undefined)
         fail('expect.stdout is required when expect.compiles is true');
       if (!def.expect.compiles && (!def.expect.error || !def.expect.line))
         fail('expect.error and expect.line are required when expect.compiles is false');
       break;
+    case 'fix':
+      if ((def.starter.error === undefined) === (def.starter.fails === undefined))
+        fail('set exactly one of starter.error and starter.fails');
+      if (def.starter.fails && !def.test) fail('starter.fails is only for test mode');
+      if (def.test && def.expect) fail('a test-mode fix has no expect: the goal is that every test passes');
+      if (!def.test && !def.expect) fail('expect.stdout is required');
+      break;
+    case 'tests': {
+      const paths = def.files?.map((f) => f.path);
+      const ids = def.expect.map((e) => `${e.file ?? ''} ${e.test}`);
+      if (new Set(ids).size !== ids.length) fail('expect lists the same test twice');
+      for (const e of def.expect) {
+        if (paths && !paths.includes(e.file ?? '')) fail(`expect: "${e.test}" must name the file of its crate`);
+        if (!paths && e.file) fail('expect.file is only for problems with files');
+      }
+      break;
+    }
     case 'panic':
       if (def.code.split(INPUT_SLOT).length !== 2) fail(`code must contain ${INPUT_SLOT} exactly once`);
       break;
+    case 'review':
+      if (def.test && (def.harness !== undefined || def.expect || def.improved?.harness || def.improved?.expect))
+        fail('a test-mode review has no harness and no expect: its tests must pass');
+      if (!def.test && (def.harness === undefined || !def.expect)) fail('harness and expect.stdout are required');
+      break;
     case 'compare':
     case 'design': {
+      if (def.kind === 'compare' && def.test && def.expect)
+        fail('a test-mode compare has no expect: the tests of every variant must pass');
       const ids = (def.kind === 'compare' ? def.variants : def.options).map((v) => v.id);
       if (!ids.includes(def.best)) fail(`best "${def.best}" is not one of ${ids.join(', ')}`);
       break;

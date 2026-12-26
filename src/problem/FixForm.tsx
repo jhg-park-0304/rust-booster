@@ -22,8 +22,8 @@ export function FixForm({ problem, step, busy, onSubmit }: FormProps<FixProblem>
     if (!run.compiled) message = t('fixCompileFailed');
     else if (run.timedOut) message = t('timedOut');
     else if (run.panicked) message = t('fixPanicked');
-    else if (!detail.stdoutMatches) message = t('fixWrongOutput');
-    else message = t('fixViolations');
+    else if (!detail.stdoutMatches) message = t(problem.test ? 'fixTestsFailed' : 'fixWrongOutput');
+    else message = t(problem.test ? 'fixTestViolations' : 'fixViolations');
   }
 
   return (
@@ -42,7 +42,16 @@ export function FixForm({ problem, step, busy, onSubmit }: FormProps<FixProblem>
           )}
         </div>
         <div className="fix-side">
-          <Terminal label={t('expectedOutput')}>{problem.expectedStdout}</Terminal>
+          {problem.test ? (
+            <div className="constraints">
+              <h3>{t('goal')}</h3>
+              <p>
+                <InlineCode>{t('fixTestGoal')}</InlineCode>
+              </p>
+            </div>
+          ) : (
+            <Terminal label={t('expectedOutput')}>{problem.expectedStdout}</Terminal>
+          )}
           {problem.constraints.length > 0 && (
             <div className="constraints">
               <h3>{t('constraints')}</h3>
@@ -66,7 +75,7 @@ export function FixForm({ problem, step, busy, onSubmit }: FormProps<FixProblem>
             disabled={busy || !code.trim()}
             onClick={() => onSubmit({ kind: 'fix', code })}
           >
-            {busy ? t('running') : t('runAndSubmit')}
+            {busy ? t(problem.test ? 'runningTests' : 'running') : t(problem.test ? 'runTestsAndSubmit' : 'runAndSubmit')}
           </button>
           <button
             type="button"
@@ -96,6 +105,10 @@ export function FixForm({ problem, step, busy, onSubmit }: FormProps<FixProblem>
           {!detail.run.compiled ? (
             <Terminal label={t('compileError')} tone="error">
               {detail.run.rendered}
+            </Terminal>
+          ) : detail.run.tests ? (
+            <Terminal label="$ cargo test" tone={detail.stdoutMatches ? 'ok' : 'error'}>
+              {detail.run.timedOut ? t('testsTimedOut') : detail.run.stdout || t('noOutput')}
             </Terminal>
           ) : (
             <Terminal label={t('programOutput')} tone={detail.stdoutMatches ? 'ok' : 'error'}>

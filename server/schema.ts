@@ -25,9 +25,18 @@ const filePath = z
   .regex(/^[A-Za-z0-9_][A-Za-z0-9_.\/-]*$/, 'a relative path')
   .refine((p) => !p.split('/').some((part) => part === '' || part === '.' || part === '..'), 'no empty, . or .. parts');
 
-/** A small crate of several files. The crate root is always `src/main.rs`. */
+/**
+ * A small crate of several files. The crate root is `src/main.rs`, except in
+ * test mode, where the files are a cargo package (`src/lib.rs`, `tests/...`).
+ */
 const Files = z.array(z.strictObject({ path: filePath, code: z.string() })).min(2);
 export const ENTRY_FILE = 'src/main.rs';
+/** Where the one file of a single-file problem goes when it is built by cargo. */
+export const LIB_FILE = 'src/lib.rs';
+export const MANIFEST_FILE = 'Cargo.toml';
+
+/** What the learner would type after `cargo test`, e.g. `["add"]` or `["--", "--ignored"]`. */
+const CargoArgs = z.array(z.string().regex(/^[A-Za-z0-9_:=-]+$/)).max(6);
 
 const FileLine = z.strictObject({ file: filePath, line: z.number().int().positive() });
 
@@ -87,6 +96,8 @@ const Compile = z.strictObject({
   kind: z.literal('compile'),
   code: z.string().optional(),
   files: Files.optional(),
+  /** Build it as `cargo test` does. Only for code that must fail to compile. */
+  test: z.boolean().optional(),
   expect: z.strictObject({
     compiles: z.boolean(),
     /** rustc error code, e.g. E0382. Required when `compiles` is false. */
@@ -108,14 +119,47 @@ const Fix = z.strictObject({
   files: Files.optional(),
   /** The one file the learner edits; `solution` is its fixed content. */
   edit: filePath.optional(),
-  /** Why the starter is wrong: the rustc error it must produce. */
-  starter: z.strictObject({ error: z.string().regex(/^E\d{4}$/) }),
-  expect: z.strictObject({ stdout: z.string() }),
+  /** Build and judge it with `cargo test`: the goal is that every test passes. */
+  test: z.boolean().optional(),
+  /**
+   * Why the starter is wrong: the rustc error it must produce, or in test mode
+   * the tests that must fail. Exactly one of the two is set.
+   */
+  starter: z.strictObject({
+    error: z.string().regex(/^E\d{4}$/).optional(),
+    fails: z.array(z.string().min(1)).min(1).optional(),
+  }),
+  /** Required unless `test` is set. */
+  expect: z.strictObject({ stdout: z.string() }).optional(),
   solution: z.string(),
   /** Regexes the submission must not match, e.g. a ban on `.clone()`. */
   forbid: z.array(z.strictObject({ pattern: z.string(), message: L10n })).default([]),
   /** Regexes the submission must match, e.g. a signature that has to stay. */
   require: z.array(z.strictObject({ pattern: z.string(), message: L10n })).default([]),
+});
+
+/** Predict what `cargo test` reports for each test. */
+const Tests = z.strictObject({
+  ...base,
+  kind: z.literal('tests'),
+  /** One library file, or with `files` a whole package. */
+  code: z.string().optional(),
+  files: Files.optional(),
+  args: CargoArgs.default([]),
+  /**
+   * Every test of the package, in the order the learner sees them. `skip` is a
+   * test that did not run: ignored, filtered out, or never reached.
+   */
+  expect: z
+    .array(
+      z.strictObject({
+        /** The file of the test's crate. Only for packages of several files. */
+        file: filePath.optional(),
+        test: z.string().min(1),
+        outcome: z.enum(['pass', 'fail', 'skip']),
+      }),
+    )
+    .min(1),
 });
 
 const Panic = z.strictObject({
@@ -131,8 +175,9 @@ const Panic = z.strictObject({
 const Compare = z.strictObject({
   ...base,
   kind: z.literal('compare'),
-  /** Each variant is a complete program. */
+  /** Each variant is a complete program, or in test mode a library whose tests all pass. */
   variants: z.array(z.strictObject({ id: z.string(), code: z.string() })).min(2),
+  test: z.boolean().optional(),
   /** When set, every variant must print exactly this. */
   expect: z.strictObject({ stdout: z.string() }).optional(),
   best: z.string(),
@@ -143,9 +188,14 @@ const Review = z.strictObject({
   ...base,
   kind: z.literal('review'),
   code: z.string(),
+  /**
+   * Test mode: `code` is a library with its tests, which must all pass under
+   * `cargo test`, and so must `improved.code`. There is no harness or output.
+   */
+  test: z.boolean().optional(),
   /** Appended to `code` (and to `improved.code`) to make a runnable program. */
-  harness: z.string(),
-  expect: z.strictObject({ stdout: z.string() }),
+  harness: z.string().optional(),
+  expect: z.strictObject({ stdout: z.string() }).optional(),
   issues: z.array(Issue).min(1),
   decoys: z.array(Issue).default([]),
   /**
@@ -185,6 +235,7 @@ export const ProblemDef = z.discriminatedUnion('kind', [
   Locate,
   Compile,
   Fix,
+  Tests,
   Panic,
   Compare,
   Review,
@@ -238,7 +289,26 @@ export const ProblemFacts = z.discriminatedUnion('kind', [
     rendered: z.string().optional(),
     stdout: z.string().optional(),
   }),
-  z.strictObject({ kind: z.literal('fix'), starterRendered: z.string() }),
+  z.strictObject({
+    kind: z.literal('fix'),
+    starterRendered: z.string(),
+    /** Test mode: the tests of the reference solution. A submission must still have them, passing. */
+    tests: z.array(z.strictObject({ file: z.string(), name: z.string() })).optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('tests'),
+    tests: z.array(
+      z.strictObject({
+        file: z.string(),
+        name: z.string(),
+        outcome: z.enum(['pass', 'fail', 'skip']),
+        /** Set when the test did not run because of `#[ignore]`. */
+        ignored: z.boolean(),
+      }),
+    ),
+    /** What the terminal shows for the command. */
+    output: z.string(),
+  }),
   z.strictObject({
     kind: z.literal('panic'),
     cases: z.record(

@@ -1,0 +1,14 @@
+id: ch11
+number: 11
+title:
+  ko: 테스트
+  en: Writing Automated Tests
+summary:
+  ko: 테스트가 통과한다는 것이 무엇을 보장하고 무엇을 보장하지 않는지 읽는다. 어떤 테스트가 실패할지 예측하고, 실패 출력에서 원인을 찾고, 통과하지만 아무것도 확인하지 않는 테스트를 가려낸다.
+  en: Read what a passing test guarantees and what it does not. Predict which tests fail, find the cause in the failure output, and pick out tests that pass while checking nothing.
+lessons:
+  - 01-writing-tests
+  - 02-panics-and-results
+  - 03-running-tests
+  - 04-test-organization
+  - 05-review-lab

@@ -1,0 +1,121 @@
+id: pr-tests-result
+kind: tests
+title:
+  ko: Result를 돌려주는 테스트
+  en: Tests that return a Result
+prompt:
+  ko: |-
+    `parse_port`는 글을 port 번호로 읽습니다. `u16`은 0부터 65535까지 담습니다. 테스트 셋은 `Result<(), String>`을 돌려주고 본문에서 `?`를 씁니다. `cargo test`를 실행하면 각 테스트가 어떻게 되는지 고르세요.
+  en: |-
+    `parse_port` reads text as a port number. A `u16` holds 0 to 65535. Three of the tests return `Result<(), String>` and use `?` in their bodies. Decide what happens to each test under `cargo test`.
+notes:
+  ko: |-
+    - 테스트가 `Result`를 돌려주면, `Ok(())`일 때 통과하고 `Err`일 때 실패합니다.
+    - `?`는 `Err`를 만나면 그 `Err`를 그대로 돌려주며 함수를 끝냅니다.
+  en: |-
+    - When a test returns a `Result`, it passes on `Ok(())` and fails on an `Err`.
+    - `?` ends the function on an `Err`, returning that `Err` as it is.
+code: |
+  pub fn parse_port(text: &str) -> Result<u16, String> {
+      match text.parse::<u16>() {
+          Ok(0) => Err(String::from("port 0 is reserved")),
+          Ok(port) => Ok(port),
+          Err(_) => Err(format!("not a port: {text}")),
+      }
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      #[test]
+      fn reads_8080() -> Result<(), String> {
+          let port = parse_port("8080")?;
+          assert_eq!(port, 8080);
+          Ok(())
+      }
+
+      #[test]
+      fn reads_zero() -> Result<(), String> {
+          let port = parse_port("0")?;
+          assert_eq!(port, 0);
+          Ok(())
+      }
+
+      #[test]
+      fn rejects_text() {
+          assert!(parse_port("http").is_err());
+      }
+
+      #[test]
+      fn rejects_70000() -> Result<(), String> {
+          parse_port("70000")?;
+          Ok(())
+      }
+  }
+expect:
+  - test: tests::reads_8080
+    outcome: pass
+  - test: tests::reads_zero
+    outcome: fail
+  - test: tests::rejects_text
+    outcome: pass
+  - test: tests::rejects_70000
+    outcome: fail
+explain:
+  ko: |-
+    | 테스트 | `parse_port`가 돌려준 것 | 테스트가 돌려준 것 | 결과 |
+    |---|---|---|---|
+    | `reads_8080` | `Ok(8080)` | `Ok(())` | 통과 |
+    | `reads_zero` | `Err("port 0 is reserved")` | 그 `Err` | **실패** |
+    | `rejects_text` | `Err("not a port: http")` | (돌려주는 값 없음) | 통과 |
+    | `rejects_70000` | `Err("not a port: 70000")` | 그 `Err` | **실패** |
+
+    `reads_zero`는 22번째 줄의 `?`에서 끝납니다. `parse_port("0")`이 `Err`이므로 `?`가 그 `Err`를 테스트의 반환값으로 내보냅니다. 23번째 줄의 `assert_eq!`는 실행되지 않습니다. 출력에는 `left`와 `right` 대신 `Err` 안의 값이 나옵니다.
+
+    ```text
+    ---- tests::reads_zero stdout ----
+    Error: "port 0 is reserved"
+    ```
+
+    이 실패는 테스트가 틀린 경우입니다. 3번째 줄이 0을 일부러 거절하고 있으니, "0을 읽는다"고 쓴 테스트가 코드의 결정과 맞지 않습니다.
+
+    `rejects_70000`은 이름과 본문이 반대입니다. 이름은 "70000을 거절한다"인데, 본문의 `?`는 거절당하면 **실패**하게 만듭니다. `parse_port`는 올바르게 `Err`를 돌려줬고, 그래서 테스트가 실패했습니다. `Err`가 나오기를 기대하는 테스트에는 `?`를 쓰지 않습니다.
+
+    `rejects_text`가 그 올바른 모양입니다. `Result`를 받아서 `is_err()`인지 확인합니다.
+
+    | 확인하려는 것 | 쓰는 모양 |
+    |---|---|
+    | 성공해야 하고, 그 값을 이어서 쓴다 | `let port = parse_port("8080")?;` |
+    | 실패해야 한다 | `assert!(parse_port("http").is_err());` |
+    | 정확히 이 에러로 실패해야 한다 | `assert_eq!(parse_port("0"), Err(String::from("port 0 is reserved")));` |
+
+    `?`는 "여기서는 성공해야 하고, 아니라면 테스트를 실패시켜라"라는 뜻입니다. 준비 단계가 여럿이고 모두 `Result`를 돌려줄 때, 줄마다 `unwrap()`을 붙이지 않아도 되어 읽기 쉬워집니다.
+  en: |-
+    | Test | What `parse_port` returned | What the test returned | Result |
+    |---|---|---|---|
+    | `reads_8080` | `Ok(8080)` | `Ok(())` | passes |
+    | `reads_zero` | `Err("port 0 is reserved")` | that `Err` | **fails** |
+    | `rejects_text` | `Err("not a port: http")` | (returns nothing) | passes |
+    | `rejects_70000` | `Err("not a port: 70000")` | that `Err` | **fails** |
+
+    `reads_zero` ends at the `?` on line 22. `parse_port("0")` is an `Err`, so `?` sends that `Err` out as the test's return value. The `assert_eq!` on line 23 never runs. Instead of `left` and `right`, the output shows the value inside the `Err`.
+
+    ```text
+    ---- tests::reads_zero stdout ----
+    Error: "port 0 is reserved"
+    ```
+
+    This failure is a case of the test being wrong. Line 3 rejects 0 on purpose, so a test that says "reads zero" disagrees with a decision the code made.
+
+    `rejects_70000` has a name and a body that say opposite things. The name is "rejects 70000", and the `?` in the body makes the test **fail** when the value is rejected. `parse_port` correctly returned an `Err`, and so the test failed. A test that expects an `Err` does not use `?`.
+
+    `rejects_text` is the right shape. It takes the `Result` and checks `is_err()`.
+
+    | What is being checked | Shape to use |
+    |---|---|
+    | it must succeed, and the value is used next | `let port = parse_port("8080")?;` |
+    | it must fail | `assert!(parse_port("http").is_err());` |
+    | it must fail with exactly this error | `assert_eq!(parse_port("0"), Err(String::from("port 0 is reserved")));` |
+
+    `?` means "this must succeed here, and if it does not, fail the test". When there are several setup steps that all return a `Result`, it reads better than an `unwrap()` on every line.

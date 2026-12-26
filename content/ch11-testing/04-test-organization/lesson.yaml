@@ -1,0 +1,15 @@
+id: ch11-test-organization
+title:
+  ko: 테스트가 있는 곳과 볼 수 있는 것
+  en: Where a test lives and what it can see
+book:
+  section: "11.3"
+  url: https://doc.rust-lang.org/book/ch11-03-test-organization.html
+probes:
+  - org-probe-integration-private
+problems:
+  - org-tests-stop-at-first
+  - org-tests-select-target
+  - org-compile-binary-only
+  - org-compile-missing-mod-common
+  - org-fix-pub

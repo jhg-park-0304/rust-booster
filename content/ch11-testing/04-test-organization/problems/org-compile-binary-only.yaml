@@ -1,0 +1,119 @@
+id: org-compile-binary-only
+kind: compile
+title:
+  ko: main.rs의 pub fn
+  en: A pub fn in main.rs
+prompt:
+  ko: |-
+    `greeting`은 `pub`입니다. `tests/cli.rs`가 그것을 가져와 확인하려고 합니다. `cargo test`가 이 package를 컴파일할 수 있을까요? 안 된다면 에러가 나는 줄을 고르세요.
+  en: |-
+    `greeting` is `pub`. `tests/cli.rs` wants to import it and check it. Can `cargo test` compile this package? If not, pick the line the error is on.
+test: true
+files:
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "greeter"
+      version = "0.1.0"
+      edition = "2024"
+  - path: src/main.rs
+    code: |
+      pub fn greeting(name: &str) -> String {
+          format!("Hello, {name}!")
+      }
+
+      fn main() {
+          println!("{}", greeting("Ferris"));
+      }
+  - path: tests/cli.rs
+    code: |
+      use greeter::greeting;
+
+      #[test]
+      fn greets_by_name() {
+          assert_eq!(greeting("Ann"), "Hello, Ann!");
+      }
+expect:
+  compiles: false
+  error: E0432
+  file: tests/cli.rs
+  line: 1
+explain:
+  ko: |-
+    컴파일되지 않습니다. `tests/cli.rs`의 1번째 줄입니다.
+
+    ```text
+    error[E0432]: unresolved import `greeter`
+     --> tests/cli.rs:1:5
+      |
+    1 | use greeter::greeting;
+      |     ^^^^^^^ use of unresolved module or unlinked crate `greeter`
+    ```
+
+    에러는 "`greeting`이 private이다"가 아니라 "`greeter`라는 crate가 없다"입니다. 이 package에는 `src/main.rs`만 있습니다. 즉 binary crate 하나뿐입니다. binary crate는 실행 파일이 될 뿐, 다른 crate가 `use`로 가져다 쓸 수 없습니다. `pub`을 붙여도 달라지지 않습니다.
+
+    | package에 있는 것 | `tests/`에서 `use greeter::...` |
+    |---|---|
+    | `src/main.rs`만 | 안 된다. 가져올 library crate가 없다 |
+    | `src/lib.rs`와 `src/main.rs` | 된다. `src/lib.rs`의 `pub` 항목을 가져온다 |
+
+    고치는 방법은 `greeting`을 `src/lib.rs`로 옮기는 것입니다.
+
+    ```rust
+    // src/lib.rs
+    pub fn greeting(name: &str) -> String {
+        format!("Hello, {name}!")
+    }
+    ```
+
+    ```rust
+    // src/main.rs
+    use greeter::greeting;
+
+    fn main() {
+        println!("{}", greeting("Ferris"));
+    }
+    ```
+
+    이렇게 하면 `tests/cli.rs`는 한 글자도 바꾸지 않고 통과합니다. `main.rs`도 `tests/`와 똑같이 `greeter` library를 바깥에서 쓰는 crate가 됩니다.
+
+    리뷰에서 `main.rs`가 길어지는 것을 보면 이 점을 떠올리세요. `main.rs`에 있는 로직은 integration test가 닿지 못합니다. Rust 프로젝트가 `main.rs`를 몇 줄로 두고 나머지를 `lib.rs`에 두는 이유입니다.
+  en: |-
+    It does not compile. The error is on line 1 of `tests/cli.rs`.
+
+    ```text
+    error[E0432]: unresolved import `greeter`
+     --> tests/cli.rs:1:5
+      |
+    1 | use greeter::greeting;
+      |     ^^^^^^^ use of unresolved module or unlinked crate `greeter`
+    ```
+
+    The error is not "`greeting` is private" but "there is no crate called `greeter`". This package has only `src/main.rs`, which means a single binary crate. A binary crate becomes an executable and nothing more; other crates cannot bring it in with `use`. Adding `pub` changes nothing.
+
+    | What the package has | `use greeter::...` from `tests/` |
+    |---|---|
+    | only `src/main.rs` | fails. There is no library crate to import from |
+    | `src/lib.rs` and `src/main.rs` | works. It imports the `pub` items of `src/lib.rs` |
+
+    The fix is to move `greeting` to `src/lib.rs`.
+
+    ```rust
+    // src/lib.rs
+    pub fn greeting(name: &str) -> String {
+        format!("Hello, {name}!")
+    }
+    ```
+
+    ```rust
+    // src/main.rs
+    use greeter::greeting;
+
+    fn main() {
+        println!("{}", greeting("Ferris"));
+    }
+    ```
+
+    With that, `tests/cli.rs` passes without a single character changed. `main.rs` too becomes a crate that uses the `greeter` library from outside, exactly like `tests/`.
+
+    Think of this when `main.rs` grows in a review. Logic in `main.rs` is out of reach of integration tests. It is why Rust projects keep `main.rs` to a few lines and put the rest in `lib.rs`.

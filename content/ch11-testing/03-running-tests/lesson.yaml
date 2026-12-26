@@ -1,0 +1,15 @@
+id: ch11-running-tests
+title:
+  ko: 어떤 테스트가 실행되었는가
+  en: Which tests actually ran
+book:
+  section: "11.2"
+  url: https://doc.rust-lang.org/book/ch11-02-running-tests.html
+probes:
+  - rt-probe-filter
+problems:
+  - rt-tests-filter-module
+  - rt-tests-no-match
+  - rt-tests-ignored
+  - rt-tests-ignored-flag
+  - rt-tests-include-ignored

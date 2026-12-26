@@ -1,0 +1,121 @@
+id: pr-tests-wrong-reason
+kind: tests
+title:
+  ko: 어떤 panic이든 통과하는 테스트
+  en: A test that any panic satisfies
+prompt:
+  ko: |-
+    `average`는 점수가 100개를 넘으면 `"too many scores"`로 panic합니다. 빈 list에 대해서는 따로 정한 것이 없습니다. `cargo test`를 실행하면 네 테스트가 각각 어떻게 되는지 고르세요.
+  en: |-
+    `average` panics with `"too many scores"` when there are more than 100 scores. Nothing was decided about an empty list. Decide what happens to each of the four tests under `cargo test`.
+notes:
+  ko: |-
+    - `[1; 101]`은 `1`이 101개 든 배열입니다.
+    - `#[should_panic(expected = "...")]`는 panic 메시지에 그 글이 들어 있어야 통과합니다.
+  en: |-
+    - `[1; 101]` is an array of 101 ones.
+    - `#[should_panic(expected = "...")]` passes only if the panic message contains that text.
+code: |
+  pub fn average(scores: &[usize]) -> usize {
+      if scores.len() > 100 {
+          panic!("too many scores: {}", scores.len());
+      }
+      let mut sum = 0;
+      for score in scores {
+          sum += score;
+      }
+      sum / scores.len()
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      #[test]
+      #[should_panic]
+      fn long_list() {
+          average(&[1; 101]);
+      }
+
+      #[test]
+      #[should_panic]
+      fn empty_list() {
+          average(&[]);
+      }
+
+      #[test]
+      #[should_panic(expected = "too many scores")]
+      fn long_list_message() {
+          average(&[1; 101]);
+      }
+
+      #[test]
+      #[should_panic(expected = "too many scores")]
+      fn empty_list_message() {
+          average(&[]);
+      }
+  }
+expect:
+  - test: tests::long_list
+    outcome: pass
+  - test: tests::empty_list
+    outcome: pass
+  - test: tests::long_list_message
+    outcome: pass
+  - test: tests::empty_list_message
+    outcome: fail
+explain:
+  ko: |-
+    | 테스트 | panic한 곳 | panic 메시지 | 결과 |
+    |---|---|---|---|
+    | `long_list` | 3번째 줄 | `too many scores: 101` | 통과 |
+    | `empty_list` | **9번째 줄** | `attempt to divide by zero` | 통과 |
+    | `long_list_message` | 3번째 줄 | `too many scores: 101` | 통과 |
+    | `empty_list_message` | 9번째 줄 | `attempt to divide by zero` | **실패** |
+
+    빈 list를 넘기면 2번째 줄의 검사는 지나가고, 9번째 줄에서 `sum / 0`을 계산하다가 panic합니다. 누가 정한 동작이 아니라 버그입니다.
+
+    `empty_list`는 그 버그 **덕분에** 통과합니다. `#[should_panic]`은 "어디선가 panic이 났다"만 확인하기 때문입니다. `cargo test`의 출력에는 `ok`라고만 나오므로, 읽는 사람은 "빈 list를 거절하는 처리가 있고 테스트도 있구나"라고 받아들이게 됩니다.
+
+    `expected`를 붙인 `empty_list_message`는 같은 호출인데 실패합니다. 출력이 두 메시지를 나란히 보여 줍니다.
+
+    ```text
+    thread 'tests::empty_list_message' panicked at src/lib.rs:9:5:
+    attempt to divide by zero
+    note: panic did not contain expected string
+          panic message: "attempt to divide by zero"
+     expected substring: "too many scores"
+    ```
+
+    이 실패가 원하는 결과입니다. 테스트가 "의도한 거절이 아니다"라는 사실을 드러냈습니다.
+
+    `expected`는 메시지 전체가 아니라 그 안에 들어 있어야 하는 글입니다. 실제 메시지는 `too many scores: 101`이지만 `too many scores`만 적은 `long_list_message`가 통과합니다. 숫자처럼 바뀌는 부분은 빼고, 이 panic을 다른 panic과 구별해 주는 부분만 적습니다.
+
+    빈 list를 어떻게 할지는 정해야 할 일입니다. 거절하기로 한다면 검사를 더하고 그 메시지를 `expected`로 확인합니다. 호출하는 쪽이 대처할 수 있어야 한다면 `Option<usize>`나 `Result`를 돌려주는 쪽이 맞습니다.
+  en: |-
+    | Test | Where it panicked | Panic message | Result |
+    |---|---|---|---|
+    | `long_list` | line 3 | `too many scores: 101` | passes |
+    | `empty_list` | **line 9** | `attempt to divide by zero` | passes |
+    | `long_list_message` | line 3 | `too many scores: 101` | passes |
+    | `empty_list_message` | line 9 | `attempt to divide by zero` | **fails** |
+
+    An empty list gets past the check on line 2 and panics on line 9 while computing `sum / 0`. Nobody decided on that behaviour; it is a bug.
+
+    `empty_list` passes **thanks to** that bug, because `#[should_panic]` only checks that a panic happened somewhere. The output of `cargo test` says just `ok`, so the reader takes it as "empty lists are rejected, and there is a test for it".
+
+    `empty_list_message`, with `expected`, makes the same call and fails. The output shows the two messages side by side.
+
+    ```text
+    thread 'tests::empty_list_message' panicked at src/lib.rs:9:5:
+    attempt to divide by zero
+    note: panic did not contain expected string
+          panic message: "attempt to divide by zero"
+     expected substring: "too many scores"
+    ```
+
+    This failure is the result you want. The test has exposed that this is not the intended rejection.
+
+    `expected` is not the whole message but text the message must contain. The actual message is `too many scores: 101`, and `long_list_message`, which writes only `too many scores`, passes. Leave out parts that vary, such as numbers, and write the part that tells this panic from others.
+
+    What to do with an empty list is a decision to make. If it is to be rejected, add a check and test its message with `expected`. If the caller should be able to deal with it, returning an `Option<usize>` or a `Result` is the right shape.

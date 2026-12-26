@@ -1,0 +1,144 @@
+id: org-tests-select-target
+kind: tests
+title:
+  ko: "--test checkout의 초록색"
+  en: "The green of --test checkout"
+prompt:
+  ko: |-
+    앞 문제와 같은 package입니다. 동료가 "`cargo test --test checkout` 돌렸고 통과했어요"라고 합니다. 이 명령에서 다섯 테스트가 각각 어떻게 되는지 고르세요.
+  en: |-
+    The same package as in the previous problem. A colleague says "I ran `cargo test --test checkout` and it passed". Decide what happens to each of the five tests under that command.
+args: [--test, checkout]
+files:
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "pricing"
+      version = "0.1.0"
+      edition = "2024"
+  - path: src/lib.rs
+    code: |
+      pub fn total(prices: &[u32], coupon: u32) -> u32 {
+          apply_coupon(subtotal(prices), coupon)
+      }
+
+      fn subtotal(prices: &[u32]) -> u32 {
+          let mut sum = 0;
+          for price in prices {
+              sum += price;
+          }
+          sum
+      }
+
+      fn apply_coupon(sum: u32, coupon: u32) -> u32 {
+          if coupon > sum { 0 } else { sum - coupon }
+      }
+
+      #[cfg(test)]
+      mod tests {
+          use super::*;
+
+          #[test]
+          fn subtotal_adds() {
+              assert_eq!(subtotal(&[1000, 500]), 1500);
+          }
+
+          #[test]
+          fn coupon_larger_than_sum() {
+              assert_eq!(apply_coupon(500, 800), 300);
+          }
+      }
+  - path: tests/checkout.rs
+    code: |
+      use pricing::total;
+
+      #[test]
+      fn total_with_coupon() {
+          assert_eq!(total(&[1000, 500], 300), 1200);
+      }
+
+      #[test]
+      fn total_without_coupon() {
+          assert_eq!(total(&[1000, 500], 0), 1500);
+      }
+  - path: tests/refunds.rs
+    code: |
+      use pricing::total;
+
+      #[test]
+      fn coupon_never_goes_negative() {
+          assert_eq!(total(&[500], 800), 0);
+      }
+expect:
+  - file: src/lib.rs
+    test: tests::subtotal_adds
+    outcome: skip
+  - file: src/lib.rs
+    test: tests::coupon_larger_than_sum
+    outcome: skip
+  - file: tests/checkout.rs
+    test: total_with_coupon
+    outcome: pass
+  - file: tests/checkout.rs
+    test: total_without_coupon
+    outcome: pass
+  - file: tests/refunds.rs
+    test: coupon_never_goes_negative
+    outcome: skip
+explain:
+  ko: |-
+    `--test checkout`은 `tests/checkout.rs` 하나만 실행합니다.
+
+    | 테스트 | 결과 |
+    |---|---|
+    | `src/lib.rs` `tests::subtotal_adds` | 실행 안 됨 |
+    | `src/lib.rs` `tests::coupon_larger_than_sum` | 실행 안 됨 |
+    | `tests/checkout.rs` `total_with_coupon` | 통과 |
+    | `tests/checkout.rs` `total_without_coupon` | 통과 |
+    | `tests/refunds.rs` `coupon_never_goes_negative` | 실행 안 됨 |
+
+    ```text
+         Running tests/checkout.rs (target/debug/deps/checkout-<hash>)
+
+    running 2 tests
+    test total_with_coupon ... ok
+    test total_without_coupon ... ok
+
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+    ```
+
+    동료의 말은 사실입니다. 통과했습니다. 그런데 앞 문제에서 실패한 `tests::coupon_larger_than_sum`은 이 실행에 들어 있지 않습니다. 실패하는 테스트가 있는 package가 초록색으로 보고되었습니다.
+
+    결과 줄을 보세요. **`0 filtered out`입니다.** 이름 필터로 테스트를 걸러 냈을 때는 `filtered out`의 숫자가 빠진 테스트를 알려 주었습니다. 대상을 고른 경우에는 그 흔적도 없습니다. 결과 줄은 실행 파일 하나에 대한 것이고, `tests/checkout.rs`의 테스트 둘은 모두 실행되었기 때문입니다. 다른 대상은 언급되지 않습니다.
+
+    이 실행이 일부라는 것을 알려 주는 것은 `Running` 줄뿐입니다. `Running unittests src/lib.rs`와 `Running tests/refunds.rs`가 없습니다.
+
+    `--test`는 고치고 있는 파일의 테스트를 빨리 돌려 볼 때 씁니다. "통과했다"는 보고를 받으면 어떤 명령의 결과인지부터 확인합니다.
+  en: |-
+    `--test checkout` runs `tests/checkout.rs` and nothing else.
+
+    | Test | Result |
+    |---|---|
+    | `src/lib.rs` `tests::subtotal_adds` | not run |
+    | `src/lib.rs` `tests::coupon_larger_than_sum` | not run |
+    | `tests/checkout.rs` `total_with_coupon` | passes |
+    | `tests/checkout.rs` `total_without_coupon` | passes |
+    | `tests/refunds.rs` `coupon_never_goes_negative` | not run |
+
+    ```text
+         Running tests/checkout.rs (target/debug/deps/checkout-<hash>)
+
+    running 2 tests
+    test total_with_coupon ... ok
+    test total_without_coupon ... ok
+
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+    ```
+
+    What the colleague said is true. It passed. But `tests::coupon_larger_than_sum`, which failed in the previous problem, is not part of this run. A package with a failing test was reported green.
+
+    Look at the result line: **`0 filtered out`**. When tests were left out by a name filter, the `filtered out` number told you about them. When a target is chosen, not even that trace exists. The result line is about one test binary, and both tests of `tests/checkout.rs` ran. Other targets are not mentioned.
+
+    The only thing that shows this run is partial is the `Running` lines. `Running unittests src/lib.rs` and `Running tests/refunds.rs` are missing.
+
+    `--test` is for quickly running the tests of the file you are working on. When someone reports "it passed", first find out which command produced that result.
