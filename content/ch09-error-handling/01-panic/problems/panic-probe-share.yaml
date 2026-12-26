@@ -1,0 +1,101 @@
+id: panic-probe-share
+kind: panic
+title:
+  ko: 똑같이 나누기
+  en: Sharing equally
+prompt:
+  ko: |-
+    `share`는 금액을 사람 수로 나눕니다. `INPUT` 자리에 아래 값을 넣었을 때 **panic하는 입력을 모두** 고르세요.
+  en: |-
+    `share` divides an amount by a number of people. Select **every input that panics** when substituted for `INPUT`.
+notes:
+  ko: |-
+    - `i32::MIN`은 `i32`의 가장 작은 값인 -2,147,483,648입니다. 가장 큰 값은 2,147,483,647입니다.
+  en: |-
+    - `i32::MIN` is the smallest `i32`, -2,147,483,648. The largest is 2,147,483,647.
+code: |
+  fn share(total: i32, people: i32) -> i32 {
+      total / people
+  }
+
+  fn main() {
+      println!("{}", share({{INPUT}}));
+  }
+cases:
+  - id: even
+    input: "100, 4"
+    panics: false
+  - id: no-people
+    input: "100, 0"
+    panics: true
+  - id: no-money
+    input: "0, 5"
+    panics: false
+  - id: odd
+    input: "7, 2"
+    panics: false
+  - id: negative
+    input: "-7, 2"
+    panics: false
+  - id: min-by-minus-one
+    input: "i32::MIN, -1"
+    panics: true
+explain:
+  ko: |-
+    | 입력 | 결과 |
+    |---|---|
+    | `100, 4` | 25 |
+    | `100, 0` | panic. "attempt to divide by zero" |
+    | `0, 5` | 0 |
+    | `7, 2` | 3 |
+    | `-7, 2` | -3 |
+    | `i32::MIN, -1` | panic. "attempt to divide with overflow" |
+
+    정수를 0으로 나누면 panic합니다. 돌려줄 수 있는 `i32` 값이 없기 때문입니다. 0을 나누는 것은 문제가 없습니다. `0 / 5`는 0입니다.
+
+    마지막 입력은 0이 없는데도 panic합니다. -2,147,483,648을 -1로 나누면 2,147,483,648이 되어야 하는데, `i32`의 최댓값은 2,147,483,647입니다. 결과를 담을 수 없습니다.
+
+    이 두 panic은 **release build에서도 일어납니다.** 3장에서 본 덧셈, 뺄셈, 곱셈의 overflow는 release에서 조용히 넘어가지만, 나눗셈은 어느 build에서나 panic합니다.
+
+    정수 나눗셈은 나머지를 버립니다. `7 / 2`는 3이고 `-7 / 2`는 -3입니다. 0에 가까운 쪽으로 버립니다. Python의 `-7 // 2`는 -4입니다. 작은 쪽으로 내립니다.
+
+    이 함수에서 panic하는 줄은 2번째 줄이지만, 0을 만든 곳은 `share`를 부른 쪽입니다. 사람 수가 사용자 입력이나 목록의 길이에서 온다면 0이 될 수 있습니다. 호출한 쪽이 다루게 하려면 `checked_div`를 씁니다.
+
+    ```rust
+    fn share(total: i32, people: i32) -> Option<i32> {
+        total.checked_div(people)
+    }
+    ```
+
+    `checked_div`는 위의 두 경우에 모두 `None`을 돌려줍니다.
+
+    실수 나눗셈은 다릅니다. `1.0 / 0.0`은 panic하지 않고 `inf`가 됩니다. Python은 실수도 `ZeroDivisionError`를 냅니다.
+  en: |-
+    | Input | Result |
+    |---|---|
+    | `100, 4` | 25 |
+    | `100, 0` | panic: "attempt to divide by zero" |
+    | `0, 5` | 0 |
+    | `7, 2` | 3 |
+    | `-7, 2` | -3 |
+    | `i32::MIN, -1` | panic: "attempt to divide with overflow" |
+
+    Dividing an integer by 0 panics, because there is no `i32` value to return. Dividing 0 itself is fine: `0 / 5` is 0.
+
+    The last input panics with no 0 in sight. -2,147,483,648 divided by -1 should be 2,147,483,648, and the largest `i32` is 2,147,483,647. The result does not fit.
+
+    These two panics **happen in a release build too.** The overflow of addition, subtraction and multiplication from chapter 3 passes silently in release, but division panics in every build.
+
+    Integer division drops the remainder. `7 / 2` is 3 and `-7 / 2` is -3: it rounds toward 0. Python's `-7 // 2` is -4: it rounds down.
+
+    The line that panics here is line 2, but the 0 was made by whoever called `share`. If the number of people comes from user input or from the length of a list, it can be 0. To let the caller deal with it, use `checked_div`.
+
+    ```rust
+    fn share(total: i32, people: i32) -> Option<i32> {
+        total.checked_div(people)
+    }
+    ```
+
+    `checked_div` returns `None` in both of the cases above.
+
+    Float division is different. `1.0 / 0.0` does not panic; it is `inf`. Python raises `ZeroDivisionError` for floats as well.

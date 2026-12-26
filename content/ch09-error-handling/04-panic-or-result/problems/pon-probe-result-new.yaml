@@ -1,0 +1,73 @@
+id: pon-probe-result-new
+kind: compile
+title:
+  ko: 확인하는 new
+  en: A new that checks
+prompt:
+  ko: |-
+    `Percent::new`는 값이 100 이하인지 확인합니다. `main`은 50으로 `Percent`를 만들어 그 값을 출력하려 합니다. 이 코드는 컴파일될까요? 컴파일되지 않는다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `Percent::new` checks that the value is at most 100. `main` makes a `Percent` from 50 and tries to print its value. Does this code compile? If not, pick the line rustc points at.
+code: |
+  struct Percent {
+      value: u32,
+  }
+
+  impl Percent {
+      fn new(value: u32) -> Result<Percent, String> {
+          if value > 100 {
+              return Err(format!("{value} is over 100"));
+          }
+          Ok(Percent { value })
+      }
+
+      fn value(&self) -> u32 {
+          self.value
+      }
+  }
+
+  fn main() {
+      let half = Percent::new(50);
+      println!("{}", half.value());
+  }
+expect:
+  compiles: false
+  error: E0599
+  line: 20
+explain:
+  ko: |-
+    **컴파일되지 않습니다.** rustc는 20번째 줄을 가리키며 E0599 "no method named `value` found for enum `Result`"라고 알립니다.
+
+    `half`는 `Percent`가 아니라 `Result<Percent, String>`입니다. `value`는 `Percent`의 method이고 `Result`에는 그런 method가 없습니다.
+
+    50은 100 이하이므로 `new`는 반드시 성공합니다. 그래도 타입은 바뀌지 않습니다. `new`의 반환 타입은 넣은 값과 상관없이 `Result`이고, 호출한 쪽은 `Err`인 경우에 무엇을 할지 **적어야만** `Percent`를 꺼낼 수 있습니다.
+
+    Python에서 같은 일을 하는 class는 `__init__`에서 `raise ValueError`를 합니다. `Percent(50)`은 바로 객체를 돌려주고, 실패할 수 있다는 것은 호출하는 줄에 보이지 않습니다. `Percent(user_input)`이라고 쓴 사람이 `try`를 잊어도 코드는 실행됩니다.
+
+    여기서 꺼내는 방법은 값이 어디서 왔는지에 따라 달라집니다.
+
+    | 값이 온 곳 | 코드 |
+    |---|---|
+    | 코드에 적힌 50 | `Percent::new(50).expect("50 is at most 100")` |
+    | 사용자 입력 | `match Percent::new(input) { Ok(p) => ..., Err(message) => ... }` |
+    | 다른 `Result`를 돌려주는 함수 안 | `Percent::new(input)?` |
+
+    첫 줄의 `expect`는 괜찮습니다. 50이 코드에 적혀 있고, 왜 실패할 수 없는지가 메시지에 있습니다. `input`이 바깥에서 온 값인데 같은 `expect`를 쓰면 버그입니다. 두 줄은 모양이 같아서, 리뷰할 때는 괄호 안의 값이 어디서 왔는지를 봅니다.
+  en: |-
+    **It does not compile.** rustc points at line 20 with E0599, "no method named `value` found for enum `Result`".
+
+    `half` is not a `Percent`; it is a `Result<Percent, String>`. `value` is a method of `Percent`, and `Result` has no such method.
+
+    50 is at most 100, so `new` is certain to succeed. The type does not change for that. The return type of `new` is a `Result` whatever goes in, and the caller gets the `Percent` out **only by writing down** what to do in the `Err` case.
+
+    A Python class doing the same job raises `ValueError` in `__init__`. `Percent(50)` hands back the object directly, and nothing on the calling line shows that it can fail. Someone who writes `Percent(user_input)` and forgets the `try` still has code that runs.
+
+    How to take it out here depends on where the value came from.
+
+    | Where the value came from | Code |
+    |---|---|
+    | a 50 written in the code | `Percent::new(50).expect("50 is at most 100")` |
+    | user input | `match Percent::new(input) { Ok(p) => ..., Err(message) => ... }` |
+    | inside another function that returns a `Result` | `Percent::new(input)?` |
+
+    The `expect` in the first row is fine: the 50 is written in the code, and the message says why it cannot fail. The same `expect` on an `input` that came from outside is a bug. The two lines look alike, so in a review look at where the value in the brackets came from.

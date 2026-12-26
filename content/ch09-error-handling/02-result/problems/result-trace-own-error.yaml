@@ -1,0 +1,85 @@
+id: result-trace-own-error
+kind: trace
+title:
+  ko: 나이 읽기
+  en: Reading an age
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+notes:
+  ko: |-
+    - `text.trim()`은 앞뒤 빈칸을 뗀 `&str`을 돌려줍니다.
+    - `u32`는 0 이상의 정수입니다.
+  en: |-
+    - `text.trim()` returns a `&str` with the surrounding spaces removed.
+    - A `u32` is an integer of 0 or more.
+code: |
+  enum AgeError {
+      NotANumber,
+      TooOld(u32),
+  }
+
+  fn parse_age(text: &str) -> Result<u32, AgeError> {
+      let age = match text.trim().parse::<u32>() {
+          Ok(n) => n,
+          Err(_) => return Err(AgeError::NotANumber),
+      };
+      if age > 150 {
+          return Err(AgeError::TooOld(age));
+      }
+      Ok(age)
+  }
+
+  fn main() {
+      for text in ["42", " 7 ", "200", "-1", "abc"] {
+          match parse_age(text) {
+              Ok(age) => println!("age {age}"),
+              Err(AgeError::TooOld(n)) => println!("{n} is too old"),
+              Err(AgeError::NotANumber) => println!("not a number"),
+          }
+      }
+  }
+expect:
+  stdout: |
+    age 42
+    age 7
+    200 is too old
+    not a number
+    not a number
+explain:
+  ko: |-
+    | 입력 | `parse::<u32>()` | `parse_age`가 돌려주는 값 |
+    |---|---|---|
+    | `"42"` | `Ok(42)` | `Ok(42)` |
+    | `" 7 "` | `Ok(7)`. `trim()`이 빈칸을 뗐다 | `Ok(7)` |
+    | `"200"` | `Ok(200)` | `Err(AgeError::TooOld(200))` |
+    | `"-1"` | `Err`. `u32`는 음수를 담지 못한다 | `Err(AgeError::NotANumber)` |
+    | `"abc"` | `Err` | `Err(AgeError::NotANumber)` |
+
+    `"200"`은 숫자로 읽히지만 나이로는 받아들이지 않습니다. 숫자로 읽는 것과 값이 맞는지 확인하는 것은 서로 다른 단계이고, 둘 다 실패할 수 있습니다. `parse_age`는 두 실패를 enum의 variant 두 개로 나눠서 돌려줍니다.
+
+    7번째 줄부터 10번째 줄은 `Result`를 풀어서 계속 진행하는 흔한 모양입니다. `Ok`면 값을 꺼내 `age`에 넣고, `Err`면 `return`으로 함수를 끝냅니다. `return`의 타입은 `panic!`과 같은 이유로 어떤 arm에나 맞습니다.
+
+    에러 타입이 enum이면 호출한 쪽이 **종류마다 다르게** 처리할 수 있습니다. `main`의 `match`는 `TooOld`에서는 값을 꺼내 보여 주고, `NotANumber`에서는 다른 메시지를 냅니다. variant 안에 데이터를 넣을 수 있으므로 `TooOld(200)`처럼 무엇이 문제였는지도 함께 전달됩니다.
+
+    `"-1"`이 "not a number"로 나오는 것은 이 설계의 약점입니다. 사용자가 보기에 -1은 숫자입니다. `u32`로 읽었기 때문에 음수가 "숫자가 아님"과 구분되지 않았습니다. `i64`로 읽은 뒤에 범위를 확인하면 `Negative` 같은 variant를 따로 둘 수 있습니다. 에러 메시지가 사용자에게 보인다면 리뷰에서 짚을 만한 점입니다.
+
+    `main`의 `match`에는 `_` arm이 없습니다. `AgeError`에 variant를 추가하면 이 `match`가 컴파일되지 않고, 새 실패를 어떻게 보여 줄지 정하도록 강제합니다.
+  en: |-
+    | Input | `parse::<u32>()` | What `parse_age` returns |
+    |---|---|---|
+    | `"42"` | `Ok(42)` | `Ok(42)` |
+    | `" 7 "` | `Ok(7)`: `trim()` removed the spaces | `Ok(7)` |
+    | `"200"` | `Ok(200)` | `Err(AgeError::TooOld(200))` |
+    | `"-1"` | `Err`: a `u32` cannot hold a negative | `Err(AgeError::NotANumber)` |
+    | `"abc"` | `Err` | `Err(AgeError::NotANumber)` |
+
+    `"200"` reads as a number and is not accepted as an age. Reading a number and checking that the value is acceptable are separate steps, and either can fail. `parse_age` returns the two failures as two variants of an enum.
+
+    Lines 7 to 10 are a common shape for unpacking a `Result` and carrying on. On `Ok` the value is taken out into `age`; on `Err` a `return` ends the function. The `return` fits in any arm for the same reason `panic!` does.
+
+    With an enum as the error type the caller can handle **each kind differently**. The `match` in `main` takes the value out of `TooOld` and shows it, and prints a different message for `NotANumber`. A variant can hold data, so what was wrong travels along too, as in `TooOld(200)`.
+
+    `"-1"` coming out as "not a number" is a weakness of this design. To a user, -1 is a number. Because it was read as a `u32`, a negative could not be told from "not a number". Reading it as an `i64` and then checking the range would allow a separate variant such as `Negative`. If the message is shown to users, that is worth raising in a review.
+
+    The `match` in `main` has no `_` arm. Add a variant to `AgeError` and this `match` stops compiling, forcing a decision on how the new failure is shown.

@@ -1,0 +1,175 @@
+id: errs-lab-compare-error-type
+kind: compare
+title:
+  ko: 실패의 종류에 따라 다르게 움직이기
+  en: Acting differently per kind of failure
+prompt:
+  ko: |-
+    동기화 작업이 `fetch`로 항목을 하나씩 가져옵니다. 예제에서는 `fetch`가 `id`에 따라 정해진 결과를 돌려주도록 간단히 만들었습니다. 요구사항은 다음과 같습니다.
+
+    - 시간 초과(timeout)면 나중에 다시 시도한다. 항목이 없으면 건너뛴다. **그 밖의 실패면 동기화 전체를 멈춘다.**
+    - 에러 메시지는 사용자 화면에도 보인다. 문구는 가끔 다듬어지고, 곧 여러 언어로 번역된다.
+    - 다음 분기에 "요청 한도 초과"라는 실패가 새로 추가된다. 이 경우는 잠시 기다렸다가 다시 시도해야 한다.
+
+    두 구현은 아래 데이터에서 같은 결과를 출력합니다. 이 요구사항에 맞는 쪽을 고르고 이유를 쓰세요.
+  en: |-
+    A sync job fetches items one at a time with `fetch`. For the example, `fetch` is simplified to return a fixed result for each `id`. The requirements are:
+
+    - On a timeout, try again later. When the item is not found, skip it. **On any other failure, stop the whole sync.**
+    - Error messages are also shown on the user's screen. The wording is polished from time to time and will soon be translated into several languages.
+    - Next quarter a new failure, "rate limit exceeded", is added. In that case the job must wait a while and try again.
+
+    Both implementations print the same result on the data below. Pick the one that fits these requirements and say why.
+notes:
+  ko: |-
+    - `message.contains("timeout")`은 `message` 안에 `timeout`이라는 글자가 들어 있으면 `true`입니다.
+  en: |-
+    - `message.contains("timeout")` is `true` when the text `timeout` appears inside `message`.
+variants:
+  - id: A
+    code: |
+      fn fetch(id: u32) -> Result<String, String> {
+          match id {
+              1 => Ok(String::from("report")),
+              2 => Err(String::from("timeout while fetching item 2")),
+              3 => Err(String::from("item 3 not found")),
+              _ => Err(String::from("server error")),
+          }
+      }
+
+      fn sync(id: u32) {
+          match fetch(id) {
+              Ok(body) => println!("saved {body}"),
+              Err(message) => {
+                  if message.contains("timeout") {
+                      println!("retry later");
+                  } else if message.contains("not found") {
+                      println!("skip");
+                  } else {
+                      println!("stop");
+                  }
+              }
+          }
+      }
+
+      fn main() {
+          for id in [1, 2, 3, 4] {
+              sync(id);
+          }
+      }
+  - id: B
+    code: |
+      enum FetchError {
+          Timeout,
+          NotFound,
+          Server,
+      }
+
+      fn fetch(id: u32) -> Result<String, FetchError> {
+          match id {
+              1 => Ok(String::from("report")),
+              2 => Err(FetchError::Timeout),
+              3 => Err(FetchError::NotFound),
+              _ => Err(FetchError::Server),
+          }
+      }
+
+      fn sync(id: u32) {
+          match fetch(id) {
+              Ok(body) => println!("saved {body}"),
+              Err(FetchError::Timeout) => println!("retry later"),
+              Err(FetchError::NotFound) => println!("skip"),
+              Err(FetchError::Server) => println!("stop"),
+          }
+      }
+
+      fn main() {
+          for id in [1, 2, 3, 4] {
+              sync(id);
+          }
+      }
+expect:
+  stdout: |
+    saved report
+    retry later
+    skip
+    stop
+best: B
+rubric:
+  - id: a-decides-by-text
+    point:
+      ko: |-
+        A의 `sync`는 메시지 안에 `timeout`, `not found`라는 글자가 있는지로 실패의 종류를 정한다. 메시지는 사람에게 보여 주려고 쓴 글이고, 요구사항에 따르면 다듬어지고 번역된다. 문구가 `timed out`으로 바뀌거나 한국어가 되면 `contains("timeout")`은 거짓이 되고, 시간 초과가 "그 밖의 실패"로 떨어져 동기화 전체가 멈춘다.
+      en: |-
+        A's `sync` decides the kind of failure by whether the text `timeout` or `not found` appears in the message. A message is text written for people, and by the requirements it gets polished and translated. Once the wording becomes `timed out`, or Korean, `contains("timeout")` is false, a timeout falls into "any other failure", and the whole sync stops.
+  - id: a-breaks-silently
+    point:
+      ko: |-
+        A에서 그 변화는 컴파일 에러도 warning도 내지 않는다. `fetch`의 문구를 고친 사람은 `sync`가 그 글자에 기대고 있다는 것을 알 방법이 없다. 테스트가 옛 문구로 쓰여 있으면 테스트도 통과한다.
+      en: |-
+        In A that change produces no compile error and no warning. Whoever edits the wording in `fetch` has no way of knowing that `sync` leans on those letters. If the tests were written with the old wording, they pass too.
+  - id: b-kinds-are-in-the-type
+    point:
+      ko: |-
+        B는 실패의 종류가 enum의 variant다. `sync`는 variant로 `match`하므로 사용자에게 보이는 문구와 무관하다. variant 이름을 바꾸면 `sync`가 컴파일되지 않아서 고칠 곳을 rustc가 알려 준다.
+      en: |-
+        In B the kinds of failure are the variants of an enum. `sync` matches on variants, so it is independent of the wording shown to users. Rename a variant and `sync` stops compiling, so rustc points out what to fix.
+  - id: b-new-kind-is-forced
+    point:
+      ko: |-
+        "요청 한도 초과"를 추가할 때, B에서는 `FetchError`에 variant를 더하는 순간 `sync`의 `match`가 컴파일되지 않는다. `_` arm이 없기 때문이다. 어떻게 처리할지 정해야만 빌드된다. A에서는 새 메시지가 마지막 `else`로 떨어져서 조용히 "stop"이 되고, 요구사항인 "기다렸다가 다시 시도"와 다르게 동작한다.
+      en: |-
+        When "rate limit exceeded" is added, in B the `match` in `sync` stops compiling the moment a variant is added to `FetchError`, because there is no `_` arm. It builds only once someone decides how to handle it. In A the new message falls into the final `else` and quietly becomes "stop", which is not the required "wait and try again".
+  - id: substring-can-match-by-accident
+    core: false
+    point:
+      ko: |-
+        A의 `contains("not found")`는 다른 실패의 메시지에 같은 글자가 들어 있어도 참이 된다. 예를 들어 `server error: handler not found`는 건너뛰기로 처리되어, 멈춰야 할 실패가 무시된다.
+      en: |-
+        A's `contains("not found")` is true for the message of some other failure that happens to contain the same letters. For example `server error: handler not found` would be treated as a skip, and a failure that should stop the sync is ignored.
+  - id: message-is-made-separately
+    core: false
+    point:
+      ko: |-
+        B에서도 사용자에게 보여 줄 문구는 필요하다. variant를 문구로 바꾸는 일은 화면에 보여 주는 쪽에서 따로 하면 되고, 그래야 번역도 한곳에서 한다. 종류를 정하는 일과 문구를 만드는 일이 분리된다.
+      en: |-
+        B needs wording to show users as well. Turning a variant into wording can be done separately, by the code that shows it on screen, which also keeps the translation in one place. Deciding the kind and producing the wording become separate jobs.
+explain:
+  ko: |-
+    **B가 맞습니다.** A는 사람에게 보여 줄 글자로 프로그램의 동작을 정합니다.
+
+    두 구현은 지금은 완전히 같게 동작합니다. 갈리는 것은 **코드가 바뀔 때**입니다.
+
+    | 일어나는 변화 | A | B |
+    |---|---|---|
+    | 문구를 `timed out`으로 다듬는다 | 시간 초과가 "stop"이 된다. 에러 없음 | 영향 없다 |
+    | 메시지를 번역한다 | 모든 실패가 "stop"이 된다. 에러 없음 | 영향 없다 |
+    | "요청 한도 초과"를 추가한다 | "stop"이 된다. 에러 없음 | `sync`가 컴파일되지 않는다 |
+    | variant나 종류의 이름을 바꾼다 | 해당 없음 | `sync`가 컴파일되지 않는다 |
+
+    A의 칸에는 "에러 없음"이 반복됩니다. 이것이 문제의 핵심입니다. A에서 `fetch`와 `sync`는 **문자열의 내용**이라는, rustc가 보지 못하는 약속으로 이어져 있습니다. 한쪽을 고친 사람에게 다른 쪽을 알려 줄 것이 없습니다.
+
+    B에서는 그 약속이 타입입니다. `Err(FetchError::Timeout)`은 `FetchError`에 `Timeout`이 있을 때만 컴파일됩니다. 그리고 `sync`의 `match`에 `_` arm이 없어서, variant가 늘어나면 다뤄지지 않은 경우가 컴파일 에러가 됩니다. 6장에서 본 exhaustive `match`가 에러 처리에서 하는 일입니다.
+
+    A의 마지막 `else`는 `_`와 같은 역할을 합니다. "모르는 실패는 멈춘다"는 지금은 안전한 선택이지만, 새 실패가 추가될 때 아무도 그 `else`를 다시 보지 않게 만듭니다.
+
+    `String` 에러가 언제나 틀린 것은 아닙니다. 호출한 쪽이 메시지를 **보여 주기만** 한다면 `String`으로 충분합니다. 호출한 쪽이 실패의 종류에 따라 **다르게 움직여야** 하는 순간부터 enum이 필요합니다. 리뷰에서 `message.contains(...)`나 `message == "..."`로 갈라지는 코드를 보면 그 순간이 이미 지났다는 신호입니다.
+  en: |-
+    **B is right.** A decides what the program does from text meant for people to read.
+
+    The two implementations behave exactly alike today. They part ways **when the code changes.**
+
+    | A change that happens | A | B |
+    |---|---|---|
+    | the wording is polished to `timed out` | a timeout becomes "stop", with no error | unaffected |
+    | the messages are translated | every failure becomes "stop", with no error | unaffected |
+    | "rate limit exceeded" is added | it becomes "stop", with no error | `sync` does not compile |
+    | a variant or kind is renamed | does not apply | `sync` does not compile |
+
+    "With no error" keeps repeating in A's column, and that is the heart of it. In A, `fetch` and `sync` are joined by an agreement rustc cannot see: **the contents of a string**. Nothing tells the person who edits one side about the other.
+
+    In B that agreement is a type. `Err(FetchError::Timeout)` compiles only while `FetchError` has a `Timeout`. And since the `match` in `sync` has no `_` arm, an added variant makes the unhandled case a compile error. This is the exhaustive `match` of chapter 6 at work in error handling.
+
+    The final `else` in A plays the part of a `_`. "Stop on an unknown failure" is a safe choice today, and it is also what makes sure nobody looks at that `else` again when a new failure is added.
+
+    A `String` error is not always wrong. If the caller **only shows** the message, a `String` is enough. From the moment the caller has to **act differently** per kind of failure, an enum is needed. In a review, code that branches on `message.contains(...)` or `message == "..."` is a sign that the moment has already passed.

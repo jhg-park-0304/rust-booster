@@ -1,0 +1,70 @@
+id: result-trace-parse
+kind: trace
+title:
+  ko: 읽을 수 있는 숫자만 더하기
+  en: Adding up what parses
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+notes:
+  ko: |-
+    - `text.parse::<i32>()`는 `text`를 `i32`로 읽어서 `Result`로 돌려줍니다.
+    - `Err(_)`는 어떤 에러든 받는 pattern입니다.
+  en: |-
+    - `text.parse::<i32>()` reads `text` as an `i32` and returns a `Result`.
+    - `Err(_)` is a pattern that takes any error.
+code: |
+  fn main() {
+      let inputs = ["42", "-7", " 8", "3.5", "", "+5"];
+      let mut sum = 0;
+      let mut failed = 0;
+      for text in inputs {
+          match text.parse::<i32>() {
+              Ok(n) => sum += n,
+              Err(_) => failed += 1,
+          }
+      }
+      println!("{sum} {failed}");
+  }
+expect:
+  stdout: |
+    40 3
+explain:
+  ko: |-
+    | 입력 | `parse::<i32>()` | 이유 |
+    |---|---|---|
+    | `"42"` | `Ok(42)` | |
+    | `"-7"` | `Ok(-7)` | 부호는 받는다 |
+    | `" 8"` | `Err` | 앞에 빈칸이 있다 |
+    | `"3.5"` | `Err` | `i32`는 소수점을 받지 않는다 |
+    | `""` | `Err` | 빈 문자열 |
+    | `"+5"` | `Ok(5)` | `+` 부호도 받는다 |
+
+    성공한 값의 합은 42 - 7 + 5 = 40이고, 실패는 3개입니다.
+
+    틀리기 쉬운 것은 `" 8"`입니다. **`parse`는 빈칸을 무시하지 않습니다.** Python의 `int(" 8")`은 8을 돌려주므로, Python에서 옮긴 코드는 이 자리에서 조용히 달라집니다. 사용자 입력이나 파일의 한 줄에는 끝에 줄바꿈이나 빈칸이 붙어 있는 일이 흔하므로 `text.trim().parse::<i32>()`로 씁니다.
+
+    `"3.5"`는 3으로 잘리지 않고 실패합니다. `parse::<f64>()`로 읽으면 `Ok(3.5)`입니다. 무엇으로 읽을지는 `::<i32>`가 정합니다.
+
+    이 코드는 `match`로 두 경우를 모두 다뤘고, 실패한 개수를 세어 출력했습니다. 실패를 건너뛰되 **건너뛰었다는 사실은 남긴** 것입니다. `Err(_) => {}`라고 썼다면 출력은 `40`뿐이고, 입력 6개 중 3개가 버려졌다는 것을 아무도 알 수 없습니다.
+
+    에러 값에는 실패한 이유가 들어 있습니다. `" 8"`과 `"3.5"`는 `InvalidDigit`, `""`는 `Empty`입니다. 여기서는 `Err(_)`로 받아서 그 정보를 쓰지 않았습니다.
+  en: |-
+    | Input | `parse::<i32>()` | Why |
+    |---|---|---|
+    | `"42"` | `Ok(42)` | |
+    | `"-7"` | `Ok(-7)` | a sign is accepted |
+    | `" 8"` | `Err` | there is a space in front |
+    | `"3.5"` | `Err` | an `i32` takes no decimal point |
+    | `""` | `Err` | an empty string |
+    | `"+5"` | `Ok(5)` | a `+` sign is accepted too |
+
+    The successful values add up to 42 - 7 + 5 = 40, and there are 3 failures.
+
+    The easy one to get wrong is `" 8"`. **`parse` does not ignore spaces.** Python's `int(" 8")` returns 8, so code carried over from Python quietly changes behaviour here. User input and lines from a file commonly have a newline or a space on the end, so write `text.trim().parse::<i32>()`.
+
+    `"3.5"` fails; it is not cut down to 3. Read with `parse::<f64>()` it is `Ok(3.5)`. The `::<i32>` decides what to read it as.
+
+    This code handles both cases with `match`, and counts and prints the failures. It skips a failure but **keeps the fact that it skipped**. Written as `Err(_) => {}`, the output would be just `40`, and nobody could tell that 3 of the 6 inputs had been dropped.
+
+    The error value holds the reason for the failure: `InvalidDigit` for `" 8"` and `"3.5"`, `Empty` for `""`. Here it is received as `Err(_)` and that information goes unused.

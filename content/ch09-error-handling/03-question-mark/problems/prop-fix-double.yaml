@@ -1,0 +1,106 @@
+id: prop-fix-double
+kind: fix
+title:
+  ko: "?를 쓸 수 있게 고치기"
+  en: "Making the ? usable"
+prompt:
+  ko: |-
+    `double`은 문자열을 숫자로 읽어 두 배로 만듭니다. 읽지 못하면 `parse`의 에러를 호출한 쪽에 그대로 넘기려고 `?`를 썼습니다. 이 코드는 컴파일되지 않습니다. `?`는 그대로 두고 고쳐서 아래 내용이 출력되게 하세요. `main`은 바꾸지 않습니다.
+  en: |-
+    `double` reads a string as a number and doubles it. A `?` was used so that, when it cannot be read, the error from `parse` is handed to the caller as it is. This code does not compile. Keep the `?` and fix the code so that it prints the output below. Leave `main` as it is.
+notes:
+  ko: |-
+    - `parse::<u32>()`가 돌려주는 에러의 타입은 `std::num::ParseIntError`입니다.
+  en: |-
+    - The type of the error returned by `parse::<u32>()` is `std::num::ParseIntError`.
+code: |
+  fn double(text: &str) -> u32 {
+      let n = text.parse::<u32>()?;
+      n * 2
+  }
+
+  fn main() {
+      println!("{:?}", double("21"));
+      println!("{:?}", double("x"));
+  }
+starter:
+  error: E0277
+expect:
+  stdout: |
+    Ok(42)
+    Err(ParseIntError { kind: InvalidDigit })
+solution: |
+  use std::num::ParseIntError;
+
+  fn double(text: &str) -> Result<u32, ParseIntError> {
+      let n = text.parse::<u32>()?;
+      Ok(n * 2)
+  }
+
+  fn main() {
+      println!("{:?}", double("21"));
+      println!("{:?}", double("x"));
+  }
+require:
+  - pattern: 'text\.parse::<u32>\(\)\?'
+    message:
+      ko: "`text.parse::<u32>()?`의 `?`는 그대로 두세요."
+      en: "Keep the `?` in `text.parse::<u32>()?`."
+forbid:
+  - pattern: 'unwrap|expect'
+    message:
+      ko: "`unwrap`이나 `expect` 없이 푸세요."
+      en: "Solve it without `unwrap` or `expect`."
+explain:
+  ko: |-
+    두 곳을 바꾸고 `use` 한 줄을 더합니다.
+
+    ```rust
+    use std::num::ParseIntError;
+
+    fn double(text: &str) -> Result<u32, ParseIntError> {
+        let n = text.parse::<u32>()?;
+        Ok(n * 2)
+    }
+    ```
+
+    | 바꾼 곳 | 이유 |
+    |---|---|
+    | 반환 타입 `-> Result<u32, ParseIntError>` | `?`가 에러를 돌려줄 자리가 생긴다 |
+    | 마지막 줄 `Ok(n * 2)` | 성공한 값도 `Result`로 감싼다 |
+
+    `use`를 쓰지 않고 `-> Result<u32, std::num::ParseIntError>`라고 전체 경로를 적어도 됩니다.
+
+    원래 코드의 에러는 "cannot use the `?` operator in a function that returns `u32`"입니다. `?`에는 `return Err(e)`가 들어 있는데, `u32`를 돌려주는 함수는 `Err`를 돌려줄 수 없습니다. **`?`를 쓰려면 함수의 시그니처가 실패를 드러내야 합니다.**
+
+    이것이 `?`와 `unwrap()`의 차이입니다. `unwrap()`은 시그니처를 바꾸지 않고 쓸 수 있고, 그래서 실패할 수 있다는 사실이 함수 밖에서 보이지 않습니다. `?`는 반환 타입을 `Result`로 바꾸게 하고, 그 변화는 이 함수를 부르는 쪽으로 이어집니다. `double`을 부르는 함수도 `Result`를 다뤄야 합니다.
+
+    에러 타입을 `ParseIntError`로 한 것은 문제에서 "`parse`의 에러를 그대로 넘긴다"고 했기 때문입니다. `Result<u32, String>`으로 하면 앞에서 본 대로 `?`가 타입을 바꿀 수 없어서 다시 컴파일되지 않습니다.
+
+    `main`은 한 글자도 바뀌지 않았는데 출력이 달라졌습니다. `{:?}`는 `u32`도 `Result`도 출력할 수 있어서 컴파일됩니다. `double("21") + 1`처럼 값을 쓰는 코드였다면, 시그니처를 바꾼 순간 그 줄이 컴파일되지 않아서 실패한 경우를 다루도록 알려 줍니다.
+  en: |-
+    Two places change and one `use` line is added.
+
+    ```rust
+    use std::num::ParseIntError;
+
+    fn double(text: &str) -> Result<u32, ParseIntError> {
+        let n = text.parse::<u32>()?;
+        Ok(n * 2)
+    }
+    ```
+
+    | Change | Why |
+    |---|---|
+    | return type `-> Result<u32, ParseIntError>` | gives `?` somewhere to return the error |
+    | last line `Ok(n * 2)` | the successful value is wrapped in a `Result` too |
+
+    Writing the full path, `-> Result<u32, std::num::ParseIntError>`, without the `use` works as well.
+
+    The error in the original code is "cannot use the `?` operator in a function that returns `u32`". There is a `return Err(e)` inside `?`, and a function that returns a `u32` cannot return an `Err`. **To use `?`, the signature has to admit the failure.**
+
+    This is the difference between `?` and `unwrap()`. `unwrap()` can be used without touching the signature, which is why the possibility of failure stays invisible from outside the function. `?` makes the return type become a `Result`, and that change carries on to the callers. A function that calls `double` has to deal with a `Result` too.
+
+    The error type is `ParseIntError` because the task said to hand on the error from `parse` as it is. With `Result<u32, String>`, as seen earlier, `?` cannot convert the type and it fails to compile again.
+
+    Not one character of `main` changed, and the output did. `{:?}` can print a `u32` and a `Result` alike, so it compiles. Had the code used the value, as in `double("21") + 1`, that line would have stopped compiling the moment the signature changed, pointing out that the failure case needs handling.

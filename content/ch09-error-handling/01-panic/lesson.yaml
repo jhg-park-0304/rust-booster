@@ -1,0 +1,15 @@
+id: ch09-panic
+title:
+  ko: panic이 하는 일
+  en: What a panic does
+book:
+  section: "9.1"
+  url: https://doc.rust-lang.org/book/ch09-01-unrecoverable-errors-with-panic.html
+probes:
+  - panic-probe-share
+problems:
+  - panic-trace-checked
+  - panic-compile-arm-never
+  - panic-compile-bare-return
+  - panic-panic-grade
+  - panic-panic-initial

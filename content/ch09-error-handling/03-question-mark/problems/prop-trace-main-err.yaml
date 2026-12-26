@@ -1,0 +1,89 @@
+id: prop-trace-main-err
+kind: trace
+title:
+  ko: Result를 돌려주는 main
+  en: A main that returns a Result
+prompt:
+  ko: |-
+    이 프로그램이 **stdout에** 출력하는 내용을 그대로 적으세요. stderr로 나가는 내용은 적지 않습니다.
+  en: |-
+    Write exactly what this program prints **to stdout**. Leave out anything that goes to stderr.
+notes:
+  ko: |-
+    - `main`이 `Err`를 돌려주며 끝나면 그 에러가 stderr에 출력됩니다.
+    - `println!`은 stdout에 출력합니다.
+  en: |-
+    - When `main` ends by returning an `Err`, that error is printed to stderr.
+    - `println!` prints to stdout.
+code: |
+  use std::num::ParseIntError;
+
+  fn main() -> Result<(), ParseIntError> {
+      let mut total = 0;
+      for text in ["10", "20", "x", "40"] {
+          let n = text.parse::<i32>()?;
+          total += n;
+          println!("added {n}");
+      }
+      println!("total {total}");
+      Ok(())
+  }
+expect:
+  stdout: |
+    added 10
+    added 20
+explain:
+  ko: |-
+    | `text` | 6번째 줄 | 출력 |
+    |---|---|---|
+    | `"10"` | `n = 10` | `added 10` |
+    | `"20"` | `n = 20` | `added 20` |
+    | `"x"` | **`main`이 `Err`로 끝난다** | |
+    | `"40"` | 실행되지 않는다 | |
+
+    6번째 줄의 `?`는 loop 안에 있지만 loop를 끝내는 것이 아니라 **함수를 끝냅니다.** `break`와 다릅니다. `"40"`은 읽지 않고, 10번째 줄의 `total`도 출력되지 않습니다.
+
+    `main`이 `Err`를 돌려주면 Rust가 그 에러를 stderr에 출력하고 종료 코드 1로 끝냅니다.
+
+    ```text
+    Error: ParseIntError { kind: InvalidDigit }
+    ```
+
+    panic과 비교하면 다음과 같습니다.
+
+    | | panic | `main`이 `Err`를 돌려줌 |
+    |---|---|---|
+    | 종료 코드 | 101 | 1 |
+    | stderr | `thread 'main' panicked at ...`와 위치 | `Error: ...` 한 줄 |
+    | 뜻 | 코드에 버그가 있다 | 예상한 실패로 끝났다 |
+
+    이 프로그램을 쓰는 사람이 받는 것은 `added 10`, `added 20`과 `Error: ParseIntError { kind: InvalidDigit }`입니다. 세 번째 값이 틀렸다는 것도, 틀린 값이 `x`라는 것도 나오지 않습니다. `?`로 `main`까지 올린 에러는 **만들어진 그대로** 사용자에게 보입니다. 사용자가 읽을 프로그램이라면 `main`에서 `match`로 받아 메시지를 직접 쓰거나, 에러를 만드는 곳에서 필요한 정보를 넣습니다.
+
+    또 하나 볼 것은 앞의 두 줄입니다. 실패하기 전에 `added 10`과 `added 20`은 이미 출력되었습니다. 이 출력을 다른 프로그램이 받아서 쓴다면 절반만 처리된 결과를 받게 됩니다. 전부 성공했을 때만 결과를 내야 한다면 먼저 모두 읽고 나서 출력합니다.
+  en: |-
+    | `text` | Line 6 | Output |
+    |---|---|---|
+    | `"10"` | `n = 10` | `added 10` |
+    | `"20"` | `n = 20` | `added 20` |
+    | `"x"` | **`main` ends with an `Err`** | |
+    | `"40"` | does not run | |
+
+    The `?` on line 6 is inside the loop, and what it ends is not the loop but **the function.** It is not a `break`. `"40"` is never read, and the `total` on line 10 is not printed either.
+
+    When `main` returns an `Err`, Rust prints that error to stderr and exits with code 1.
+
+    ```text
+    Error: ParseIntError { kind: InvalidDigit }
+    ```
+
+    Compared with a panic:
+
+    | | panic | `main` returns an `Err` |
+    |---|---|---|
+    | exit code | 101 | 1 |
+    | stderr | `thread 'main' panicked at ...` and a location | one line, `Error: ...` |
+    | meaning | there is a bug in the code | it ended in an expected failure |
+
+    What a person using this program gets is `added 10`, `added 20` and `Error: ParseIntError { kind: InvalidDigit }`. Neither that the third value was wrong nor that the wrong value was `x` appears. An error raised to `main` with `?` is shown to the user **exactly as it was made.** For a program people will read the output of, either receive it in a `match` in `main` and write the message yourself, or put the needed information in where the error is made.
+
+    The first two lines are worth a look as well. `added 10` and `added 20` were already printed before the failure. If another program consumes this output, it receives a half-processed result. If results must come out only when everything succeeded, read everything first and print afterwards.

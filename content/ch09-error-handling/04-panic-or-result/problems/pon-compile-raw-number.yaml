@@ -1,0 +1,71 @@
+id: pon-compile-raw-number
+kind: compile
+title:
+  ko: 확인을 건너뛰기
+  en: Skipping the check
+prompt:
+  ko: |-
+    `discounted`는 `&Percent`를 받습니다. `main`은 `Percent::new`를 거치지 않고 숫자 150을 바로 넘기려 합니다. 이 코드는 컴파일될까요? 컴파일되지 않는다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `discounted` takes a `&Percent`. `main` tries to pass the number 150 directly, without going through `Percent::new`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  struct Percent {
+      value: u32,
+  }
+
+  impl Percent {
+      fn new(value: u32) -> Result<Percent, String> {
+          if value > 100 {
+              return Err(format!("{value} is over 100"));
+          }
+          Ok(Percent { value })
+      }
+  }
+
+  fn discounted(price: u32, off: &Percent) -> u32 {
+      price - price * off.value / 100
+  }
+
+  fn main() {
+      let off = 150;
+      println!("{}", discounted(2000, &off));
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 20
+explain:
+  ko: |-
+    **컴파일되지 않습니다.** rustc는 20번째 줄을 가리키며 E0308 "expected `&Percent`, found `&{integer}`"라고 알립니다.
+
+    `Percent` 안에 들어 있는 것은 `u32` 하나뿐이지만, `Percent`와 `u32`는 다른 타입입니다. 숫자를 `Percent` 자리에 넣을 수 없습니다. `Percent`를 얻는 방법은 `Percent::new`를 부르는 것이고, 그 함수는 150을 거절합니다.
+
+    이것이 확인하는 타입의 요점입니다. **확인을 잊은 코드가 컴파일되지 않습니다.**
+
+    | `discounted`가 받는 것 | `discounted(2000, 150)` |
+    |---|---|
+    | `percent: u32` | 컴파일된다. debug에서 panic하고, release에서 틀린 가격이 나온다 |
+    | `off: &Percent` | 컴파일되지 않는다 |
+
+    앞의 `percent: u32` 버전에서는 "할인율은 100 이하"라는 약속이 주석이나 문서에만 있었고, 지키는 일은 호출하는 사람의 기억에 달려 있었습니다. 여기서는 그 약속이 타입이 되어서 rustc가 호출하는 곳을 모두 확인합니다.
+
+    6장에서 `Option`이 "없을 수 있다"를 타입으로 만들어 확인을 강제한 것과 같은 방법입니다. 차이는 이번에는 **직접 만든 타입**이라는 것입니다. 범위가 있는 숫자, 비어 있으면 안 되는 문자열, 정렬되어 있어야 하는 목록처럼 "아무 값이나 되는 것은 아닌" 값이 여러 함수를 거쳐 다닌다면 같은 방법을 쓸 수 있습니다.
+
+    리뷰에서 `percent: u32`, `email: String`, `port: u16`처럼 **뜻에 비해 넓은 타입**을 받는 함수를 보면, 본문이 그 값의 범위를 가정하는지 봅니다. 가정한다면 누가 확인하는지 찾습니다.
+  en: |-
+    **It does not compile.** rustc points at line 20 with E0308, "expected `&Percent`, found `&{integer}`".
+
+    All a `Percent` holds is one `u32`, and yet `Percent` and `u32` are different types. A number cannot go where a `Percent` is expected. The way to get a `Percent` is to call `Percent::new`, and that function refuses 150.
+
+    This is the point of a checking type: **code that forgot the check does not compile.**
+
+    | What `discounted` takes | `discounted(2000, 150)` |
+    |---|---|
+    | `percent: u32` | compiles; panics in debug, and gives a wrong price in release |
+    | `off: &Percent` | does not compile |
+
+    In the earlier `percent: u32` version, the promise "the rate is at most 100" lived only in a comment or the documentation, and keeping it depended on the caller remembering. Here the promise has become a type, and rustc checks every call site.
+
+    It is the same method by which `Option`, in chapter 6, turned "may be missing" into a type and forced the check. The difference is that this time it is **a type of your own**. Wherever a value that "cannot be just anything" travels through several functions, such as a number with a range, a string that must not be empty, or a list that must be sorted, the same method is available.
+
+    On seeing, in a review, a function that takes **a type wider than its meaning**, such as `percent: u32`, `email: String` or `port: u16`, check whether the body assumes a range for the value. If it does, find who checks it.

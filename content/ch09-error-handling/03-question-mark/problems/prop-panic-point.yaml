@@ -1,0 +1,118 @@
+id: prop-panic-point
+kind: panic
+title:
+  ko: 좌표 읽기
+  en: Reading a point
+prompt:
+  ko: |-
+    `parse_point`는 `"3,4"` 같은 문자열을 좌표로 읽고, 실패하면 `Err`를 돌려주기로 한 함수입니다. `INPUT` 자리에 아래 값을 넣었을 때 **panic하는 입력을 모두** 고르세요. `Err`를 돌려주고 `not a point`가 출력되는 경우는 panic이 아닙니다.
+  en: |-
+    `parse_point` reads a string such as `"3,4"` as a point, and is meant to return an `Err` on failure. Select **every input that panics** when substituted for `INPUT`. Returning an `Err`, so that `not a point` is printed, is not a panic.
+notes:
+  ko: |-
+    - `text.split(',').collect()`는 `text`를 쉼표마다 잘라서 조각들을 `Vec`에 담습니다. 쉼표가 없으면 `text` 전체가 조각 하나입니다.
+  en: |-
+    - `text.split(',').collect()` cuts `text` at every comma and puts the pieces in a `Vec`. With no comma, the whole of `text` is one piece.
+code: |
+  use std::num::ParseIntError;
+
+  fn parse_point(text: &str) -> Result<(i32, i32), ParseIntError> {
+      let parts: Vec<&str> = text.split(',').collect();
+      let x = parts[0].trim().parse::<i32>()?;
+      let y = parts[1].trim().parse::<i32>()?;
+      Ok((x, y))
+  }
+
+  fn main() {
+      match parse_point({{INPUT}}) {
+          Ok((x, y)) => println!("{x} {y}"),
+          Err(_) => println!("not a point"),
+      }
+  }
+cases:
+  - id: plain
+    input: '"1,2"'
+    panics: false
+  - id: one-number
+    input: '"7"'
+    panics: true
+  - id: letters
+    input: '"a,b"'
+    panics: false
+  - id: empty
+    input: '""'
+    panics: false
+  - id: trailing-comma
+    input: '"1,"'
+    panics: false
+  - id: semicolon
+    input: '"1;2"'
+    panics: false
+  - id: spaces
+    input: '" 3 , 4 "'
+    panics: false
+explain:
+  ko: |-
+    | 입력 | `parts` | 5번째 줄 | 6번째 줄 | 결과 |
+    |---|---|---|---|---|
+    | `"1,2"` | `["1", "2"]` | `x = 1` | `y = 2` | `1 2` |
+    | `"7"` | `["7"]` | `x = 7` | **`parts[1]`이 panic** | panic |
+    | `"a,b"` | `["a", "b"]` | `Err`로 돌아간다 | | `not a point` |
+    | `""` | `[""]` | `Err`로 돌아간다 | | `not a point` |
+    | `"1,"` | `["1", ""]` | `x = 1` | `Err`로 돌아간다 | `not a point` |
+    | `"1;2"` | `["1;2"]` | `Err`로 돌아간다 | | `not a point` |
+    | `" 3 , 4 "` | `[" 3 ", " 4 "]` | `x = 3` | `y = 4` | `3 4` |
+
+    panic하는 입력은 `"7"` 하나입니다. 쉼표가 없어서 조각이 하나뿐이고, 첫 조각은 숫자로 읽히므로 6번째 줄까지 가서 `parts[1]`이 panic합니다.
+
+    `""`와 `"1;2"`도 조각이 하나뿐인데 panic하지 않습니다. **5번째 줄의 `?`가 먼저 돌아가기 때문입니다.** 첫 조각이 숫자가 아니어서 함수가 `Err`로 끝나고, `parts[1]`은 실행되지 않습니다. 이 두 입력이 panic하지 않는 것은 설계 덕분이 아니라 줄의 순서 덕분입니다.
+
+    이 함수의 시그니처는 `-> Result<(i32, i32), ParseIntError>`입니다. 읽는 사람은 "실패하면 `Err`를 돌려준다"고 이해합니다. 실제로는 실패의 한 종류에서 panic합니다. **`Result`를 돌려주는 함수라고 해서 panic하지 않는 것은 아닙니다.** `?`는 `Result`만 다루고, `[]`는 `Result`를 돌려주지 않습니다.
+
+    쉼표가 없는 입력을 테스트에 넣는다면 `"abc"`나 `""`를 넣기 쉽고, 그 테스트는 통과합니다. `"7"`처럼 **앞부분만 올바른 입력**이 있어야 드러납니다.
+
+    조각 수를 먼저 확인하면 고쳐집니다. 그런데 "조각이 2개가 아니다"는 `ParseIntError`로 표현할 수 없습니다. 에러 타입을 바꿔야 합니다.
+
+    ```rust
+    fn parse_point(text: &str) -> Result<(i32, i32), String> {
+        let parts: Vec<&str> = text.split(',').collect();
+        if parts.len() != 2 {
+            return Err(format!("expected x,y but got {text}"));
+        }
+        ...
+    }
+    ```
+
+    처음에 에러 타입을 `ParseIntError`로 정한 것이 `parts[1]`을 그대로 둔 원인일 수 있습니다. 돌려줄 수 있는 에러가 숫자 에러뿐이면, 다른 종류의 실패는 표현할 방법이 없어서 panic이나 무시로 흘러갑니다.
+  en: |-
+    | Input | `parts` | Line 5 | Line 6 | Result |
+    |---|---|---|---|---|
+    | `"1,2"` | `["1", "2"]` | `x = 1` | `y = 2` | `1 2` |
+    | `"7"` | `["7"]` | `x = 7` | **`parts[1]` panics** | panic |
+    | `"a,b"` | `["a", "b"]` | returns an `Err` | | `not a point` |
+    | `""` | `[""]` | returns an `Err` | | `not a point` |
+    | `"1,"` | `["1", ""]` | `x = 1` | returns an `Err` | `not a point` |
+    | `"1;2"` | `["1;2"]` | returns an `Err` | | `not a point` |
+    | `" 3 , 4 "` | `[" 3 ", " 4 "]` | `x = 3` | `y = 4` | `3 4` |
+
+    Only `"7"` panics. There is no comma, so there is one piece; that piece reads as a number, so control reaches line 6 and `parts[1]` panics.
+
+    `""` and `"1;2"` have one piece as well and do not panic, **because the `?` on line 5 returns first.** The first piece is not a number, the function ends with an `Err`, and `parts[1]` never runs. These two inputs are spared by the order of the lines, not by design.
+
+    The signature is `-> Result<(i32, i32), ParseIntError>`. A reader takes that as "on failure it returns an `Err`". In fact it panics for one kind of failure. **Returning a `Result` does not mean a function never panics.** `?` deals only with `Result`s, and `[]` does not return one.
+
+    A test for input with no comma is likely to use `"abc"` or `""`, and that test passes. It takes an input **whose first part is valid**, like `"7"`, to show the bug.
+
+    Checking the number of pieces first fixes it. But "there are not 2 pieces" cannot be expressed as a `ParseIntError`. The error type has to change.
+
+    ```rust
+    fn parse_point(text: &str) -> Result<(i32, i32), String> {
+        let parts: Vec<&str> = text.split(',').collect();
+        if parts.len() != 2 {
+            return Err(format!("expected x,y but got {text}"));
+        }
+        ...
+    }
+    ```
+
+    Choosing `ParseIntError` as the error type at the start may be why `parts[1]` was left as it was. When the only error that can be returned is a number error, other kinds of failure have no way to be expressed, and drift into a panic or into being ignored.

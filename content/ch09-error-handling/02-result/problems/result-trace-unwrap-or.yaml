@@ -1,0 +1,68 @@
+id: result-trace-unwrap-or
+kind: trace
+title:
+  ko: 표의 한 줄을 더하기
+  en: Adding up a row
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+notes:
+  ko: |-
+    - `r.unwrap_or(d)`는 `r`이 `Ok(v)`이면 `v`, `Err`이면 `d`를 돌려줍니다.
+    - `r.ok()`는 `Result`를 `Option`으로 바꿉니다.
+  en: |-
+    - `r.unwrap_or(d)` gives `v` when `r` is `Ok(v)` and `d` when it is an `Err`.
+    - `r.ok()` turns a `Result` into an `Option`.
+code: |
+  fn main() {
+      let cells = ["10", "x", "30"];
+      let mut total = 0;
+      for cell in cells {
+          total += cell.parse::<i32>().unwrap_or(0);
+      }
+      println!("{total}");
+      println!("{:?}", "x".parse::<i32>().ok());
+      println!("{:?}", "30".parse::<i32>().ok());
+  }
+expect:
+  stdout: |
+    40
+    None
+    Some(30)
+explain:
+  ko: |-
+    `"x"`는 숫자가 아니므로 `parse`가 `Err`를 돌려주고, `unwrap_or(0)`이 그것을 0으로 바꿉니다. 합계는 10 + 0 + 30 = 40입니다.
+
+    이 프로그램은 에러 없이 끝나고 `40`을 출력합니다. 가운데 칸이 숫자가 아니었다는 사실은 **어디에도 남지 않습니다.** 합계 40은 `["10", "0", "30"]`의 합계와 같고, 출력만 봐서는 둘을 구분할 수 없습니다.
+
+    `.ok()`도 에러를 버립니다. `Err(e)`를 `None`으로, `Ok(v)`를 `Some(v)`로 바꿉니다. `Result`에 들어 있던 실패 이유가 사라지고 "없다"는 것만 남습니다.
+
+    | 코드 | 실패했을 때 남는 것 |
+    |---|---|
+    | `match r { Ok(v) => ..., Err(e) => ... }` | 에러 값 `e` |
+    | `r.ok()` | 실패했다는 사실 (`None`) |
+    | `r.unwrap_or(0)` | 없다. 0이 성공한 값과 구분되지 않는다 |
+
+    아래로 갈수록 코드는 짧아지고 정보는 줄어듭니다.
+
+    `unwrap_or(0)`이 맞는 경우도 있습니다. 화면에 보여 줄 추정값처럼, 틀려도 다시 확인할 수 있는 값입니다. 이 합계가 청구 금액이나 재고라면 맞지 않습니다. 입력이 잘못되었는데 계산이 끝까지 진행되고 틀린 숫자가 저장됩니다.
+
+    리뷰에서 `unwrap_or(기본값)`을 보면 두 가지를 묻습니다. 실패한 경우에 그 기본값이 정말 옳은 값인가. 실패했다는 사실을 누군가 알아야 하지 않는가.
+  en: |-
+    `"x"` is not a number, so `parse` returns an `Err`, and `unwrap_or(0)` turns it into 0. The total is 10 + 0 + 30 = 40.
+
+    The program finishes without an error and prints `40`. That the middle cell was not a number **is recorded nowhere.** A total of 40 is also the total of `["10", "0", "30"]`, and the output alone cannot tell the two apart.
+
+    `.ok()` drops the error as well. It turns `Err(e)` into `None` and `Ok(v)` into `Some(v)`. The reason for the failure that the `Result` held is gone, and only "nothing" is left.
+
+    | Code | What is left after a failure |
+    |---|---|
+    | `match r { Ok(v) => ..., Err(e) => ... }` | the error value `e` |
+    | `r.ok()` | the fact that it failed (`None`) |
+    | `r.unwrap_or(0)` | nothing: the 0 cannot be told from a successful value |
+
+    Going down the table the code gets shorter and the information less.
+
+    There are cases where `unwrap_or(0)` is right: a value that can be checked again if it is wrong, such as an estimate shown on screen. It is not right if this total is an amount to bill or a stock level. The input was bad, the calculation ran to the end, and a wrong number gets stored.
+
+    On seeing `unwrap_or(default)` in a review, ask two things. Is the default really the right value when it failed? Does somebody need to know that it failed?

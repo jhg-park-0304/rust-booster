@@ -1,0 +1,120 @@
+id: result-fix-total
+kind: fix
+title:
+  ko: 잘못된 항목을 알리는 합계
+  en: A total that reports a bad item
+prompt:
+  ko: |-
+    `total`은 문자열로 된 수량을 모두 더합니다. 숫자가 아닌 항목이 하나라도 있으면 건너뛰지 말고, 어떤 항목이 잘못되었는지를 담은 `Err`를 돌려줘야 합니다. 이 코드는 컴파일되지 않습니다. 고쳐서 아래 내용이 출력되게 하세요. `main`은 바꾸지 않습니다.
+  en: |-
+    `total` adds up quantities given as strings. If even one item is not a number it must not be skipped: return an `Err` that says which item was bad. This code does not compile. Fix it so that it prints the output below. Leave `main` as it is.
+notes:
+  ko: |-
+    - `format!("bad item: {item}")`는 그 내용의 `String`을 만듭니다.
+  en: |-
+    - `format!("bad item: {item}")` builds a `String` with that content.
+code: |
+  fn total(items: &[&str]) -> u32 {
+      let mut sum = 0;
+      for item in items {
+          let n: u32 = item.parse::<u32>();
+          sum += n;
+      }
+      sum
+  }
+
+  fn main() {
+      println!("{:?}", total(&["10", "20", "30"]));
+      println!("{:?}", total(&["10", "x", "30"]));
+  }
+starter:
+  error: E0308
+expect:
+  stdout: |
+    Ok(60)
+    Err("bad item: x")
+solution: |
+  fn total(items: &[&str]) -> Result<u32, String> {
+      let mut sum = 0;
+      for item in items {
+          match item.parse::<u32>() {
+              Ok(n) => sum += n,
+              Err(_) => return Err(format!("bad item: {item}")),
+          }
+      }
+      Ok(sum)
+  }
+
+  fn main() {
+      println!("{:?}", total(&["10", "20", "30"]));
+      println!("{:?}", total(&["10", "x", "30"]));
+  }
+require:
+  - pattern: 'fn total\(items: &\[&str\]\) -> Result<u32, String>'
+    message:
+      ko: "`total`의 반환 타입을 `Result<u32, String>`으로 바꾸세요."
+      en: "Change the return type of `total` to `Result<u32, String>`."
+forbid:
+  - pattern: 'unwrap|expect'
+    message:
+      ko: "`unwrap`이나 `expect` 없이 푸세요. 잘못된 항목은 panic이 아니라 `Err`로 알려야 합니다."
+      en: "Solve it without `unwrap` or `expect`. A bad item must be reported as an `Err`, not as a panic."
+explain:
+  ko: |-
+    세 곳을 바꿉니다.
+
+    ```rust
+    fn total(items: &[&str]) -> Result<u32, String> {
+        let mut sum = 0;
+        for item in items {
+            match item.parse::<u32>() {
+                Ok(n) => sum += n,
+                Err(_) => return Err(format!("bad item: {item}")),
+            }
+        }
+        Ok(sum)
+    }
+    ```
+
+    | 바꾼 곳 | 이유 |
+    |---|---|
+    | 반환 타입 `-> Result<u32, String>` | 실패할 수 있다는 것을 호출한 쪽에 알린다 |
+    | `match`와 `return Err(...)` | 잘못된 항목을 만나면 그 자리에서 함수를 끝낸다 |
+    | 마지막 줄 `Ok(sum)` | 성공한 값도 `Result`로 감싼다 |
+
+    원래 코드의 에러는 4번째 줄입니다. `parse`가 돌려주는 것은 `Result<u32, ParseIntError>`이고 `u32`가 아닙니다. rustc는 `.expect("REASON")`을 붙이라고 제안합니다. 그대로 따르면 컴파일되지만, 잘못된 항목 하나에 프로그램이 죽습니다. `unwrap_or(0)`을 쓰면 죽지는 않지만 잘못된 항목이 0으로 더해집니다. 요구사항은 둘 다 아니고 **호출한 쪽에 알리는 것**입니다.
+
+    `return Err(...)`는 loop 안에 있지만 loop만 끝내는 것이 아니라 **함수 전체**를 끝냅니다. `"x"`를 만난 뒤의 `"30"`은 읽지 않습니다.
+
+    `ParseIntError`를 그대로 돌려주지 않고 `String`을 새로 만든 것은 정보를 더하기 위해서입니다. `ParseIntError`는 "숫자가 아니다"까지만 알고, **어떤 항목이** 잘못되었는지는 모릅니다. 그것은 `total`만 아는 정보이므로 `total`이 에러에 넣습니다.
+
+    `match`의 네 줄은 "성공하면 꺼내고, 실패하면 돌려준다"는 한 가지 일을 합니다. 실패할 수 있는 줄마다 이 네 줄이 반복됩니다. 다음 단원의 `?`가 이것을 한 글자로 줄입니다.
+  en: |-
+    Three places change.
+
+    ```rust
+    fn total(items: &[&str]) -> Result<u32, String> {
+        let mut sum = 0;
+        for item in items {
+            match item.parse::<u32>() {
+                Ok(n) => sum += n,
+                Err(_) => return Err(format!("bad item: {item}")),
+            }
+        }
+        Ok(sum)
+    }
+    ```
+
+    | Change | Why |
+    |---|---|
+    | return type `-> Result<u32, String>` | tells the caller it can fail |
+    | the `match` with `return Err(...)` | ends the function on meeting a bad item |
+    | last line `Ok(sum)` | the successful value is wrapped in a `Result` too |
+
+    The error in the original code is on line 4. What `parse` returns is a `Result<u32, ParseIntError>`, not a `u32`. rustc suggests adding `.expect("REASON")`. Follow that and it compiles, and one bad item kills the program. With `unwrap_or(0)` it does not die, and the bad item is added in as 0. The requirement is neither: **tell the caller.**
+
+    The `return Err(...)` sits inside the loop, and it ends not just the loop but **the whole function**. The `"30"` after `"x"` is never read.
+
+    A new `String` is built, instead of returning the `ParseIntError` as it is, to add information. A `ParseIntError` knows only "not a number"; it does not know **which item** was bad. Only `total` knows that, so `total` puts it in the error.
+
+    The four lines of the `match` do one thing: "take the value out on success, return on failure". Those four lines repeat for every line that can fail. The `?` of the next lesson shrinks them to one character.

@@ -1,0 +1,15 @@
+id: ch09-panic-or-result
+title:
+  ko: panic할 것인가, Result를 돌려줄 것인가
+  en: To panic or to return a Result
+book:
+  section: "9.3"
+  url: https://doc.rust-lang.org/book/ch09-03-to-panic-or-not-to-panic.html
+probes:
+  - pon-probe-result-new
+problems:
+  - pon-panic-raw-percent
+  - pon-trace-validated
+  - pon-compile-raw-number
+  - pon-panic-expect-proven
+  - pon-fix-guess

@@ -1,0 +1,76 @@
+id: panic-compile-bare-return
+kind: compile
+title:
+  ko: 값 없이 빠져나가기
+  en: Leaving without a value
+prompt:
+  ko: |-
+    `half`는 짝수를 반으로 나눕니다. 홀수가 들어오면 계산하지 않고 빠져나가려 합니다. 이 코드는 컴파일될까요? 컴파일되지 않는다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `half` halves an even number. For an odd number it tries to leave without computing anything. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn half(n: u32) -> u32 {
+      if n % 2 != 0 {
+          return;
+      }
+      n / 2
+  }
+
+  fn main() {
+      println!("{}", half(10));
+  }
+expect:
+  compiles: false
+  error: E0069
+  line: 3
+explain:
+  ko: |-
+    **컴파일되지 않습니다.** rustc는 3번째 줄을 가리키며 E0069 "`return;` in a function whose return type is not `()`"라고 알립니다.
+
+    `half`의 시그니처는 `-> u32`입니다. 이 함수를 부른 쪽은 언제나 `u32` 하나를 받습니다. `return;`은 값 없이 돌아가겠다는 뜻인데, 그러면 호출한 쪽의 `println!("{}", half(7))`이 출력할 값이 없습니다.
+
+    Python에서는 같은 코드가 실행됩니다.
+
+    ```python
+    def half(n):
+        if n % 2 != 0:
+            return
+        return n // 2
+    ```
+
+    `half(7)`은 `None`을 돌려주고, 그 `None`은 한참 뒤에 `None + 1` 같은 곳에서 `TypeError`가 됩니다. Rust는 함수를 정의하는 곳에서 이것을 막습니다.
+
+    `u32`를 돌려주기로 한 함수가 계산할 수 없는 입력을 만났을 때 할 수 있는 일은 세 가지입니다.
+
+    | 방법 | 코드 | 호출한 쪽이 아는 것 |
+    |---|---|---|
+    | 정해 둔 값을 돌려준다 | `return 0;` | 모른다. 0이 정상 결과와 구분되지 않는다 |
+    | panic한다 | `panic!("odd number")` | 받지 못한다. 프로그램이 멈춘다 |
+    | 반환 타입을 바꾼다 | `-> Option<u32>`, `return None;` | 타입으로 안다 |
+
+    이 장의 나머지는 셋째 방법을 다룹니다. `Option`은 "없다"는 것만 알리고, 다음 단원의 `Result`는 **왜 실패했는지**도 함께 알립니다.
+  en: |-
+    **It does not compile.** rustc points at line 3 with E0069, "`return;` in a function whose return type is not `()`".
+
+    The signature of `half` is `-> u32`. Whoever calls it always receives one `u32`. `return;` means going back with no value, which would leave the caller's `println!("{}", half(7))` with nothing to print.
+
+    In Python the same code runs.
+
+    ```python
+    def half(n):
+        if n % 2 != 0:
+            return
+        return n // 2
+    ```
+
+    `half(7)` returns `None`, and that `None` becomes a `TypeError` much later, somewhere like `None + 1`. Rust stops this where the function is defined.
+
+    A function that promised a `u32` has three things it can do on meeting an input it cannot compute.
+
+    | Way | Code | What the caller knows |
+    |---|---|---|
+    | return a fixed value | `return 0;` | nothing: 0 cannot be told from a normal result |
+    | panic | `panic!("odd number")` | it gets nothing back; the program stops |
+    | change the return type | `-> Option<u32>`, `return None;` | it knows from the type |
+
+    The rest of this chapter is about the third way. `Option` reports only that there is nothing, and `Result`, in the next lesson, also reports **why it failed**.

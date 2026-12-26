@@ -1,0 +1,76 @@
+id: prop-compile-option-in-result
+kind: compile
+title:
+  ko: Result를 돌려주는 함수 안의 Option
+  en: An Option inside a function that returns a Result
+prompt:
+  ko: |-
+    `first_digit`는 문자열의 첫 글자를 숫자로 바꿔 `Result`로 돌려줍니다. 이 코드는 컴파일될까요? 컴파일되지 않는다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `first_digit` turns the first character of a string into a digit and returns a `Result`. Does this code compile? If not, pick the line rustc points at.
+notes:
+  ko: |-
+    - `text.chars().next()`는 첫 글자를 `Option<char>`로 돌려줍니다.
+    - `c.to_digit(10)`은 `c`가 `0`에서 `9` 사이의 글자이면 그 숫자를 `Some`으로, 아니면 `None`을 돌려줍니다.
+  en: |-
+    - `text.chars().next()` returns the first character as an `Option<char>`.
+    - `c.to_digit(10)` returns the digit in a `Some` when `c` is a character from `0` to `9`, and `None` otherwise.
+code: |
+  fn first_digit(text: &str) -> Result<u32, String> {
+      let first = text.chars().next()?;
+      match first.to_digit(10) {
+          Some(d) => Ok(d),
+          None => Err(format!("{first} is not a digit")),
+      }
+  }
+
+  fn main() {
+      println!("{:?}", first_digit("42"));
+  }
+expect:
+  compiles: false
+  error: E0277
+  line: 2
+explain:
+  ko: |-
+    **컴파일되지 않습니다.** rustc는 2번째 줄의 `?`를 가리키며 E0277 "the `?` operator can only be used on `Result`s, not `Option`s, in a function that returns `Result`"라고 알립니다.
+
+    `text.chars().next()`는 `Option<char>`입니다. `Option`에 붙은 `?`는 `None`일 때 `None`을 돌려주려 합니다. 그런데 이 함수의 반환 타입은 `Result<u32, String>`이고, `None`은 그 타입의 값이 아닙니다.
+
+    rustc가 `None`을 알아서 `Err`로 바꿔 주지 않는 데에는 이유가 있습니다. `Err` 안에 **무엇을 넣을지** 알 수 없기 때문입니다. `None`은 "없다"만 뜻하고, 이 함수의 에러 타입은 `String`입니다. 어떤 메시지를 넣을지는 코드를 쓰는 사람이 정해야 합니다.
+
+    rustc의 도움말대로 `.ok_or(...)`를 씁니다.
+
+    ```rust
+    let first = text.chars().next().ok_or(String::from("empty text"))?;
+    ```
+
+    `ok_or(e)`는 `Some(v)`를 `Ok(v)`로, `None`을 `Err(e)`로 바꿉니다. 그 결과는 `Result`이므로 `?`를 붙일 수 있습니다. 이렇게 고치면 `first_digit("")`는 `Err("empty text")`를, `first_digit("x1")`은 `Err("x is not a digit")`를 돌려줍니다. 두 실패가 서로 다른 메시지를 갖습니다.
+
+    반대 방향도 같습니다. `Option`을 돌려주는 함수 안에서 `Result`에 `?`를 붙일 수 없고, `.ok()?`로 바꿔야 합니다. 그때는 에러의 내용이 버려집니다.
+
+    | 가진 것 | 함수가 돌려주는 것 | 쓰는 것 | 일어나는 일 |
+    |---|---|---|---|
+    | `Option` | `Result` | `.ok_or(e)?` | 실패 이유를 **정해 넣는다** |
+    | `Result` | `Option` | `.ok()?` | 실패 이유를 **버린다** |
+  en: |-
+    **It does not compile.** rustc points at the `?` on line 2 with E0277, "the `?` operator can only be used on `Result`s, not `Option`s, in a function that returns `Result`".
+
+    `text.chars().next()` is an `Option<char>`. A `?` on an `Option` wants to return `None` when it is `None`. But the return type of this function is `Result<u32, String>`, and `None` is not a value of that type.
+
+    There is a reason rustc does not turn `None` into an `Err` on its own: it cannot know **what to put inside** the `Err`. `None` means only "nothing", and the error type of this function is `String`. Which message goes in is for the person writing the code to decide.
+
+    Use `.ok_or(...)`, as rustc's help says.
+
+    ```rust
+    let first = text.chars().next().ok_or(String::from("empty text"))?;
+    ```
+
+    `ok_or(e)` turns `Some(v)` into `Ok(v)` and `None` into `Err(e)`. The outcome is a `Result`, so a `?` can go on it. With this fix `first_digit("")` returns `Err("empty text")` and `first_digit("x1")` returns `Err("x is not a digit")`. The two failures carry different messages.
+
+    The other direction is the same. Inside a function that returns an `Option`, a `?` cannot go on a `Result`; it has to be converted with `.ok()?`, and then the content of the error is dropped.
+
+    | You have | The function returns | Write | What happens |
+    |---|---|---|---|
+    | an `Option` | a `Result` | `.ok_or(e)?` | a reason for failing **is chosen and put in** |
+    | a `Result` | an `Option` | `.ok()?` | the reason for failing **is dropped** |

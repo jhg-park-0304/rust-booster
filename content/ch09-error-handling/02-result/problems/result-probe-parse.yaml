@@ -1,0 +1,59 @@
+id: result-probe-parse
+kind: compile
+title:
+  ko: 문자열을 숫자로
+  en: From text to a number
+prompt:
+  ko: |-
+    문자열 `"42"`를 `i32`로 바꿔서 1을 더하려 합니다. 이 코드는 컴파일될까요? 컴파일되지 않는다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    The string `"42"` is to be turned into an `i32` and have 1 added. Does this code compile? If not, pick the line rustc points at.
+notes:
+  ko: |-
+    - `"42".parse()`는 문자열을 다른 타입으로 읽습니다. 어떤 타입으로 읽을지는 받는 쪽의 타입에서 정해집니다.
+  en: |-
+    - `"42".parse()` reads a string as another type. Which type is decided by the type on the receiving side.
+code: |
+  fn main() {
+      let n: i32 = "42".parse();
+      println!("{}", n + 1);
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 2
+explain:
+  ko: |-
+    **컴파일되지 않습니다.** rustc는 2번째 줄을 가리키며 E0308 "expected `i32`, found `Result<_, _>`"라고 알립니다.
+
+    `parse`는 `i32`를 돌려주지 않습니다. `Result`를 돌려줍니다. 문자열이 숫자가 아닐 수 있기 때문입니다. `"42"`는 눈으로 보기에 분명히 숫자이지만, `parse`의 타입은 어떤 문자열에 대해서도 같습니다.
+
+    Python의 `int("42")`는 `int`를 돌려주고, 실패하면 `ValueError`를 냅니다. 실패할 수 있다는 것이 반환값에는 보이지 않습니다. Rust에서는 실패할 수 있다는 것이 **반환 타입 그 자체**이고, `Result`에서 `i32`를 꺼내는 코드를 써야만 다음으로 넘어갈 수 있습니다.
+
+    꺼내는 방법마다 뜻이 다릅니다.
+
+    | 코드 | 실패하면 |
+    |---|---|
+    | `"42".parse().unwrap()` | panic한다 |
+    | `"42".parse().expect("the literal is a number")` | 이유와 함께 panic한다 |
+    | `"42".parse().unwrap_or(0)` | 0으로 계속한다 |
+    | `match "42".parse() { Ok(n) => ..., Err(e) => ... }` | 그 자리에서 다룬다 |
+
+    rustc는 도움말로 `.expect("REASON")`을 붙이라고 제안합니다. 컴파일은 되지만, 그렇게 하면 "실패하면 프로그램이 죽어도 된다"고 정한 것입니다. `"42"`처럼 코드에 적힌 값이면 괜찮고, 사용자가 넣은 값이면 그렇지 않습니다. 어느 쪽을 쓸지는 값이 어디서 왔는지에 달려 있습니다.
+  en: |-
+    **It does not compile.** rustc points at line 2 with E0308, "expected `i32`, found `Result<_, _>`".
+
+    `parse` does not return an `i32`. It returns a `Result`, because the string may not be a number. `"42"` is plainly a number to the eye, but the type of `parse` is the same for every string.
+
+    Python's `int("42")` returns an `int` and raises `ValueError` on failure. That it can fail does not show in what it returns. In Rust, being able to fail **is the return type**, and there is no moving on without writing the code that takes the `i32` out of the `Result`.
+
+    Each way of taking it out means something different.
+
+    | Code | On failure |
+    |---|---|
+    | `"42".parse().unwrap()` | panics |
+    | `"42".parse().expect("the literal is a number")` | panics, with the reason |
+    | `"42".parse().unwrap_or(0)` | carries on with 0 |
+    | `match "42".parse() { Ok(n) => ..., Err(e) => ... }` | deals with it on the spot |
+
+    rustc's help suggests adding `.expect("REASON")`. That compiles, and it settles that the program may die on failure. For a value written in the code, like `"42"`, that is fine; for a value a user typed, it is not. Which to use depends on where the value came from.

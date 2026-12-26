@@ -1,0 +1,90 @@
+id: pon-trace-validated
+kind: trace
+title:
+  ko: 확인을 통과한 할인율
+  en: A discount rate that passed the check
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+notes:
+  ko: |-
+    - `format!("{value} is over 100")`은 그 내용의 `String`을 만듭니다.
+  en: |-
+    - `format!("{value} is over 100")` builds a `String` with that content.
+code: |
+  struct Percent {
+      value: u32,
+  }
+
+  impl Percent {
+      fn new(value: u32) -> Result<Percent, String> {
+          if value > 100 {
+              return Err(format!("{value} is over 100"));
+          }
+          Ok(Percent { value })
+      }
+  }
+
+  fn discounted(price: u32, off: &Percent) -> u32 {
+      price - price * off.value / 100
+  }
+
+  fn main() {
+      for input in [25, 100, 150, 0] {
+          match Percent::new(input) {
+              Ok(off) => println!("{}", discounted(2000, &off)),
+              Err(message) => println!("rejected: {message}"),
+          }
+      }
+  }
+expect:
+  stdout: |
+    1500
+    0
+    rejected: 150 is over 100
+    2000
+explain:
+  ko: |-
+    | `input` | `Percent::new` | 출력 |
+    |---|---|---|
+    | 25 | `Ok` | 2000 - 500 = `1500` |
+    | 100 | `Ok` | 2000 - 2000 = `0` |
+    | 150 | `Err("150 is over 100")` | `rejected: 150 is over 100` |
+    | 0 | `Ok` | 2000 - 0 = `2000` |
+
+    150은 `discounted`에 **도착하지 않습니다.** `Percent::new`가 `Err`를 돌려줬고, `Percent` 값이 만들어지지 않았으므로 `discounted`에 넘길 것이 없습니다.
+
+    앞 문제의 `discounted(price: u32, percent: u32)`와 본문은 같습니다. 달라진 것은 둘째 parameter의 타입입니다. `&Percent`를 받는 함수는 값이 100 이하인지 확인하지 않고, 확인할 필요도 없습니다. **`Percent`를 가지고 있다는 것이 확인을 통과했다는 증거**이기 때문입니다. 그래서 15번째 줄의 뺄셈은 0 아래로 내려가지 않습니다.
+
+    확인이 일어나는 곳은 `new` 한 군데입니다. `Percent`를 받는 함수가 열 개여도 확인하는 코드는 하나이고, 범위를 바꿀 때 고칠 곳도 하나입니다.
+
+    이 프로그램은 실패를 가장 바깥에서 다룹니다. 숫자가 프로그램에 들어오는 자리에서 `Percent`로 바꾸고, 거기서 `Err`를 처리합니다. 그 안쪽의 함수는 실패를 다룰 일이 없습니다. `discounted`의 반환 타입이 `Result`가 아니라 `u32`인 것도 그래서입니다.
+
+    | 방식 | 확인하는 곳 | 안쪽 함수의 반환 타입 |
+    |---|---|---|
+    | `percent: u32`를 받는다 | 받는 함수마다, 또는 아무도 안 한다 | `Result<u32, ...>`이거나 panic한다 |
+    | `off: &Percent`를 받는다 | `Percent::new` 한 곳 | `u32` |
+
+    이 문제의 코드는 한 파일이라 `main`에서 `Percent { value: 150 }`이라고 직접 쓸 수 있습니다. 실제로는 `Percent`를 다른 module에 두고 `value`를 private으로 남겨서, `new`를 거치지 않고는 만들 수 없게 합니다.
+  en: |-
+    | `input` | `Percent::new` | Output |
+    |---|---|---|
+    | 25 | `Ok` | 2000 - 500 = `1500` |
+    | 100 | `Ok` | 2000 - 2000 = `0` |
+    | 150 | `Err("150 is over 100")` | `rejected: 150 is over 100` |
+    | 0 | `Ok` | 2000 - 0 = `2000` |
+
+    150 **never arrives at** `discounted`. `Percent::new` returned an `Err`, no `Percent` value was made, and so there is nothing to pass to `discounted`.
+
+    The body is the same as in the `discounted(price: u32, percent: u32)` of the previous problem. What changed is the type of the second parameter. A function taking a `&Percent` does not check that the value is at most 100, and has no need to. **Holding a `Percent` is the evidence that the check was passed.** That is why the subtraction on line 15 does not go below 0.
+
+    The check happens in one place, `new`. With ten functions taking a `Percent` there is still one piece of checking code, and one place to edit when the range changes.
+
+    This program deals with the failure at the outermost point. Where the number enters the program it is turned into a `Percent`, and the `Err` is handled there. The functions further in never have a failure to deal with. That is also why the return type of `discounted` is `u32` and not a `Result`.
+
+    | Approach | Where the check is | Return type of inner functions |
+    |---|---|---|
+    | take `percent: u32` | in every receiving function, or in none | `Result<u32, ...>`, or they panic |
+    | take `off: &Percent` | in `Percent::new` only | `u32` |
+
+    The code in this problem is one file, so `main` could write `Percent { value: 150 }` directly. In practice `Percent` goes in another module with `value` left private, so that one cannot be made without going through `new`.

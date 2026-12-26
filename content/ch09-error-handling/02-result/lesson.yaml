@@ -1,0 +1,18 @@
+id: ch09-result
+title:
+  ko: Result로 실패 돌려주기
+  en: Returning failure with Result
+book:
+  section: "9.2"
+  url: https://doc.rust-lang.org/book/ch09-02-recoverable-errors-with-result.html
+probes:
+  - result-probe-parse
+problems:
+  - result-trace-parse
+  - result-trace-unwrap-or
+  - result-trace-own-error
+  - result-trace-ignored
+  - result-compile-bare-value
+  - result-compile-match-text
+  - result-panic-port
+  - result-fix-total

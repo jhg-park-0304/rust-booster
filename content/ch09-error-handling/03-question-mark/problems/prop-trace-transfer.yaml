@@ -1,0 +1,122 @@
+id: prop-trace-transfer
+kind: trace
+title:
+  ko: 계좌 이체
+  en: A transfer between accounts
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+notes:
+  ko: |-
+    - `withdraw(from, amount)?;`는 `withdraw`가 `Err`를 돌려주면 그 에러를 돌려주며 `transfer`를 끝냅니다.
+    - `r.is_ok()`는 `r`이 `Ok`이면 `true`입니다.
+  en: |-
+    - `withdraw(from, amount)?;` ends `transfer`, returning the error, when `withdraw` returns an `Err`.
+    - `r.is_ok()` is `true` when `r` is `Ok`.
+code: |
+  fn withdraw(balance: &mut u32, amount: u32) -> Result<(), String> {
+      if amount > *balance {
+          return Err(String::from("insufficient funds"));
+      }
+      *balance -= amount;
+      Ok(())
+  }
+
+  fn deposit(balance: &mut u32, amount: u32) -> Result<(), String> {
+      if *balance + amount > 1000 {
+          return Err(String::from("over the limit"));
+      }
+      *balance += amount;
+      Ok(())
+  }
+
+  fn transfer(from: &mut u32, to: &mut u32, amount: u32) -> Result<(), String> {
+      withdraw(from, amount)?;
+      deposit(to, amount)?;
+      Ok(())
+  }
+
+  fn main() {
+      let mut ann = 100;
+      let mut bo = 950;
+      let first = transfer(&mut ann, &mut bo, 30);
+      let second = transfer(&mut ann, &mut bo, 60);
+      let third = transfer(&mut ann, &mut bo, 50);
+      println!("{} {} {}", first.is_ok(), second.is_ok(), third.is_ok());
+      println!("{ann} {bo}");
+  }
+expect:
+  stdout: |
+    true false false
+    10 980
+explain:
+  ko: |-
+    | 이체 | `withdraw` | `deposit` | `ann` | `bo` |
+    |---|---|---|---|---|
+    | 처음 | | | 100 | 950 |
+    | 30 | 성공 | 성공 | 70 | 980 |
+    | 60 | 성공 | **실패.** 980 + 60이 1000을 넘는다 | 10 | 980 |
+    | 50 | **실패.** 잔액이 10이다 | 실행되지 않는다 | 10 | 980 |
+
+    처음에 두 계좌의 합은 1,050이었고 끝에는 990입니다. **60이 사라졌습니다.**
+
+    두 번째 이체에서 `withdraw`는 성공해서 `ann`에서 60을 뺐습니다. 그다음 줄의 `deposit`이 한도 때문에 실패했고, `?`가 그 에러를 돌려주며 `transfer`를 끝냈습니다. `transfer`는 `Err`를 돌려줬지만 `ann`은 이미 줄어든 뒤입니다.
+
+    호출한 쪽은 `Err`를 받고 "이체가 실패했으니 아무 일도 일어나지 않았다"고 생각하기 쉽습니다. 이 코드에서는 사실이 아닙니다. 세 번째 이체가 실패한 것도 그 결과입니다. 두 번째가 깨끗하게 실패했다면 `ann`에는 70이 남아 있었을 것입니다.
+
+    `withdraw`와 `deposit`은 각각 잘 만든 함수입니다. 둘 다 실패할 때는 아무것도 바꾸지 않습니다. 문제는 `transfer`가 **둘을 이은 순서**에 있습니다. 18번째 줄에서 값을 바꾼 뒤에 19번째 줄이 실패할 수 있습니다.
+
+    고치려면 실패할 수 있는 확인을 모두 먼저 하고, 값은 그 뒤에 바꿉니다.
+
+    ```rust
+    fn transfer(from: &mut u32, to: &mut u32, amount: u32) -> Result<(), String> {
+        if amount > *from {
+            return Err(String::from("insufficient funds"));
+        }
+        if *to + amount > 1000 {
+            return Err(String::from("over the limit"));
+        }
+        *from -= amount;
+        *to += amount;
+        Ok(())
+    }
+    ```
+
+    이렇게 쓰면 같은 세 이체의 결과가 `70 980`이고 합은 1,050 그대로입니다.
+
+    리뷰에서 `?`가 두 개 이상 이어진 함수를 보면, **둘째 `?`에서 돌아갈 때 첫째 줄이 한 일이 어떻게 남는지**를 봅니다. Python에서도 같은 버그가 생기지만, 어느 줄이 exception을 낼 수 있는지가 코드에 보이지 않습니다. Rust에서는 `?`가 그 자리를 표시해 줍니다.
+  en: |-
+    | Transfer | `withdraw` | `deposit` | `ann` | `bo` |
+    |---|---|---|---|---|
+    | start | | | 100 | 950 |
+    | 30 | succeeds | succeeds | 70 | 980 |
+    | 60 | succeeds | **fails:** 980 + 60 is over 1000 | 10 | 980 |
+    | 50 | **fails:** the balance is 10 | does not run | 10 | 980 |
+
+    The two accounts held 1,050 between them at the start and hold 990 at the end. **60 has vanished.**
+
+    In the second transfer `withdraw` succeeded and took 60 from `ann`. The `deposit` on the next line then failed because of the limit, and `?` returned that error, ending `transfer`. `transfer` returned an `Err`, and `ann` had already been reduced.
+
+    A caller that receives an `Err` readily assumes "the transfer failed, so nothing happened". In this code that is not true. The failure of the third transfer follows from it: had the second failed cleanly, `ann` would still have held 70.
+
+    `withdraw` and `deposit` are each well made. Both change nothing when they fail. The problem is **the order in which `transfer` chains them**. Line 18 changes a value, and after that line 19 can fail.
+
+    The fix is to do every check that can fail first and change the values afterwards.
+
+    ```rust
+    fn transfer(from: &mut u32, to: &mut u32, amount: u32) -> Result<(), String> {
+        if amount > *from {
+            return Err(String::from("insufficient funds"));
+        }
+        if *to + amount > 1000 {
+            return Err(String::from("over the limit"));
+        }
+        *from -= amount;
+        *to += amount;
+        Ok(())
+    }
+    ```
+
+    Written this way, the same three transfers end at `70 980` and the sum stays at 1,050.
+
+    On seeing a function with two or more `?`s in a row, look at **what the first line did and how it is left when the second `?` returns**. The same bug arises in Python, but there the code does not show which lines can raise. In Rust the `?` marks the spot.

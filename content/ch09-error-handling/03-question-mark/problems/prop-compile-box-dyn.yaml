@@ -1,0 +1,103 @@
+id: prop-compile-box-dyn
+kind: compile
+title:
+  ko: 서로 다른 두 에러에 ?
+  en: A ? on two different errors
+prompt:
+  ko: |-
+    `to_byte`는 문자열을 `i32`로 읽은 뒤 `u8`로 바꿉니다. 두 단계가 돌려주는 에러의 타입이 서로 다릅니다. 이 코드는 컴파일될까요?
+  en: |-
+    `to_byte` reads a string as an `i32` and then converts it to a `u8`. The two steps return errors of different types. Does this code compile?
+notes:
+  ko: |-
+    - `text.parse::<i32>()`의 에러 타입은 `ParseIntError`입니다.
+    - `u8::try_from(n)`은 `n`이 0에서 255 사이이면 `Ok`, 아니면 `Err`를 돌려줍니다. 에러 타입은 `TryFromIntError`입니다.
+    - `Box<dyn Error>`는 에러이기만 하면 어떤 타입이든 담는 타입입니다.
+  en: |-
+    - The error type of `text.parse::<i32>()` is `ParseIntError`.
+    - `u8::try_from(n)` returns `Ok` when `n` is between 0 and 255 and `Err` otherwise. Its error type is `TryFromIntError`.
+    - `Box<dyn Error>` is a type that holds a value of any type, as long as it is an error.
+code: |
+  use std::error::Error;
+
+  fn to_byte(text: &str) -> Result<u8, Box<dyn Error>> {
+      let n = text.parse::<i32>()?;
+      let byte = u8::try_from(n)?;
+      Ok(byte)
+  }
+
+  fn main() {
+      for text in ["200", "300", "abc"] {
+          match to_byte(text) {
+              Ok(byte) => println!("{byte}"),
+              Err(e) => println!("error: {e}"),
+          }
+      }
+  }
+expect:
+  compiles: true
+  stdout: |
+    200
+    error: out of range integral type conversion attempted
+    error: invalid digit found in string
+explain:
+  ko: |-
+    **컴파일됩니다.** 다음을 출력합니다.
+
+    ```text
+    200
+    error: out of range integral type conversion attempted
+    error: invalid digit found in string
+    ```
+
+    앞 문제에서는 에러 타입이 달라서 `?`가 컴파일되지 않았습니다. 여기서는 4번째 줄의 에러가 `ParseIntError`, 5번째 줄의 에러가 `TryFromIntError`로 서로 다른데도 됩니다. 함수의 에러 타입이 `Box<dyn Error>`이기 때문입니다.
+
+    `Box<dyn Error>`는 "에러이기만 하면 무엇이든 담는 상자"입니다. 표준 라이브러리의 에러 타입은 모두 이 상자로 바꾸는 방법이 정의되어 있어서, `?`가 자동으로 바꿔 넣습니다. `Box`와 `dyn`이 정확히 무엇인지는 뒤의 장에서 다룹니다. 지금은 시그니처에서 이 타입을 보면 "여러 종류의 에러가 섞여 나올 수 있다"로 읽으면 됩니다.
+
+    | 입력 | 4번째 줄 | 5번째 줄 | 결과 |
+    |---|---|---|---|
+    | `"200"` | `n = 200` | `byte = 200` | `200` |
+    | `"300"` | `n = 300` | **돌아간다.** 300은 `u8`에 담기지 않는다 | 범위 에러 |
+    | `"abc"` | **돌아간다** | | 숫자 에러 |
+
+    편리한 대신 잃는 것이 있습니다. `main`의 `Err(e)`에서 `e`는 "어떤 에러"이고, 호출한 쪽은 그것이 숫자 에러인지 범위 에러인지를 `match`로 가를 수 없습니다. 할 수 있는 일은 `{e}`로 메시지를 보여 주는 것입니다.
+
+    | 함수의 에러 타입 | `?`에 섞어 쓸 수 있는 에러 | 호출한 쪽이 종류를 가를 수 있는가 |
+    |---|---|---|
+    | `ParseIntError` | 그 타입 하나 | 있다 |
+    | 직접 만든 enum | 직접 바꿔 넣은 것 | 있다 |
+    | `Box<dyn Error>` | 무엇이든 | 없다 |
+
+    그래서 `Box<dyn Error>`는 에러를 보여 주고 끝내면 되는 곳에 맞습니다. `main`이나 작은 도구입니다. 다른 코드가 불러 쓰는 함수에서 호출한 쪽이 실패의 종류에 따라 다르게 움직여야 한다면 enum이 맞습니다.
+
+    `"300"`의 메시지도 볼 만합니다. "out of range integral type conversion attempted"에는 300이라는 값도, `u8`이라는 타입도 없습니다. `?`로 넘긴 에러는 만들어진 그대로이고, 표준 라이브러리의 에러는 호출한 쪽의 사정을 모릅니다.
+  en: |-
+    **It compiles**, and prints:
+
+    ```text
+    200
+    error: out of range integral type conversion attempted
+    error: invalid digit found in string
+    ```
+
+    In the previous problem a different error type stopped `?` from compiling. Here the error on line 4 is a `ParseIntError` and the one on line 5 a `TryFromIntError`, different from each other, and it works. The reason is that the function's error type is `Box<dyn Error>`.
+
+    `Box<dyn Error>` is "a box that holds anything, as long as it is an error". A conversion into this box is defined for every error type in the standard library, so `?` converts and puts it in automatically. What `Box` and `dyn` are exactly comes in later chapters. For now, on seeing this type in a signature, read it as "errors of several kinds may come out mixed".
+
+    | Input | Line 4 | Line 5 | Result |
+    |---|---|---|---|
+    | `"200"` | `n = 200` | `byte = 200` | `200` |
+    | `"300"` | `n = 300` | **returns:** 300 does not fit a `u8` | range error |
+    | `"abc"` | **returns** | | number error |
+
+    The convenience costs something. In the `Err(e)` in `main`, `e` is "some error", and the caller cannot split a number error from a range error with a `match`. What it can do is show the message with `{e}`.
+
+    | The function's error type | Errors `?` can mix | Can the caller split the kinds? |
+    |---|---|---|
+    | `ParseIntError` | that one type | yes |
+    | an enum of your own | whatever you convert into it | yes |
+    | `Box<dyn Error>` | anything | no |
+
+    So `Box<dyn Error>` suits places where showing the error and stopping is enough: `main`, or a small tool. In a function other code calls, where the caller has to act differently per kind of failure, an enum is right.
+
+    The message for `"300"` deserves a look too. "out of range integral type conversion attempted" has neither the value 300 nor the type `u8` in it. An error passed on with `?` is exactly as it was made, and an error from the standard library knows nothing of the caller's situation.

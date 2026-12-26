@@ -1,0 +1,143 @@
+id: errs-lab-design-load
+kind: design
+title:
+  ko: 설정을 읽지 못했을 때 돌려줄 것
+  en: What to return when the settings cannot be read
+prompt:
+  ko: |-
+    설정 파일의 내용을 받아 `Settings`로 바꾸는 함수 `load`를 만들려 합니다. 이 함수는 library에 있고, 두 프로그램이 불러 씁니다.
+
+    - **명령줄 도구**와 **데스크톱 앱**이 같은 `load`를 쓴다.
+    - 설정 파일은 사용자가 손으로 고친다. key 이름을 잘못 쓰거나 값에 오타를 내는 일이 흔하다.
+    - 설정이 틀렸으면 **어느 key가 왜 틀렸는지** 사용자에게 알려야 한다. 명령줄 도구는 터미널에 한 줄로 출력하고, 데스크톱 앱은 대화 상자를 띄우고 그 key로 바로 이동하는 버튼을 보여 준다.
+    - 사용자가 의도하지 않은 설정으로 실행되면 안 된다. 지난 분기에 `backup_dir`의 오타 때문에 백업이 기본 위치에 쌓여 디스크가 가득 찬 적이 있다.
+
+    가장 적절한 시그니처를 고르고 이유를 쓰세요. 고르지 않은 안이 왜 맞지 않는지도 함께 쓰면 좋습니다.
+  en: |-
+    A function `load` is needed that takes the contents of a settings file and turns them into `Settings`. It lives in a library, and two programs call it.
+
+    - **A command-line tool** and **a desktop app** use the same `load`.
+    - Users edit the settings file by hand. Misspelling a key or making a typo in a value is common.
+    - When a setting is wrong, the user must be told **which key is wrong and why.** The command-line tool prints one line to the terminal; the desktop app opens a dialog with a button that jumps straight to that key.
+    - The program must never run with settings the user did not intend. Last quarter a typo in `backup_dir` sent backups to the default location until the disk filled up.
+
+    Pick the most suitable signature and say why. It helps to also say why the ones you did not pick do not fit.
+options:
+  - id: A
+    title:
+      ko: "틀린 설정을 만나면 expect로 panic한다"
+      en: "Panic with expect on a wrong setting"
+    code: |
+      fn load(text: &str) -> Settings
+  - id: B
+    title:
+      ko: "틀린 설정을 만나면 None을 돌려준다"
+      en: "Return None on a wrong setting"
+    code: |
+      fn load(text: &str) -> Option<Settings>
+  - id: C
+    title:
+      ko: "틀린 설정을 만나면 종류와 key를 담은 Err를 돌려준다"
+      en: "Return an Err holding the kind and the key on a wrong setting"
+    code: |
+      enum SettingsError {
+          UnknownKey { key: String },
+          BadValue { key: String, value: String },
+      }
+
+      fn load(text: &str) -> Result<Settings, SettingsError>
+  - id: D
+    title:
+      ko: "틀린 설정을 만나면 eprintln!으로 경고를 출력하고 기본값을 쓴다"
+      en: "Print a warning with eprintln! and use the default on a wrong setting"
+    code: |
+      fn load(text: &str) -> Settings
+best: C
+rubric:
+  - id: panic-kills-the-app
+    point:
+      ko: |-
+        A는 사용자의 오타에 panic한다. 설정 오타는 흔하고 정상적으로 일어나는 일이지 코드의 버그가 아니다. library가 panic하면 데스크톱 앱 전체가 죽어서 대화 상자를 띄울 기회가 없고, 명령줄 도구의 사용자는 한 줄 안내 대신 panic 메시지를 본다. 호출한 쪽이 고를 수 있는 것이 없다.
+      en: |-
+        A panics on a user's typo. A typo in a setting is common and normal, not a bug in the code. When the library panics the whole desktop app dies with no chance to open a dialog, and the user of the command-line tool sees a panic message in place of a one-line hint. The caller is left with nothing to choose.
+  - id: none-has-no-reason
+    point:
+      ko: |-
+        B는 실패했다는 것만 알린다. `None`에는 어느 key가 왜 틀렸는지가 없어서, 두 프로그램 모두 "설정이 틀렸습니다"까지만 말할 수 있다. 요구사항은 key와 이유를 알리는 것이다.
+      en: |-
+        B reports only that it failed. A `None` does not hold which key was wrong or why, so both programs can say no more than "the settings are wrong". The requirement is to report the key and the reason.
+  - id: result-lets-each-caller-decide
+    point:
+      ko: |-
+        C는 실패를 값으로 돌려주므로 호출한 쪽이 각자 방식으로 다룬다. 명령줄 도구는 한 줄을 출력하고 끝내고, 데스크톱 앱은 대화 상자를 띄운다. 에러가 enum이고 `key`가 field로 들어 있어서, 앱은 메시지 글자를 뜯어보지 않고도 그 key로 이동하는 버튼을 만들 수 있다.
+      en: |-
+        C returns the failure as a value, so each caller deals with it in its own way. The command-line tool prints a line and exits; the desktop app opens a dialog. The error is an enum with `key` as a field, so the app can build the button that jumps to that key without picking apart message text.
+  - id: default-hides-the-typo
+    point:
+      ko: |-
+        D는 틀린 설정을 기본값으로 바꾸고 계속 진행한다. 지난 분기 사고와 같은 동작이다. 경고를 stderr에 출력해도 데스크톱 앱에서는 아무도 보지 않는다. library가 출력 방법까지 정해 버려서 앱이 대화 상자로 바꿀 수도 없다. 시그니처는 A와 똑같이 `-> Settings`라서 실패할 수 있다는 것이 보이지 않는다.
+      en: |-
+        D swaps a wrong setting for the default and carries on, which is the behaviour of last quarter's incident. A warning printed to stderr is seen by nobody in a desktop app. The library has fixed how the problem is shown, so the app cannot turn it into a dialog. The signature is `-> Settings`, exactly as in A, so nothing shows that it can fail.
+  - id: caller-can-still-panic
+    core: false
+    point:
+      ko: |-
+        C를 받은 쪽은 원하면 `expect`로 panic할 수도 있고 기본값을 쓸 수도 있다. A나 D를 받은 쪽은 그 반대를 할 수 없다. `Result`를 돌려주는 쪽이 호출한 쪽에 선택을 남긴다.
+      en: |-
+        A caller given C can still panic with `expect` if it wants, or fall back to a default. A caller given A or D cannot do the reverse. Returning a `Result` is what leaves the choice with the caller.
+  - id: string-error-would-lose-the-key
+    core: false
+    point:
+      ko: |-
+        `Result<Settings, String>`도 A, B, D보다는 낫지만, key로 이동하는 버튼을 만들려면 메시지에서 key를 글자로 찾아내야 한다. 호출한 쪽이 에러의 내용을 **프로그램으로 써야** 하므로 구조가 있는 enum이 맞다.
+      en: |-
+        `Result<Settings, String>` would beat A, B and D too, but building the jump-to-key button would mean fishing the key out of the message text. The caller has to **use the content of the error in code**, so an enum with structure is right.
+explain:
+  ko: |-
+    **C가 맞습니다.** 요구사항 하나가 선택지 하나씩을 지웁니다.
+
+    | 요구사항 | 탈락하는 안 | 이유 |
+    |---|---|---|
+    | 오타는 흔하다 | A | 흔한 일에 panic한다 |
+    | 어느 key가 왜 틀렸는지 알린다 | B | `None`에는 이유가 없다 |
+    | 두 프로그램이 다른 방식으로 알린다 | A, D | 알리는 방식을 library가 정해 버린다 |
+    | 의도하지 않은 설정으로 실행되면 안 된다 | D | 기본값으로 계속 진행한다 |
+
+    네 안은 실패했을 때 호출한 쪽이 알게 되는 것이 서로 다릅니다.
+
+    | 안 | 호출한 쪽이 알게 되는 것 | 호출한 쪽이 고를 수 있는 것 |
+    |---|---|---|
+    | A | 없다. 프로그램이 죽는다 | 없다 |
+    | B | 실패했다는 것 | 있다. 다만 이유를 모른다 |
+    | C | 실패의 종류, key, 값 | 있다 |
+    | D | 없다. 성공한 것처럼 보인다 | 없다 |
+
+    A와 D는 시그니처가 같습니다. `-> Settings`만 봐서는 틀린 설정에서 죽는지 기본값을 쓰는지 알 수 없고, 실패할 수 있다는 것조차 보이지 않습니다. 둘은 반대 방향의 같은 실수입니다. **library가 호출한 쪽 대신 결정했습니다.** A는 "죽는다"로, D는 "무시한다"로 정했습니다.
+
+    D가 가장 위험합니다. A는 적어도 바로 드러납니다. D는 경고 한 줄을 내고 틀린 설정으로 며칠을 돌다가 디스크가 찬 뒤에야 발견됩니다. panic을 없애려고 기본값을 넣는 것이 언제나 개선은 아닙니다.
+
+    다른 코드가 불러 쓰는 함수를 리뷰할 때는 "이 함수가 실패하면 호출한 쪽은 무엇을 알게 되고, 무엇을 할 수 있는가"를 묻습니다. 답이 "아무것도"라면 반환 타입을 다시 봅니다.
+  en: |-
+    **C is right.** Each requirement removes an option.
+
+    | Requirement | Removes | Why |
+    |---|---|---|
+    | Typos are common | A | it panics on a common event |
+    | Report which key is wrong and why | B | a `None` holds no reason |
+    | The two programs report in different ways | A, D | the library fixes how it is reported |
+    | Never run with unintended settings | D | it carries on with a default |
+
+    The four options differ in what the caller learns on a failure.
+
+    | Option | What the caller learns | What the caller can choose |
+    |---|---|---|
+    | A | nothing: the program dies | nothing |
+    | B | that it failed | something, though without the reason |
+    | C | the kind of failure, the key, the value | anything |
+    | D | nothing: it looks like a success | nothing |
+
+    A and D have the same signature. From `-> Settings` alone there is no telling whether a wrong setting kills the program or gets a default, nor even that it can fail. They are the same mistake in opposite directions: **the library decided on the caller's behalf.** A decided "die" and D decided "ignore".
+
+    D is the most dangerous. A at least shows itself at once. D prints one line of warning, runs on the wrong setting for days, and is found only after the disk fills up. Putting in a default to get rid of a panic is not always an improvement.
+
+    When reviewing a function that other code calls, ask what the caller learns and what it can do when the function fails. If the answer is "nothing", look at the return type again.

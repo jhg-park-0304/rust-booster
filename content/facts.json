@@ -468,6 +468,30 @@
         "kind": "review"
       }
     },
+    "errs-lab-compare-error-type": {
+      "hash": "b07767cc69b4fd77",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "errs-lab-compare-port": {
+      "hash": "9336647a75a7b3c1",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "errs-lab-design-load": {
+      "hash": "9c2f73332a0de8e6",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "errs-lab-review-import": {
+      "hash": "2d1227b5e69d6245",
+      "facts": {
+        "kind": "review"
+      }
+    },
     "flow-compile-if-no-else": {
       "hash": "efc41446e2c9b1ee",
       "facts": {
@@ -1358,6 +1382,146 @@
         "stdout": "13 2"
       }
     },
+    "panic-compile-arm-never": {
+      "hash": "8a479176c41b3cc6",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "r"
+      }
+    },
+    "panic-compile-bare-return": {
+      "hash": "92053d283aa35cb4",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0069",
+        "primaryLine": 3,
+        "relatedLines": [
+          {
+            "line": 1,
+            "label": "expected `u32` because of this return type"
+          }
+        ],
+        "rendered": "error[E0069]: `return;` in a function whose return type is not `()`\n --> main.rs:3:9\n  |\n1 | fn half(n: u32) -> u32 {\n  |                    --- expected `u32` because of this return type\n2 |     if n % 2 != 0 {\n3 |         return;\n  |         ^^^^^^ return type is not `()`\n  |\nhelp: give the `return` a value of the expected type\n  |\n3 |         return 42;\n  |                ++"
+      }
+    },
+    "panic-panic-grade": {
+      "hash": "33de1e8cf7cd9bde",
+      "facts": {
+        "kind": "panic",
+        "cases": {
+          "full": {
+            "panics": false,
+            "stdout": "A"
+          },
+          "just-over": {
+            "panics": true,
+            "stdout": "",
+            "message": "score out of range: 101"
+          },
+          "zero": {
+            "panics": false,
+            "stdout": "F"
+          },
+          "sixty-nine": {
+            "panics": false,
+            "stdout": "F"
+          },
+          "thousand": {
+            "panics": true,
+            "stdout": "",
+            "message": "score out of range: 1000"
+          },
+          "ninety-five": {
+            "panics": false,
+            "stdout": "A"
+          }
+        }
+      }
+    },
+    "panic-panic-initial": {
+      "hash": "fb8b04cd07fec034",
+      "facts": {
+        "kind": "panic",
+        "cases": {
+          "second-word": {
+            "panics": false,
+            "stdout": "w"
+          },
+          "third-word": {
+            "panics": true,
+            "stdout": "",
+            "message": "index out of bounds: the len is 2 but the index is 2"
+          },
+          "empty": {
+            "panics": true,
+            "stdout": "",
+            "message": "called `Option::unwrap()` on a `None` value"
+          },
+          "double-space-middle": {
+            "panics": true,
+            "stdout": "",
+            "message": "called `Option::unwrap()` on a `None` value"
+          },
+          "double-space-after": {
+            "panics": false,
+            "stdout": "b"
+          },
+          "leading-space": {
+            "panics": true,
+            "stdout": "",
+            "message": "called `Option::unwrap()` on a `None` value"
+          },
+          "hangul": {
+            "panics": false,
+            "stdout": "글"
+          }
+        }
+      }
+    },
+    "panic-probe-share": {
+      "hash": "dd6181ac2a584130",
+      "facts": {
+        "kind": "panic",
+        "cases": {
+          "even": {
+            "panics": false,
+            "stdout": "25"
+          },
+          "no-people": {
+            "panics": true,
+            "stdout": "",
+            "message": "attempt to divide by zero"
+          },
+          "no-money": {
+            "panics": false,
+            "stdout": "0"
+          },
+          "odd": {
+            "panics": false,
+            "stdout": "3"
+          },
+          "negative": {
+            "panics": false,
+            "stdout": "-3"
+          },
+          "min-by-minus-one": {
+            "panics": true,
+            "stdout": "",
+            "message": "attempt to divide with overflow"
+          }
+        }
+      }
+    },
+    "panic-trace-checked": {
+      "hash": "765aee3335b0ac66",
+      "facts": {
+        "kind": "trace",
+        "stdout": "None\nSome(3)\n0\nNone"
+      }
+    },
     "path-compile-relative": {
       "hash": "858eb3b4e242cdee",
       "facts": {
@@ -1684,6 +1848,372 @@
             "name": "config_file"
           }
         ]
+      }
+    },
+    "pon-compile-raw-number": {
+      "hash": "29b6e041dd5e65e0",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 20,
+        "relatedLines": [],
+        "rendered": "error[E0308]: mismatched types\n  --> main.rs:20:37\n   |\n20 |     println!(\"{}\", discounted(2000, &off));\n   |                    ----------       ^^^^ expected `&Percent`, found `&{integer}`\n   |                    |\n   |                    arguments to this function are incorrect\n   |\n   = note: expected reference `&Percent`\n              found reference `&{integer}`\nnote: function defined here\n  --> main.rs:14:4\n   |\n14 | fn discounted(price: u32, off: &Percent) -> u32 {\n   |    ^^^^^^^^^^             -------------"
+      }
+    },
+    "pon-fix-guess": {
+      "hash": "2ed6d9214bdb6e19",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0308]: mismatched types\n  --> main.rs:10:9\n   |\n 6 |     fn new(value: i32) -> Result<Guess, String> {\n   |                           --------------------- expected `Result<Guess, String>` because of return type\n...\n10 |         Guess { value }\n   |         ^^^^^^^^^^^^^^^ expected `Result<Guess, String>`, found `Guess`\n   |\n   = note: expected enum `Result<Guess, String>`\n            found struct `Guess`\nhelp: try wrapping the expression in `Ok`\n   |\n10 |         Ok(Guess { value })\n   |         +++               +"
+      }
+    },
+    "pon-panic-expect-proven": {
+      "hash": "ec5f3a29ff99c5f4",
+      "facts": {
+        "kind": "panic",
+        "cases": {
+          "empty": {
+            "panics": false,
+            "stdout": "30"
+          },
+          "ten": {
+            "panics": false,
+            "stdout": "10"
+          },
+          "word": {
+            "panics": true,
+            "stdout": "",
+            "message": "the config value is a number: ParseIntError { kind: InvalidDigit }"
+          },
+          "negative": {
+            "panics": true,
+            "stdout": "",
+            "message": "the config value is a number: ParseIntError { kind: InvalidDigit }"
+          },
+          "with-unit": {
+            "panics": true,
+            "stdout": "",
+            "message": "the config value is a number: ParseIntError { kind: InvalidDigit }"
+          },
+          "leading-zeros": {
+            "panics": false,
+            "stdout": "7"
+          },
+          "leading-space": {
+            "panics": true,
+            "stdout": "",
+            "message": "the config value is a number: ParseIntError { kind: InvalidDigit }"
+          }
+        }
+      }
+    },
+    "pon-panic-raw-percent": {
+      "hash": "4d42326092543cc5",
+      "facts": {
+        "kind": "panic",
+        "cases": {
+          "full-discount": {
+            "panics": false,
+            "stdout": "0"
+          },
+          "over-by-one": {
+            "panics": true,
+            "stdout": "",
+            "message": "attempt to subtract with overflow"
+          },
+          "free-item": {
+            "panics": false,
+            "stdout": "0"
+          },
+          "small-price": {
+            "panics": false,
+            "stdout": "0"
+          },
+          "round-price": {
+            "panics": true,
+            "stdout": "",
+            "message": "attempt to subtract with overflow"
+          },
+          "large-price": {
+            "panics": true,
+            "stdout": "",
+            "message": "attempt to multiply with overflow"
+          },
+          "no-discount": {
+            "panics": false,
+            "stdout": "2000"
+          }
+        }
+      }
+    },
+    "pon-probe-result-new": {
+      "hash": "1188da7f459ab0c2",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0599",
+        "primaryLine": 20,
+        "relatedLines": [],
+        "rendered": "error[E0599]: no method named `value` found for enum `Result<T, E>` in the current scope\n  --> main.rs:20:25\n   |\n20 |     println!(\"{}\", half.value());\n   |                         ^^^^^ method not found in `Result<Percent, String>`\n   |\nnote: the method `value` exists on the type `Percent`\n  --> main.rs:13:5\n   |\n13 |     fn value(&self) -> u32 {\n   |     ^^^^^^^^^^^^^^^^^^^^^^\nhelp: consider using `Result::expect` to unwrap the `Percent` value, panicking if the value is a `Result::Err`\n   |\n20 |     println!(\"{}\", half.expect(\"REASON\").value());\n   |                        +++++++++++++++++"
+      }
+    },
+    "pon-trace-validated": {
+      "hash": "069751abc753ca05",
+      "facts": {
+        "kind": "trace",
+        "stdout": "1500\n0\nrejected: 150 is over 100\n2000"
+      }
+    },
+    "prop-compile-box-dyn": {
+      "hash": "3ad6ab8a03728540",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "200\nerror: out of range integral type conversion attempted\nerror: invalid digit found in string"
+      }
+    },
+    "prop-compile-error-type": {
+      "hash": "b58e9da17986de06",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 2,
+        "relatedLines": [
+          {
+            "line": 1,
+            "label": "expected `String` because of this"
+          }
+        ],
+        "rendered": "error[E0277]: `?` couldn't convert the error to `String`\n --> main.rs:2:32\n  |\n1 | fn double(text: &str) -> Result<i32, String> {\n  |                          ------------------- expected `String` because of this\n2 |     let n = text.parse::<i32>()?;\n  |                  --------------^ the trait `From<ParseIntError>` is not implemented for `String`\n  |                  |\n  |                  this can't be annotated with `?` because it has type `Result<_, ParseIntError>`\n  |\n  = note: the question mark operation (`?`) implicitly performs a conversion on the error value using the `From` trait\n  = help: `String` implements trait `From<T>`:\n            From<&String>\n            From<&mut str>\n            From<&str>\n            From<Box<str>>\n            From<Cow<'_, str>>\n            From<char>"
+      }
+    },
+    "prop-compile-option-in-result": {
+      "hash": "762c7ed95565dd70",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 2,
+        "relatedLines": [
+          {
+            "line": 1,
+            "label": "this function returns a `Result`"
+          }
+        ],
+        "rendered": "error[E0277]: the `?` operator can only be used on `Result`s, not `Option`s, in a function that returns `Result`\n --> main.rs:2:36\n  |\n1 | fn first_digit(text: &str) -> Result<u32, String> {\n  | ------------------------------------------------- this function returns a `Result`\n2 |     let first = text.chars().next()?;\n  |                                    ^ use `.ok_or(...)?` to provide an error compatible with `Result<u32, String>`"
+      }
+    },
+    "prop-fix-double": {
+      "hash": "663b35bd1933398e",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0277]: the `?` operator can only be used in a function that returns `Result` or `Option` (or another type that implements `FromResidual`)\n --> main.rs:2:32\n  |\n1 | fn double(text: &str) -> u32 {\n  | ---------------------------- this function should return `Result` or `Option` to accept `?`\n2 |     let n = text.parse::<u32>()?;\n  |                                ^ cannot use the `?` operator in a function that returns `u32`"
+      }
+    },
+    "prop-panic-point": {
+      "hash": "43bce24a5f72fa72",
+      "facts": {
+        "kind": "panic",
+        "cases": {
+          "plain": {
+            "panics": false,
+            "stdout": "1 2"
+          },
+          "one-number": {
+            "panics": true,
+            "stdout": "",
+            "message": "index out of bounds: the len is 1 but the index is 1"
+          },
+          "letters": {
+            "panics": false,
+            "stdout": "not a point"
+          },
+          "empty": {
+            "panics": false,
+            "stdout": "not a point"
+          },
+          "trailing-comma": {
+            "panics": false,
+            "stdout": "not a point"
+          },
+          "semicolon": {
+            "panics": false,
+            "stdout": "not a point"
+          },
+          "spaces": {
+            "panics": false,
+            "stdout": "3 4"
+          }
+        }
+      }
+    },
+    "prop-probe-main": {
+      "hash": "48ec48ff4aec5251",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 2,
+        "relatedLines": [
+          {
+            "line": 1,
+            "label": "this function should return `Result` or `Option` to accept `?`"
+          }
+        ],
+        "rendered": "error[E0277]: the `?` operator can only be used in a function that returns `Result` or `Option` (or another type that implements `FromResidual`)\n --> main.rs:2:30\n  |\n1 | fn main() {\n  | --------- this function should return `Result` or `Option` to accept `?`\n2 |     let n: i32 = \"42\".parse()?;\n  |                              ^ cannot use the `?` operator in a function that returns `()`\n  |\nhelp: consider adding return type\n  |\n1 ~ fn main() -> Result<(), Box<dyn std::error::Error>> {\n2 |     let n: i32 = \"42\".parse()?;\n3 |     println!(\"{}\", n + 1);\n4 +     Ok(())\n  |"
+      }
+    },
+    "prop-trace-early-return": {
+      "hash": "35c18c4ed73da454",
+      "facts": {
+        "kind": "trace",
+        "stdout": "first 1\nsecond 2\nsum 3\nfirst 1\nfailed\nfailed"
+      }
+    },
+    "prop-trace-main-err": {
+      "hash": "ef4ee302dc9a11cf",
+      "facts": {
+        "kind": "trace",
+        "stdout": "added 10\nadded 20"
+      }
+    },
+    "prop-trace-option": {
+      "hash": "81b5021dec632b1c",
+      "facts": {
+        "kind": "trace",
+        "stdout": "Some('W')\nNone\nNone\nSome('B')"
+      }
+    },
+    "prop-trace-transfer": {
+      "hash": "75cd421970ff50fc",
+      "facts": {
+        "kind": "trace",
+        "stdout": "true false false\n10 980"
+      }
+    },
+    "result-compile-bare-value": {
+      "hash": "8f93c004bb629e1d",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 5,
+        "relatedLines": [
+          {
+            "line": 1,
+            "label": "expected `Result<u32, String>` because of return type"
+          }
+        ],
+        "rendered": "error[E0308]: mismatched types\n --> main.rs:5:5\n  |\n1 | fn half(n: u32) -> Result<u32, String> {\n  |                    ------------------- expected `Result<u32, String>` because of return type\n...\n5 |     n / 2\n  |     ^^^^^ expected `Result<u32, String>`, found `u32`\n  |\n  = note: expected enum `Result<u32, String>`\n             found type `u32`\nhelp: try wrapping the expression in `Ok`\n  |\n5 |     Ok(n / 2)\n  |     +++     +"
+      }
+    },
+    "result-compile-match-text": {
+      "hash": "42d69b4aea921adc",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 11,
+        "relatedLines": [
+          {
+            "line": 9,
+            "label": "this expression has type `Result<u32, String>`"
+          }
+        ],
+        "rendered": "error[E0308]: mismatched types\n  --> main.rs:11:13\n   |\n 9 |     match half(7) {\n   |           ------- this expression has type `Result<u32, String>`\n10 |         Ok(n) => println!(\"{n}\"),\n11 |         Err(\"odd\") => println!(\"try an even number\"),\n   |             ^^^^^ expected `String`, found `&str`"
+      }
+    },
+    "result-fix-total": {
+      "hash": "2e50d41d71194682",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0308]: mismatched types\n --> main.rs:4:22\n  |\n4 |         let n: u32 = item.parse::<u32>();\n  |                ---   ^^^^^^^^^^^^^^^^^^^ expected `u32`, found `Result<u32, ParseIntError>`\n  |                |\n  |                expected due to this\n  |\n  = note: expected type `u32`\n             found enum `Result<u32, ParseIntError>`\nhelp: consider using `Result::expect` to unwrap the `Result<u32, ParseIntError>` value, panicking if the value is a `Result::Err`\n  |\n4 |         let n: u32 = item.parse::<u32>().expect(\"REASON\");\n  |                                         +++++++++++++++++"
+      }
+    },
+    "result-panic-port": {
+      "hash": "29033b2c1f3077c2",
+      "facts": {
+        "kind": "panic",
+        "cases": {
+          "plain": {
+            "panics": false,
+            "stdout": "8080"
+          },
+          "spaces": {
+            "panics": false,
+            "stdout": "8080"
+          },
+          "too-big": {
+            "panics": true,
+            "stdout": "",
+            "message": "port must be a number: ParseIntError { kind: PosOverflow }"
+          },
+          "negative": {
+            "panics": true,
+            "stdout": "",
+            "message": "port must be a number: ParseIntError { kind: InvalidDigit }"
+          },
+          "trailing-letter": {
+            "panics": true,
+            "stdout": "",
+            "message": "port must be a number: ParseIntError { kind: InvalidDigit }"
+          },
+          "zero": {
+            "panics": false,
+            "stdout": "0"
+          },
+          "empty": {
+            "panics": true,
+            "stdout": "",
+            "message": "port must be a number: ParseIntError { kind: Empty }"
+          },
+          "plus": {
+            "panics": false,
+            "stdout": "80"
+          }
+        }
+      }
+    },
+    "result-probe-parse": {
+      "hash": "b8d0b1190879b829",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 2,
+        "relatedLines": [],
+        "rendered": "error[E0308]: mismatched types\n --> main.rs:2:18\n  |\n2 |     let n: i32 = \"42\".parse();\n  |            ---   ^^^^^^^^^^^^ expected `i32`, found `Result<_, _>`\n  |            |\n  |            expected due to this\n  |\n  = note: expected type `i32`\n             found enum `Result<_, _>`\nhelp: consider using `Result::expect` to unwrap the `Result<_, _>` value, panicking if the value is a `Result::Err`\n  |\n2 |     let n: i32 = \"42\".parse().expect(\"REASON\");\n  |                              +++++++++++++++++"
+      }
+    },
+    "result-trace-ignored": {
+      "hash": "be634e3ee1ec0bda",
+      "facts": {
+        "kind": "trace",
+        "stdout": "0 600"
+      }
+    },
+    "result-trace-own-error": {
+      "hash": "24ac7e5aa5926497",
+      "facts": {
+        "kind": "trace",
+        "stdout": "age 42\nage 7\n200 is too old\nnot a number\nnot a number"
+      }
+    },
+    "result-trace-parse": {
+      "hash": "ec32b69462f95a17",
+      "facts": {
+        "kind": "trace",
+        "stdout": "40 3"
+      }
+    },
+    "result-trace-unwrap-or": {
+      "hash": "b36c165c33c65c09",
+      "facts": {
+        "kind": "trace",
+        "stdout": "40\nNone\nSome(30)"
       }
     },
     "slices-compile-clear": {

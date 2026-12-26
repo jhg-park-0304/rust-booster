@@ -1,0 +1,14 @@
+id: ch09
+number: 9
+title:
+  ko: Error 처리
+  en: Error Handling
+summary:
+  ko: 실패를 다루는 두 가지 방법인 `panic!`과 `Result`를 읽는다. 코드가 실패했을 때 호출한 쪽이 무엇을 알게 되는지, 그때까지 바뀐 상태가 어떻게 남는지를 따라간다.
+  en: Read the two ways of dealing with failure, `panic!` and `Result`. Follow what the caller learns when code fails and what state is left behind at that point.
+lessons:
+  - 01-panic
+  - 02-result
+  - 03-question-mark
+  - 04-panic-or-result
+  - 05-review-lab

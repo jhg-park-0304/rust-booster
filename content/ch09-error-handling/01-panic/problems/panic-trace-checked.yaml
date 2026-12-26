@@ -1,0 +1,78 @@
+id: panic-trace-checked
+kind: trace
+title:
+  ko: panic하지 않는 뺄셈
+  en: Subtraction that does not panic
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+notes:
+  ko: |-
+    - `a.checked_sub(b)`는 `a - b`를 `Option`으로 돌려줍니다. 결과가 그 타입에 담기지 않으면 `None`입니다.
+    - `a.saturating_sub(b)`는 결과가 그 타입에 담기지 않으면 가장 가까운 끝값을 돌려줍니다.
+    - `a.checked_div(b)`는 `a / b`를 `Option`으로 돌려줍니다.
+  en: |-
+    - `a.checked_sub(b)` returns `a - b` as an `Option`. It is `None` when the result does not fit the type.
+    - `a.saturating_sub(b)` returns the nearest end value of the type when the result does not fit.
+    - `a.checked_div(b)` returns `a / b` as an `Option`.
+code: |
+  fn main() {
+      let stock: u32 = 5;
+      println!("{:?}", stock.checked_sub(7));
+      println!("{:?}", stock.checked_sub(2));
+      println!("{}", stock.saturating_sub(7));
+      println!("{:?}", 10_i32.checked_div(0));
+  }
+expect:
+  stdout: |
+    None
+    Some(3)
+    0
+    None
+explain:
+  ko: |-
+    `stock`은 `u32`이고 값이 5입니다. `u32`는 0보다 작은 값을 담을 수 없습니다.
+
+    | 줄 | 식 | 결과 |
+    |---|---|---|
+    | 3 | `5.checked_sub(7)` | `None`. -2는 `u32`에 담기지 않는다 |
+    | 4 | `5.checked_sub(2)` | `Some(3)` |
+    | 5 | `5.saturating_sub(7)` | `0`. `u32`의 가장 작은 값에서 멈춘다 |
+    | 6 | `10.checked_div(0)` | `None` |
+
+    같은 계산을 `stock - 7`로 쓰면 debug build에서는 "attempt to subtract with overflow"로 panic하고, release build에서는 4,294,967,294가 됩니다. 재고가 5개인데 7개를 빼고 나니 42억 개가 된 것입니다.
+
+    세 가지 방법은 결과가 담기지 않을 때 무엇을 할지를 **코드에 적은 것**입니다.
+
+    | 쓰는 것 | 뜻 |
+    |---|---|
+    | `a - b` | 넘치지 않는다고 가정한다 |
+    | `a.checked_sub(b)` | 넘치면 호출한 쪽이 정한다 |
+    | `a.saturating_sub(b)` | 넘치면 끝값으로 충분하다 |
+
+    어느 쪽이 맞는지는 값의 뜻에 달려 있습니다. 재고에서 주문 수량을 뺄 때는 `checked_sub`가 맞습니다. `None`이면 재고가 부족하다는 뜻이고, 주문을 거절해야 합니다. `saturating_sub`로 0을 만들면 없는 물건을 판 것이 됩니다. 남은 시간처럼 0 아래가 의미 없는 값에는 `saturating_sub`가 맞습니다.
+
+    4번째 줄은 `Some(3)`입니다. `checked_sub`는 성공했을 때도 `Option`에 담아 돌려주므로, 결과를 쓰려면 `None`인 경우를 처리해야 합니다.
+  en: |-
+    `stock` is a `u32` holding 5. A `u32` cannot hold a value below 0.
+
+    | Line | Expression | Result |
+    |---|---|---|
+    | 3 | `5.checked_sub(7)` | `None`: -2 does not fit a `u32` |
+    | 4 | `5.checked_sub(2)` | `Some(3)` |
+    | 5 | `5.saturating_sub(7)` | `0`: it stops at the smallest `u32` |
+    | 6 | `10.checked_div(0)` | `None` |
+
+    Written as `stock - 7`, the same calculation panics in a debug build with "attempt to subtract with overflow" and gives 4,294,967,294 in a release build. With 5 in stock, taking 7 away leaves 4.2 billion.
+
+    The three methods are ways of **writing down in the code** what to do when the result does not fit.
+
+    | Written as | Meaning |
+    |---|---|
+    | `a - b` | assumes it never overflows |
+    | `a.checked_sub(b)` | on overflow the caller decides |
+    | `a.saturating_sub(b)` | on overflow the end value is good enough |
+
+    Which one is right depends on what the value means. Taking an order quantity from the stock calls for `checked_sub`: `None` means there is not enough stock and the order must be refused. Making it 0 with `saturating_sub` would sell goods that do not exist. For a value where going below 0 has no meaning, such as time remaining, `saturating_sub` is right.
+
+    Line 4 prints `Some(3)`. `checked_sub` wraps a successful result in an `Option` as well, so using the result means dealing with the `None` case.

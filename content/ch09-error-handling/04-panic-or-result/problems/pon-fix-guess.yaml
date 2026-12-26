@@ -1,0 +1,133 @@
+id: pon-fix-guess
+kind: fix
+title:
+  ko: panic하는 new를 Result로
+  en: From a panicking new to a Result
+prompt:
+  ko: |-
+    `Guess::new`는 1에서 100 사이가 아닌 값을 받으면 panic했습니다. 이제 값이 사용자 입력에서 오게 되어서 `Result`를 돌려주도록 바꾸는 중입니다. 시그니처와 `main`은 이미 바꿨고, 본문은 아직 그대로입니다. 이 코드는 컴파일되지 않습니다. `new`의 본문을 고쳐서 아래 내용이 출력되게 하세요.
+  en: |-
+    `Guess::new` used to panic on a value outside 1 to 100. The value now comes from user input, so the function is being changed to return a `Result`. The signature and `main` have been changed already; the body has not. This code does not compile. Fix the body of `new` so that it prints the output below.
+notes:
+  ko: |-
+    - `format!("...")`은 `panic!`이나 `println!`과 같은 방법으로 글을 조립해서 `String`을 만듭니다.
+  en: |-
+    - `format!("...")` assembles text the same way `panic!` and `println!` do, and makes a `String` of it.
+code: |
+  struct Guess {
+      value: i32,
+  }
+
+  impl Guess {
+      fn new(value: i32) -> Result<Guess, String> {
+          if value < 1 || value > 100 {
+              panic!("guess must be between 1 and 100, got {value}");
+          }
+          Guess { value }
+      }
+  }
+
+  fn main() {
+      for input in [50, 200] {
+          match Guess::new(input) {
+              Ok(guess) => println!("ok {}", guess.value),
+              Err(message) => println!("error: {message}"),
+          }
+      }
+  }
+starter:
+  error: E0308
+expect:
+  stdout: |
+    ok 50
+    error: guess must be between 1 and 100, got 200
+solution: |
+  struct Guess {
+      value: i32,
+  }
+
+  impl Guess {
+      fn new(value: i32) -> Result<Guess, String> {
+          if value < 1 || value > 100 {
+              return Err(format!("guess must be between 1 and 100, got {value}"));
+          }
+          Ok(Guess { value })
+      }
+  }
+
+  fn main() {
+      for input in [50, 200] {
+          match Guess::new(input) {
+              Ok(guess) => println!("ok {}", guess.value),
+              Err(message) => println!("error: {message}"),
+          }
+      }
+  }
+forbid:
+  - pattern: 'panic!|unwrap|expect'
+    message:
+      ko: "`panic!`, `unwrap`, `expect` 없이 푸세요. 범위를 벗어난 값은 `Err`로 돌려줍니다."
+      en: "Solve it without `panic!`, `unwrap` or `expect`. An out-of-range value is returned as an `Err`."
+explain:
+  ko: |-
+    `new`의 본문 두 줄을 바꿉니다.
+
+    ```rust
+    fn new(value: i32) -> Result<Guess, String> {
+        if value < 1 || value > 100 {
+            return Err(format!("guess must be between 1 and 100, got {value}"));
+        }
+        Ok(Guess { value })
+    }
+    ```
+
+    | 원래 | 바꾼 뒤 |
+    |---|---|
+    | `panic!("...")` | `return Err(format!("..."))` |
+    | `Guess { value }` | `Ok(Guess { value })` |
+
+    rustc가 알려 준 에러는 10번째 줄 하나입니다. "expected `Result<Guess, String>`, found `Guess`"이고, 도움말대로 `Ok(...)`로 감싸면 **컴파일됩니다.** 그런데 거기서 멈추면 프로그램은 `ok 50`을 출력한 뒤 200에서 panic합니다.
+
+    8번째 줄의 `panic!`은 컴파일 에러가 아닙니다. `panic!`은 어떤 타입 자리에도 들어가므로, 반환 타입을 `Result`로 바꿔도 rustc는 아무 말도 하지 않습니다. **시그니처는 "에러를 돌려준다"고 말하고 본문은 panic하는 함수**가 그대로 컴파일됩니다. 이런 불일치는 rustc가 찾아 주지 않으므로 읽어서 찾아야 합니다.
+
+    panic에서 `Result`로 바꾼 이유는 값이 오는 곳이 달라졌기 때문입니다.
+
+    | 값이 오는 곳 | 범위를 벗어났다는 것의 뜻 | 맞는 선택 |
+    |---|---|---|
+    | 코드가 계산한 값 | 계산하는 코드에 버그가 있다 | panic |
+    | 사용자가 입력한 값 | 사용자가 잘못 넣었다. 흔한 일이다 | `Result` |
+
+    Book의 `Guess::new`는 panic합니다. 그 예제에서는 `new`를 부르기 전에 호출하는 쪽이 범위를 지키는 것이 약속이었습니다. 같은 타입, 같은 확인이어도 누가 값을 넣느냐에 따라 맞는 선택이 달라집니다.
+
+    `main`은 `match`로 두 경우를 다루고, 200에서 죽지 않고 메시지를 출력한 뒤 계속 진행할 수 있습니다. 숫자 맞히기 게임이라면 다시 입력하라고 안내하는 자리입니다.
+  en: |-
+    Two lines in the body of `new` change.
+
+    ```rust
+    fn new(value: i32) -> Result<Guess, String> {
+        if value < 1 || value > 100 {
+            return Err(format!("guess must be between 1 and 100, got {value}"));
+        }
+        Ok(Guess { value })
+    }
+    ```
+
+    | Before | After |
+    |---|---|
+    | `panic!("...")` | `return Err(format!("..."))` |
+    | `Guess { value }` | `Ok(Guess { value })` |
+
+    The only error rustc reports is on line 10: "expected `Result<Guess, String>`, found `Guess`". Wrap it in `Ok(...)` as the help says and **it compiles.** Stop there, though, and the program prints `ok 50` and then panics on 200.
+
+    The `panic!` on line 8 is not a compile error. `panic!` fits where any type is expected, so rustc says nothing when the return type becomes a `Result`. **A function whose signature says "returns errors" and whose body panics** compiles as it stands. rustc does not find this kind of mismatch; it has to be found by reading.
+
+    The move from a panic to a `Result` was made because where the value comes from changed.
+
+    | Where the value comes from | What out of range means | The right choice |
+    |---|---|---|
+    | computed by the code | the computing code has a bug | panic |
+    | typed in by a user | the user got it wrong, which is common | `Result` |
+
+    The `Guess::new` in the Book panics. In that example the agreement was that the caller keeps to the range before calling `new`. With the same type and the same check, the right choice still depends on who supplies the value.
+
+    `main` handles both cases with a `match`, and on 200 it can print a message and carry on instead of dying. In a guessing game this is where the player is asked to try again.

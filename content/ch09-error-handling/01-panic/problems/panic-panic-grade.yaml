@@ -1,0 +1,92 @@
+id: panic-panic-grade
+kind: panic
+title:
+  ko: 점수를 등급으로
+  en: From score to grade
+prompt:
+  ko: |-
+    `grade`는 0에서 100 사이의 점수를 등급으로 바꿉니다. 이 함수에는 panic할 수 있는 줄이 둘 있습니다. `INPUT` 자리에 아래 값을 넣었을 때 **panic하는 입력을 모두** 고르세요.
+  en: |-
+    `grade` turns a score between 0 and 100 into a grade. Two lines in it can panic. Select **every input that panics** when substituted for `INPUT`.
+notes:
+  ko: |-
+    - `assert!(조건, "메시지")`는 조건이 거짓이면 그 메시지로 panic합니다.
+    - `unreachable!()`은 실행되면 panic합니다.
+    - `10 | 9`는 10 또는 9, `0..=6`은 0부터 6까지를 뜻하는 pattern입니다.
+  en: |-
+    - `assert!(condition, "message")` panics with that message when the condition is false.
+    - `unreachable!()` panics when it is run.
+    - `10 | 9` is a pattern for 10 or 9, and `0..=6` for 0 up to and including 6.
+code: |
+  fn grade(score: u32) -> char {
+      assert!(score <= 100, "score out of range: {score}");
+      match score / 10 {
+          10 | 9 => 'A',
+          8 => 'B',
+          7 => 'C',
+          0..=6 => 'F',
+          _ => unreachable!(),
+      }
+  }
+
+  fn main() {
+      println!("{}", grade({{INPUT}}));
+  }
+cases:
+  - id: full
+    input: "100"
+    panics: false
+  - id: just-over
+    input: "101"
+    panics: true
+  - id: zero
+    input: "0"
+    panics: false
+  - id: sixty-nine
+    input: "69"
+    panics: false
+  - id: thousand
+    input: "1000"
+    panics: true
+  - id: ninety-five
+    input: "95"
+    panics: false
+explain:
+  ko: |-
+    | 입력 | 2번째 줄의 `assert!` | `score / 10` | 결과 |
+    |---|---|---|---|
+    | `100` | 통과 | 10 | `A` |
+    | `101` | **panic** | | "score out of range: 101" |
+    | `0` | 통과 | 0 | `F` |
+    | `69` | 통과 | 6 | `F` |
+    | `1000` | **panic** | | "score out of range: 1000" |
+    | `95` | 통과 | 9 | `A` |
+
+    panic하는 입력은 모두 2번째 줄에서 panic합니다. 8번째 줄의 `unreachable!()`은 어떤 입력으로도 실행되지 않습니다. `assert!`를 통과한 점수는 100 이하이므로 `score / 10`은 0에서 10 사이이고, 그 값은 앞의 네 arm이 모두 받습니다.
+
+    그런데도 `_` arm이 있어야 합니다. `match`는 `u32`의 모든 값을 다뤄야 하고, rustc는 `score / 10`이 10을 넘지 않는다는 것을 모릅니다. `unreachable!()`은 "여기에는 오지 않는다. 그 이유는 다른 줄에 있다"는 뜻입니다.
+
+    이 코드에서 두 줄은 **서로에게 기대고 있습니다.** 누군가 가산점을 허용하려고 2번째 줄을 `score <= 110`으로 바꾸면 `grade(110)`이 8번째 줄에 도착하고, "internal error: entered unreachable code"로 panic합니다. 바꾼 줄과 panic하는 줄이 다릅니다.
+
+    리뷰에서 `unreachable!()`을 보면 그것을 보장하는 줄을 찾아봅니다. 같은 함수 안에 있으면 확인하기 쉽습니다. 다른 함수나 다른 파일에 있으면 그 보장이 깨지기 쉽습니다.
+
+    `_ => 'F'`라고 쓰면 panic은 없어지지만 더 나쁩니다. 범위를 벗어난 점수가 조용히 `F`가 됩니다. 6장에서 본 대로 `_`는 예상하지 못한 값을 숨깁니다.
+  en: |-
+    | Input | The `assert!` on line 2 | `score / 10` | Result |
+    |---|---|---|---|
+    | `100` | passes | 10 | `A` |
+    | `101` | **panic** | | "score out of range: 101" |
+    | `0` | passes | 0 | `F` |
+    | `69` | passes | 6 | `F` |
+    | `1000` | **panic** | | "score out of range: 1000" |
+    | `95` | passes | 9 | `A` |
+
+    Every input that panics does so on line 2. The `unreachable!()` on line 8 is not run for any input. A score that passed the `assert!` is at most 100, so `score / 10` is between 0 and 10, and the four arms above take all of those.
+
+    The `_` arm has to be there all the same. A `match` must handle every value of a `u32`, and rustc does not know that `score / 10` never goes above 10. `unreachable!()` says "control does not get here, and the reason is on another line".
+
+    The two lines in this code **lean on each other.** If someone changes line 2 to `score <= 110` to allow bonus points, `grade(110)` arrives at line 8 and panics with "internal error: entered unreachable code". The line that was changed and the line that panics are different lines.
+
+    On seeing `unreachable!()` in a review, look for the line that guarantees it. In the same function it is easy to check. In another function or another file, the guarantee breaks easily.
+
+    Writing `_ => 'F'` would remove the panic and be worse: an out-of-range score would quietly become an `F`. As in chapter 6, `_` hides values that were not expected.

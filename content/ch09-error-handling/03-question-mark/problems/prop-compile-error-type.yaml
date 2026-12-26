@@ -1,0 +1,83 @@
+id: prop-compile-error-type
+kind: compile
+title:
+  ko: 에러 타입이 다른 ?
+  en: A ? with a different error type
+prompt:
+  ko: |-
+    `double`은 문자열을 숫자로 읽어 두 배로 만듭니다. 에러는 `String`으로 돌려주기로 했습니다. 이 코드는 컴파일될까요? 컴파일되지 않는다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `double` reads a string as a number and doubles it. Its errors are to be returned as a `String`. Does this code compile? If not, pick the line rustc points at.
+notes:
+  ko: |-
+    - `text.parse::<i32>()`의 타입은 `Result<i32, ParseIntError>`입니다.
+  en: |-
+    - The type of `text.parse::<i32>()` is `Result<i32, ParseIntError>`.
+code: |
+  fn double(text: &str) -> Result<i32, String> {
+      let n = text.parse::<i32>()?;
+      Ok(n * 2)
+  }
+
+  fn main() {
+      println!("{:?}", double("21"));
+  }
+expect:
+  compiles: false
+  error: E0277
+  line: 2
+explain:
+  ko: |-
+    **컴파일되지 않습니다.** rustc는 2번째 줄을 가리키며 E0277 "`?` couldn't convert the error to `String`"이라고 알립니다.
+
+    `parse`가 돌려주는 에러는 `ParseIntError`이고, `double`이 돌려주기로 한 에러는 `String`입니다. `?`는 `Err(e)`를 그대로 `return`하려 하는데 두 타입이 다릅니다.
+
+    `?`는 이때 에러를 함수의 에러 타입으로 **바꾸려고 시도합니다.** 바꾸는 방법이 정의되어 있으면 자동으로 바뀌고, 없으면 이 에러가 납니다. `ParseIntError`를 `String`으로 바꾸는 방법은 표준 라이브러리에 정의되어 있지 않습니다.
+
+    `Ok` 쪽은 문제가 없습니다. `parse`의 `Ok`는 `i32`이고 `?`가 그것을 꺼내 `n`에 넣습니다. 맞아야 하는 것은 **에러 타입**입니다.
+
+    고치는 방법은 세 가지이고, 호출한 쪽이 받는 것이 서로 다릅니다.
+
+    | 방법 | 코드 | 호출한 쪽이 받는 에러 |
+    |---|---|---|
+    | 함수의 에러 타입을 바꾼다 | `-> Result<i32, ParseIntError>` | `parse`의 에러 그대로 |
+    | `match`로 직접 바꾼다 | `Err(e) => return Err(format!("{text}: {e}"))` | 입력을 포함한 메시지 |
+    | 어떤 에러든 담는다 | `-> Result<i32, Box<dyn Error>>` | 종류를 알 수 없는 에러 |
+
+    둘째 방법은 이렇게 씁니다.
+
+    ```rust
+    let n = match text.parse::<i32>() {
+        Ok(n) => n,
+        Err(e) => return Err(format!("{text}: {e}")),
+    };
+    ```
+
+    `double("x")`는 `Err("x: invalid digit found in string")`를 돌려줍니다. `?`보다 길지만, 에러에 **어떤 입력이었는지**를 넣을 수 있는 자리가 생깁니다. `?`는 타입만 맞춰 넘길 뿐 정보를 더하지 않습니다.
+  en: |-
+    **It does not compile.** rustc points at line 2 with E0277, "`?` couldn't convert the error to `String`".
+
+    The error `parse` returns is a `ParseIntError`, and the error `double` promised to return is a `String`. `?` wants to `return` the `Err(e)` as it is, and the two types differ.
+
+    At this point `?` **tries to convert** the error into the function's error type. If a conversion is defined it happens automatically; if not, this error appears. No conversion from `ParseIntError` to `String` is defined in the standard library.
+
+    The `Ok` side is fine. The `Ok` of `parse` is an `i32`, and `?` takes it out into `n`. What has to agree is **the error type**.
+
+    There are three ways to fix it, and the caller receives something different with each.
+
+    | Way | Code | The error the caller receives |
+    |---|---|---|
+    | change the function's error type | `-> Result<i32, ParseIntError>` | the error from `parse`, as it is |
+    | convert it yourself with `match` | `Err(e) => return Err(format!("{text}: {e}"))` | a message that includes the input |
+    | hold any error | `-> Result<i32, Box<dyn Error>>` | an error of unknown kind |
+
+    The second way is written like this.
+
+    ```rust
+    let n = match text.parse::<i32>() {
+        Ok(n) => n,
+        Err(e) => return Err(format!("{text}: {e}")),
+    };
+    ```
+
+    `double("x")` then returns `Err("x: invalid digit found in string")`. It is longer than `?`, and it opens a place to put **which input it was** into the error. `?` only makes the types agree and passes the error on; it adds no information.

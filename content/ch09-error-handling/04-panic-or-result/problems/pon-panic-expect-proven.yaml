@@ -1,0 +1,120 @@
+id: pon-panic-expect-proven
+kind: panic
+title:
+  ko: 두 개의 expect
+  en: Two expects
+prompt:
+  ko: |-
+    `timeout_secs`는 설정 파일에 적힌 값을 읽습니다. 값이 비어 있으면 기본값 30을 씁니다. 이 함수에는 `expect`가 둘 있습니다. `INPUT` 자리에 아래 값을 넣었을 때 **panic하는 입력을 모두** 고르세요.
+  en: |-
+    `timeout_secs` reads a value written in a settings file. When the value is empty it uses the default of 30. The function has two `expect`s. Select **every input that panics** when substituted for `INPUT`.
+notes:
+  ko: |-
+    - `u64`는 0 이상의 정수입니다.
+    - `.parse()`가 무엇으로 읽을지는 받는 쪽의 타입에서 정해집니다. 여기서는 둘 다 `u64`입니다.
+  en: |-
+    - A `u64` is an integer of 0 or more.
+    - What `.parse()` reads the text as is decided by the type on the receiving side. Here both are `u64`.
+code: |
+  fn timeout_secs(config: &str) -> u64 {
+      let default: u64 = "30".parse().expect("the literal is a number");
+      if config.is_empty() {
+          return default;
+      }
+      config.parse().expect("the config value is a number")
+  }
+
+  fn main() {
+      println!("{}", timeout_secs({{INPUT}}));
+  }
+cases:
+  - id: empty
+    input: '""'
+    panics: false
+  - id: ten
+    input: '"10"'
+    panics: false
+  - id: word
+    input: '"ten"'
+    panics: true
+  - id: negative
+    input: '"-1"'
+    panics: true
+  - id: with-unit
+    input: '"30s"'
+    panics: true
+  - id: leading-zeros
+    input: '"007"'
+    panics: false
+  - id: leading-space
+    input: '" 10"'
+    panics: true
+explain:
+  ko: |-
+    | 입력 | 2번째 줄 | 6번째 줄 | 결과 |
+    |---|---|---|---|
+    | `""` | 30 | 실행되지 않는다 | 30 |
+    | `"10"` | 30 | `Ok(10)` | 10 |
+    | `"ten"` | 30 | `Err` | panic |
+    | `"-1"` | 30 | `Err`. `u64`는 음수를 담지 못한다 | panic |
+    | `"30s"` | 30 | `Err` | panic |
+    | `"007"` | 30 | `Ok(7)` | 7 |
+    | `" 10"` | 30 | `Err`. 앞에 빈칸이 있다 | panic |
+
+    panic은 모두 6번째 줄에서 일어납니다. 2번째 줄은 어떤 입력에서도 panic하지 않습니다.
+
+    두 `expect`는 모양이 같고 뜻이 다릅니다.
+
+    | 줄 | `parse`하는 값 | 값이 온 곳 | `expect`의 주장 |
+    |---|---|---|---|
+    | 2 | `"30"` | 코드에 적혀 있다 | 참이다. 코드를 읽으면 확인된다 |
+    | 6 | `config` | 설정 파일 | 거짓일 수 있다. 사람이 쓴 값이다 |
+
+    2번째 줄의 `expect`는 괜찮습니다. `"30"`은 바뀌지 않고, 누구든 그 줄을 보면 실패할 수 없다는 것을 압니다. 다만 이 경우에는 `let default: u64 = 30;`이라고 쓰면 `parse`도 `expect`도 필요 없습니다. 코드에 적힌 값으로 `expect`를 쓰는 진짜 경우는 `"127.0.0.1".parse::<IpAddr>()`처럼 literal로 직접 쓸 수 없는 타입입니다.
+
+    6번째 줄의 `expect`는 버그입니다. 메시지 "the config value is a number"는 **희망 사항**이고 보장이 아닙니다. 설정 파일에 `30s`라고 쓰는 것은 흔한 실수이고, 그때 사용자가 보는 것은 다음과 같습니다.
+
+    ```text
+    thread 'main' (12345) panicked at src/main.rs:6:20:
+    the config value is a number: ParseIntError { kind: InvalidDigit }
+    ```
+
+    어느 설정의 어떤 값이 틀렸는지 없습니다. 이 함수는 `Result<u64, String>`을 돌려주고, 에러에 원래 값을 넣어야 합니다.
+
+    `" 10"`도 panic합니다. 파일에서 읽은 줄에는 빈칸이 붙어 있기 쉬우므로 `config.trim().parse()`로 읽습니다.
+
+    리뷰에서 `expect`를 보면 메시지를 읽고 "이 주장을 이 파일 안의 코드만으로 확인할 수 있는가"를 묻습니다. 확인할 수 있으면 괜찮고, 파일이나 사용자를 믿어야 하면 `Result`로 바꿉니다.
+  en: |-
+    | Input | Line 2 | Line 6 | Result |
+    |---|---|---|---|
+    | `""` | 30 | does not run | 30 |
+    | `"10"` | 30 | `Ok(10)` | 10 |
+    | `"ten"` | 30 | `Err` | panic |
+    | `"-1"` | 30 | `Err`: a `u64` cannot hold a negative | panic |
+    | `"30s"` | 30 | `Err` | panic |
+    | `"007"` | 30 | `Ok(7)` | 7 |
+    | `" 10"` | 30 | `Err`: there is a space in front | panic |
+
+    Every panic happens on line 6. Line 2 does not panic for any input.
+
+    The two `expect`s look alike and mean different things.
+
+    | Line | The value parsed | Where it came from | The claim in the `expect` |
+    |---|---|---|---|
+    | 2 | `"30"` | written in the code | true, and reading the code confirms it |
+    | 6 | `config` | a settings file | may be false: a person wrote the value |
+
+    The `expect` on line 2 is fine. `"30"` never changes, and anyone looking at the line can see it cannot fail. In this case, though, writing `let default: u64 = 30;` needs neither `parse` nor `expect`. The real use of `expect` on a value written in the code is a type that has no literal form, as in `"127.0.0.1".parse::<IpAddr>()`.
+
+    The `expect` on line 6 is a bug. Its message, "the config value is a number", is **a hope**, not a guarantee. Writing `30s` in a settings file is a common slip, and what the user then sees is this.
+
+    ```text
+    thread 'main' (12345) panicked at src/main.rs:6:20:
+    the config value is a number: ParseIntError { kind: InvalidDigit }
+    ```
+
+    Which setting and which value were wrong is nowhere in it. The function should return a `Result<u64, String>` and put the original value in the error.
+
+    `" 10"` panics as well. A line read from a file readily has a space attached, so read it with `config.trim().parse()`.
+
+    On seeing an `expect` in a review, read its message and ask whether the claim can be confirmed from the code in this file alone. If it can, fine; if it means trusting a file or a user, change it to a `Result`.

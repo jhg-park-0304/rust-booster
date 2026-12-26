@@ -1,0 +1,74 @@
+id: panic-compile-arm-never
+kind: compile
+title:
+  ko: 타입이 다른 두 arm
+  en: Two arms of different types
+prompt:
+  ko: |-
+    `first_char`는 `char`를 돌려주는 함수입니다. `match`의 첫 arm은 `char`를 내놓고, 둘째 arm은 `panic!`입니다. 이 코드는 컴파일될까요?
+  en: |-
+    `first_char` returns a `char`. The first arm of the `match` yields a `char`, and the second arm is a `panic!`. Does this code compile?
+code: |
+  fn first_char(s: &str) -> char {
+      match s.chars().next() {
+          Some(c) => c,
+          None => panic!("empty string"),
+      }
+  }
+
+  fn main() {
+      println!("{}", first_char("rust"));
+  }
+expect:
+  compiles: true
+  stdout: |
+    r
+explain:
+  ko: |-
+    **컴파일됩니다.** `r`을 출력합니다.
+
+    `match`의 모든 arm은 같은 타입이어야 합니다. 첫 arm은 `char`입니다. 둘째 arm의 `panic!`은 값을 내놓지 않고 그 자리에서 끝나므로, 맞춰야 할 타입이 없습니다. rustc는 이런 식을 어떤 타입 자리에도 들어갈 수 있는 것으로 봅니다.
+
+    `panic!` 자리에 값을 내놓는 다른 식을 쓰면 타입이 맞아야 합니다.
+
+    ```rust
+    None => println!("empty string"),
+    ```
+
+    `println!`은 출력한 뒤에 `()`를 내놓고 계속 진행합니다. 그러면 함수가 돌려줄 `char`가 없으므로 rustc는 E0308 "expected `char`, found `()`"로 거절합니다.
+
+    그래서 4번째 줄에 쓸 수 있는 것은 세 가지입니다.
+
+    | 4번째 줄 | 뜻 |
+    |---|---|
+    | `None => '?'` | 빈 문자열이면 정해 둔 글자를 쓴다 |
+    | `None => panic!("empty string")` | 빈 문자열은 들어오면 안 된다 |
+    | 반환 타입을 `Option<char>`로 바꾸고 `None => None` | 빈 문자열을 호출한 쪽이 다룬다 |
+
+    이 코드는 둘째를 골랐습니다. `first_char("")`를 부르면 "empty string"이라는 메시지와 함께 panic합니다. 이 함수의 시그니처 `-> char`에는 그 사실이 보이지 않습니다. 리뷰에서는 `panic!`이 있는 arm을 보면 그 경우가 정말 일어나지 않는지를 호출하는 쪽에서 확인합니다.
+
+    `unreachable!()`과 `todo!()`도 같은 이유로 어떤 arm에나 들어갑니다.
+  en: |-
+    **It compiles**, and prints `r`.
+
+    All arms of a `match` must have the same type. The first arm is a `char`. The `panic!` in the second arm yields no value and ends on the spot, so there is no type for it to match. rustc treats such an expression as fitting where any type is expected.
+
+    Put some other expression that does yield a value in place of the `panic!`, and its type has to agree.
+
+    ```rust
+    None => println!("empty string"),
+    ```
+
+    `println!` prints, yields `()` and carries on. That leaves the function with no `char` to return, so rustc rejects it with E0308 "expected `char`, found `()`".
+
+    So three things can go on line 4.
+
+    | Line 4 | Meaning |
+    |---|---|
+    | `None => '?'` | for an empty string, use a fixed character |
+    | `None => panic!("empty string")` | an empty string must never come in |
+    | change the return type to `Option<char>` and write `None => None` | the caller deals with an empty string |
+
+    This code chose the second. Calling `first_char("")` panics with the message "empty string". Nothing in the signature `-> char` shows that. In a review, an arm holding a `panic!` is a reason to check at the call sites that the case really does not happen.
+
+    `unreachable!()` and `todo!()` fit in any arm for the same reason.

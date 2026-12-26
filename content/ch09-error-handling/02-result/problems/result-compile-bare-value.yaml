@@ -1,0 +1,56 @@
+id: result-compile-bare-value
+kind: compile
+title:
+  ko: Result를 돌려주는 half
+  en: A half that returns a Result
+prompt:
+  ko: |-
+    앞 단원의 `half`를 고쳐서 홀수일 때 `Err`를 돌려주게 했습니다. 이 코드는 컴파일될까요? 컴파일되지 않는다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    The `half` from the previous lesson has been changed to return an `Err` for an odd number. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn half(n: u32) -> Result<u32, String> {
+      if n % 2 != 0 {
+          return Err(String::from("odd number"));
+      }
+      n / 2
+  }
+
+  fn main() {
+      println!("{:?}", half(10));
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 5
+explain:
+  ko: |-
+    **컴파일되지 않습니다.** rustc는 5번째 줄을 가리키며 E0308 "expected `Result<u32, String>`, found `u32`"라고 알립니다.
+
+    반환 타입이 `Result<u32, String>`이면 **성공한 값도 `Result`여야 합니다.** `n / 2`는 `u32`이고, `Result<u32, String>`은 `u32`와 다른 타입입니다. 5번째 줄을 `Ok(n / 2)`로 바꾸면 컴파일되고 `Ok(5)`를 출력합니다.
+
+    3번째 줄은 문제가 없습니다. `Err(String::from("odd number"))`는 `Result<u32, String>`의 값입니다.
+
+    Python에서 온 사람이 자주 빠뜨리는 부분입니다. Python에서는 실패하면 `raise`하고 성공하면 값을 그냥 돌려줍니다. 성공한 값에 표시를 붙이지 않습니다. Rust에서는 성공과 실패가 같은 타입의 두 variant이므로 양쪽 모두 감쌉니다.
+
+    | | Python | Rust |
+    |---|---|---|
+    | 성공 | `return n // 2` | `Ok(n / 2)` |
+    | 실패 | `raise ValueError("odd number")` | `return Err(String::from("odd number"))` |
+
+    감싸는 것이 번거로워 보이지만, 이 덕분에 호출한 쪽에서 두 경우가 섞이지 않습니다. `half(10)`의 결과는 `Ok(5)`이고 `5`가 아니므로, `half(10) + 1`은 컴파일되지 않습니다. 꺼내려면 실패한 경우를 먼저 다뤄야 합니다.
+  en: |-
+    **It does not compile.** rustc points at line 5 with E0308, "expected `Result<u32, String>`, found `u32`".
+
+    When the return type is `Result<u32, String>`, **the successful value has to be a `Result` too.** `n / 2` is a `u32`, and `Result<u32, String>` is a different type from `u32`. Change line 5 to `Ok(n / 2)` and it compiles and prints `Ok(5)`.
+
+    Line 3 is fine. `Err(String::from("odd number"))` is a value of `Result<u32, String>`.
+
+    People coming from Python often leave this out. In Python a failure is raised and a success just returns the value, with no mark on it. In Rust success and failure are two variants of one type, so both get wrapped.
+
+    | | Python | Rust |
+    |---|---|---|
+    | success | `return n // 2` | `Ok(n / 2)` |
+    | failure | `raise ValueError("odd number")` | `return Err(String::from("odd number"))` |
+
+    The wrapping looks like a chore, but it is what keeps the two cases from mixing at the call site. The result of `half(10)` is `Ok(5)`, not `5`, so `half(10) + 1` does not compile. Getting the value out means dealing with the failure case first.

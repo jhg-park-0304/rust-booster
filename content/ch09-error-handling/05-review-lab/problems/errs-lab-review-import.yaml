@@ -1,0 +1,246 @@
+id: errs-lab-review-import
+kind: review
+title:
+  ko: 재고 파일 가져오기
+  en: Importing a stock file
+prompt:
+  ko: |-
+    AI가 작성한 코드입니다. 컴파일되고, 올바른 줄 세 개로 만든 기존 테스트도 통과합니다. 요구사항은 다음과 같습니다.
+
+    - `lines`는 사용자가 올린 파일의 줄들이다. 한 줄은 `이름,수량` 모양이다. 손으로 만든 파일이라 형식이 틀린 줄이 흔하다.
+    - 쉼표가 없거나, 이름이 비어 있거나, 수량이 0 이상의 정수가 아닌 줄이 하나라도 있으면 import는 실패해야 한다. 에러는 **몇 번째 줄이 틀렸는지** 알려 줘야 한다.
+    - import가 실패하면 `stock`은 **호출하기 전과 같아야 한다.** 일부만 반영되면 안 된다.
+    - 이 함수는 서버에서 요청마다 불린다. panic하면 다른 사용자의 요청도 함께 실패한다.
+
+    리뷰 코멘트를 작성하세요. 문제마다 어느 줄인지, 왜 문제인지, 어떻게 고칠지를 씁니다.
+  en: |-
+    An AI wrote this code. It compiles and passes the existing test, which uses three valid lines. The requirements are:
+
+    - `lines` are the lines of a file a user uploaded. A line has the form `name,quantity`. The files are made by hand, so lines in the wrong format are common.
+    - If even one line has no comma, an empty name, or a quantity that is not an integer of 0 or more, the import must fail. The error must say **which line number is wrong.**
+    - When the import fails, `stock` must **be as it was before the call.** A partial update is not acceptable.
+    - The function is called on a server for each request. If it panics, other users' requests fail with it.
+
+    Write your review comments. For each problem say which line, why it is a problem, and how to fix it.
+notes:
+  ko: |-
+    - `line.split(',').collect()`는 `line`을 쉼표마다 잘라서 조각들을 `Vec`에 담습니다. 쉼표가 없으면 `line` 전체가 조각 하나입니다.
+    - `*stock.entry(k).or_insert(0) += n`은 key `k`가 없으면 0으로 넣은 뒤, 그 값에 `n`을 더합니다.
+  en: |-
+    - `line.split(',').collect()` cuts `line` at every comma and puts the pieces in a `Vec`. With no comma, the whole of `line` is one piece.
+    - `*stock.entry(k).or_insert(0) += n` inserts 0 under key `k` if it is missing, then adds `n` to that value.
+code: |
+  use std::collections::HashMap;
+
+  /// Applies lines like "apple,3" to the stock. Returns how many lines were applied.
+  fn import(stock: &mut HashMap<String, u32>, lines: &[&str]) -> Result<usize, String> {
+      let mut applied = 0;
+      for line in lines {
+          let parts: Vec<&str> = line.split(',').collect();
+          let name = parts[0].trim();
+          let qty = parts[1].trim().parse::<u32>().unwrap_or(0);
+          if name.is_empty() {
+              return Err(String::from("invalid line"));
+          }
+          *stock.entry(name.to_string()).or_insert(0) += qty;
+          applied += 1;
+      }
+      Ok(applied)
+  }
+harness: |
+  fn main() {
+      let mut stock = HashMap::new();
+      let result = import(&mut stock, &["apple,3", "pear, 2", "apple,2"]);
+      println!("{:?} {:?} {:?}", result, stock.get("apple"), stock.get("pear"));
+  }
+expect:
+  stdout: |
+    Ok(3) Some(5) Some(2)
+issues:
+  - id: missing-comma-panics
+    severity: major
+    lines: [9]
+    title:
+      ko: 쉼표가 없는 줄에서 panic한다
+      en: Panics on a line with no comma
+    detail:
+      ko: |-
+        `pear`처럼 쉼표가 없는 줄은 조각이 하나뿐이어서 9번째 줄의 `parts[1]`이 "index out of bounds"로 panic한다. 빈 줄도 같다. 사용자가 올린 파일의 형식 오류는 흔한 일이고, 요구사항은 그때 `Err`를 돌려주는 것이다. 이 함수는 `Result`를 돌려준다고 되어 있지만 이 경우에는 서버의 다른 요청까지 실패하게 만든다. `parts.len() != 2`이면 줄 번호를 담은 `Err`를 돌려준다. 그러면 `apple,1,2`처럼 조각이 많은 줄도 함께 거절된다.
+      en: |-
+        A line with no comma, such as `pear`, has only one piece, so `parts[1]` on line 9 panics with "index out of bounds". An empty line does the same. Format errors in a user's file are common, and the requirement is to return an `Err` for them. The function claims to return a `Result`, yet in this case it takes the server's other requests down with it. Return an `Err` naming the line when `parts.len() != 2`. That also rejects a line with too many pieces, such as `apple,1,2`.
+  - id: bad-quantity-becomes-zero
+    severity: major
+    lines: [9]
+    title:
+      ko: 틀린 수량이 0이 되어 성공으로 보고된다
+      en: A bad quantity becomes 0 and is reported as a success
+    detail:
+      ko: |-
+        9번째 줄의 `unwrap_or(0)`은 `apple,three`나 `kiwi,-2`의 수량을 0으로 바꾼다. 그 줄은 실패 없이 지나가고 `applied`에도 세어진다. `kiwi`처럼 없던 상품이면 재고 0인 항목이 새로 생긴다. 요구사항은 수량이 틀리면 import가 실패하는 것이다. `match`로 받아서 `Err(_)`이면 줄 번호를 담은 `Err`를 돌려준다.
+      en: |-
+        The `unwrap_or(0)` on line 9 turns the quantity of `apple,three` or `kiwi,-2` into 0. The line goes through with no failure and is counted in `applied`. For a product that was not there, like `kiwi`, a new entry with a stock of 0 appears. The requirement is for the import to fail on a bad quantity. Receive it in a `match` and return an `Err` naming the line on `Err(_)`.
+  - id: partial-update-on-failure
+    severity: major
+    lines: [11, 13]
+    title:
+      ko: 실패했을 때 앞의 줄이 이미 반영되어 있다
+      en: Earlier lines are already applied when it fails
+    detail:
+      ko: |-
+        13번째 줄은 줄을 읽을 때마다 `stock`을 바로 바꾼다. 둘째 줄이 틀려서 11번째 줄에서 `Err`로 돌아가면 첫째 줄은 이미 더해진 뒤다. `["apple,3", ",5"]`를 넣으면 `Err`를 돌려주는데 `apple`은 3이 늘어 있다. 사용자가 파일을 고쳐 다시 올리면 `apple`이 두 번 더해진다. 요구사항은 실패하면 `stock`이 그대로인 것이다. 모든 줄을 먼저 읽어 `Vec`에 모으고, 전부 성공한 뒤에 `stock`에 더한다.
+      en: |-
+        Line 13 changes `stock` at once for each line read. If the second line is bad and the function returns an `Err` on line 11, the first line has already been added. Given `["apple,3", ",5"]` it returns an `Err`, and `apple` has gone up by 3. When the user fixes the file and uploads it again, `apple` is added twice. The requirement is that `stock` is unchanged on failure. Read every line into a `Vec` first, and add to `stock` only after all of them succeeded.
+  - id: error-names-no-line
+    severity: minor
+    lines: [11]
+    title:
+      ko: 에러에 줄 번호가 없다
+      en: The error names no line
+    detail:
+      ko: |-
+        11번째 줄의 에러는 언제나 `"invalid line"`이다. 요구사항은 몇 번째 줄이 틀렸는지 알려 주는 것이다. 줄이 수백 개인 파일에서 이 메시지로는 고칠 곳을 찾을 수 없다. 줄 번호를 세어 `format!("line {number}: the name is empty")`처럼 번호와 이유를 넣는다.
+      en: |-
+        The error on line 11 is always `"invalid line"`. The requirement is to say which line number is wrong. In a file of several hundred lines this message does not help find the place to fix. Count the lines and put the number and the reason in, as in `format!("line {number}: the name is empty")`.
+decoys:
+  - id: first-piece-panics
+    severity: major
+    lines: [8]
+    title:
+      ko: "parts[0]이 빈 줄에서 panic한다는 지적"
+      en: "The claim that parts[0] panics on an empty line"
+    detail:
+      ko: |-
+        사실이 아니다. `split`은 언제나 조각을 하나 이상 내준다. 빈 문자열을 잘라도 빈 조각 하나가 나오므로 `parts[0]`은 항상 있다. panic하는 것은 9번째 줄의 `parts[1]`이다.
+      en: |-
+        Not true. `split` always yields at least one piece. Splitting an empty string still gives one empty piece, so `parts[0]` is always there. What panics is `parts[1]` on line 9.
+  - id: return-only-leaves-loop
+    severity: major
+    lines: [11]
+    title:
+      ko: "11번째 줄의 return이 loop만 빠져나가서 Ok가 반환된다는 지적"
+      en: "The claim that the return on line 11 only leaves the loop, so Ok is returned"
+    detail:
+      ko: |-
+        사실이 아니다. `return`은 loop가 아니라 함수를 끝낸다. 11번째 줄에 도착하면 `import`는 `Err`를 돌려주고, 16번째 줄은 실행되지 않는다. loop만 끝내는 것은 `break`다.
+      en: |-
+        Not true. A `return` ends the function, not the loop. On reaching line 11, `import` returns the `Err` and line 16 does not run. What ends only the loop is `break`.
+  - id: trim-dangles
+    severity: major
+    lines: [8]
+    title:
+      ko: "name이 trim()이 만든 임시 값을 가리켜서 뒤에서 쓸 수 없다는 지적"
+      en: "The claim that name points at a temporary made by trim() and cannot be used later"
+    detail:
+      ko: |-
+        사실이 아니다. `trim()`은 새 문자열을 만들지 않고, 원래 문자열 안에서 빈칸을 뺀 부분을 가리키는 `&str`을 돌려준다. `name`은 `line`의 일부를 빌린 것이고 `line`은 loop 한 바퀴 동안 살아 있다. 이 코드는 그대로 컴파일된다.
+      en: |-
+        Not true. `trim()` makes no new string; it returns a `&str` pointing at the part of the original with the spaces left off. `name` borrows part of `line`, and `line` is alive for the whole turn of the loop. The code compiles as it is.
+improved:
+  code: |
+    use std::collections::HashMap;
+
+    /// Applies lines like "apple,3" to the stock. Returns how many lines were applied.
+    /// On an error nothing is applied, and the message names the line.
+    fn import(stock: &mut HashMap<String, u32>, lines: &[&str]) -> Result<usize, String> {
+        let mut parsed: Vec<(&str, u32)> = Vec::new();
+        let mut number = 0;
+        for line in lines {
+            number += 1;
+            let parts: Vec<&str> = line.split(',').collect();
+            if parts.len() != 2 {
+                return Err(format!("line {number}: expected name,quantity"));
+            }
+            let name = parts[0].trim();
+            if name.is_empty() {
+                return Err(format!("line {number}: the name is empty"));
+            }
+            let qty = match parts[1].trim().parse::<u32>() {
+                Ok(n) => n,
+                Err(_) => return Err(format!("line {number}: the quantity is not a number")),
+            };
+            parsed.push((name, qty));
+        }
+        for (name, qty) in &parsed {
+            *stock.entry(name.to_string()).or_insert(0) += qty;
+        }
+        Ok(parsed.len())
+    }
+  harness: |
+    fn main() {
+        let mut stock = HashMap::new();
+        let result = import(&mut stock, &["apple,3", "pear, 2", "apple,2"]);
+        println!("{:?} {:?} {:?}", result, stock.get("apple"), stock.get("pear"));
+        let result = import(&mut stock, &["apple,1", "pear"]);
+        println!("{:?} {:?}", result, stock.get("apple"));
+        let result = import(&mut stock, &["kiwi,three"]);
+        println!("{:?} {:?}", result, stock.get("kiwi"));
+    }
+  expect:
+    stdout: |
+      Ok(3) Some(5) Some(2)
+      Err("line 2: expected name,quantity") Some(5)
+      Err("line 1: the quantity is not a number") None
+  note:
+    ko: |-
+      함수가 두 단계로 나뉘었습니다.
+
+      - **첫 loop는 읽고 확인하기만 합니다.** 조각 수, 이름, 수량을 차례로 확인하고, 틀리면 줄 번호와 이유를 담은 `Err`를 돌려줍니다. 이 loop는 `stock`을 건드리지 않으므로 어느 줄에서 돌아가도 `stock`은 그대로입니다.
+      - **둘째 loop는 반영하기만 합니다.** 여기까지 왔다면 모든 줄이 올바르므로 실패할 줄이 없습니다.
+
+      확인 없이 쓰던 `parts[1]`과 `unwrap_or(0)`이 사라졌습니다. `parts.len() != 2`를 먼저 확인했으므로 그 뒤의 `parts[0]`과 `parts[1]`은 panic하지 않습니다. 보장이 바로 윗줄에 보입니다.
+
+      출력의 둘째 줄을 보면 `apple,1`은 올바른 줄인데도 `apple`이 5 그대로입니다. 같은 파일의 둘째 줄이 틀렸기 때문에 아무것도 반영되지 않았습니다.
+
+      기존 테스트가 통과한 이유는 **세 줄이 모두 올바랐기** 때문입니다. 원래 코드의 세 가지 major는 모두 틀린 줄이 있을 때만 실행되는 길에 있었고, 그 길은 테스트에서 한 번도 실행되지 않았습니다.
+    en: |-
+      The function has been split into two stages.
+
+      - **The first loop only reads and checks.** It checks the number of pieces, the name and the quantity in turn, and returns an `Err` with the line number and the reason when one is wrong. This loop does not touch `stock`, so whichever line it returns on, `stock` is as it was.
+      - **The second loop only applies.** By this point every line is valid, so there is no line that can fail.
+
+      The unchecked `parts[1]` and the `unwrap_or(0)` are gone. `parts.len() != 2` is checked first, so the `parts[0]` and `parts[1]` after it do not panic. The guarantee is in plain sight on the line above.
+
+      Look at the second line of the output: `apple,1` is a valid line, and `apple` is still 5. The second line of the same file was wrong, so nothing was applied.
+
+      The existing test passed because **all three lines were valid.** The three majors in the original code all sat on paths that run only when a line is wrong, and those paths never ran in the test.
+explain:
+  ko: |-
+    major 세 개는 틀린 줄이 들어왔을 때의 세 가지 다른 결말입니다.
+
+    | 입력 | 원래 코드 | 요구사항 |
+    |---|---|---|
+    | `["apple,3", "pear"]` | **panic.** `apple`은 이미 3이 늘었다 | 2번째 줄을 알리는 `Err`, `stock`은 그대로 |
+    | `["apple,three"]` | `Ok(1)`. `apple`이 0만큼 늘었다 | 1번째 줄을 알리는 `Err` |
+    | `["apple,3", ",5"]` | `Err("invalid line")`. `apple`은 이미 3이 늘었다 | 2번째 줄을 알리는 `Err`, `stock`은 그대로 |
+
+    한 함수가 같은 종류의 문제(형식이 틀린 줄)를 **세 가지 방식으로** 다룹니다. 쉼표가 없으면 죽고, 수량이 틀리면 덮고, 이름이 비면 에러를 돌려줍니다. 에러 처리를 줄마다 따로 생각하며 쓴 코드에서 흔히 보이는 모습입니다. 리뷰에서는 실패할 수 있는 줄을 모두 찾아 나란히 놓고, 같은 종류의 실패가 같은 방식으로 다뤄지는지 봅니다.
+
+    세 번째 문제는 에러를 **제대로 돌려주는 줄에서도** 일어납니다. `return Err(...)` 자체는 맞지만, 그 전에 loop가 돌 때마다 `stock`을 바꿨습니다. "실패하면 `Err`를 돌려준다"와 "실패하면 아무 일도 일어나지 않았다"는 다른 약속이고, 뒤쪽은 **순서**로 지킵니다. 먼저 전부 확인하고, 그 뒤에 바꿉니다.
+
+    틀리기 쉬운 지적 세 개는 다음과 같습니다.
+
+    - `parts[0]`은 panic하지 않습니다. `split`은 빈 문자열에서도 조각 하나를 내줍니다. panic하는 index는 1입니다.
+    - `return`은 함수를 끝냅니다. loop만 끝내는 것은 `break`입니다.
+    - `trim()`은 원래 문자열의 일부를 빌려 줍니다. 임시 값이 아닙니다.
+
+    세 가지 모두 그럴듯하게 들리고, 코드를 실제 값으로 따라가 보면 사실이 아닙니다.
+  en: |-
+    The three majors are three different endings for the arrival of a bad line.
+
+    | Input | Original code | Requirement |
+    |---|---|---|
+    | `["apple,3", "pear"]` | **panic**, with `apple` already up by 3 | an `Err` naming line 2, `stock` unchanged |
+    | `["apple,three"]` | `Ok(1)`, with `apple` up by 0 | an `Err` naming line 1 |
+    | `["apple,3", ",5"]` | `Err("invalid line")`, with `apple` already up by 3 | an `Err` naming line 2, `stock` unchanged |
+
+    One function handles one kind of problem, a line in the wrong format, **in three ways.** With no comma it dies, with a bad quantity it covers it up, and with an empty name it returns an error. This is a common look for code whose error handling was thought about one line at a time. In a review, find every line that can fail, set them side by side, and check that the same kind of failure is handled the same way.
+
+    The third problem arises **even on the line that returns its error properly.** The `return Err(...)` itself is right, but before it the loop changed `stock` on every turn. "Returns an `Err` on failure" and "nothing happened on failure" are different promises, and the second is kept by **ordering**: check everything first, change things afterwards.
+
+    The three findings that are easy to get wrong:
+
+    - `parts[0]` does not panic. `split` yields one piece even from an empty string. The index that panics is 1.
+    - A `return` ends the function. What ends only the loop is `break`.
+    - `trim()` lends out part of the original string. It is not a temporary.
+
+    All three sound plausible, and none is true once the code is followed with actual values.

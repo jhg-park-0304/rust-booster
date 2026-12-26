@@ -1,0 +1,13 @@
+id: ch09-review-lab
+title:
+  ko: 리뷰 실습
+  en: Review lab
+kind: lab
+book:
+  section: "9"
+  url: https://doc.rust-lang.org/book/ch09-00-error-handling.html
+problems:
+  - errs-lab-compare-port
+  - errs-lab-compare-error-type
+  - errs-lab-review-import
+  - errs-lab-design-load

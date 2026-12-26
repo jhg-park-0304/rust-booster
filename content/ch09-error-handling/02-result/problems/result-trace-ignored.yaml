@@ -1,0 +1,101 @@
+id: result-trace-ignored
+kind: trace
+title:
+  ko: 보낸 금액의 합계
+  en: The total sent
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+notes:
+  ko: |-
+    - `Result<(), String>`은 성공했을 때 돌려줄 값이 없는 `Result`입니다. 성공은 `Ok(())`로 씁니다.
+    - `let _ = ...;`는 값을 받아서 바로 버립니다.
+  en: |-
+    - `Result<(), String>` is a `Result` with no value to return on success. Success is written `Ok(())`.
+    - `let _ = ...;` receives a value and drops it at once.
+code: |
+  fn withdraw(balance: &mut u32, amount: u32) -> Result<(), String> {
+      if amount > *balance {
+          return Err(String::from("insufficient funds"));
+      }
+      *balance -= amount;
+      Ok(())
+  }
+
+  fn main() {
+      let mut balance = 100;
+      let mut sent = 0;
+      for amount in [30, 500, 70] {
+          let _ = withdraw(&mut balance, amount);
+          sent += amount;
+      }
+      println!("{balance} {sent}");
+  }
+expect:
+  stdout: |
+    0 600
+explain:
+  ko: |-
+    | `amount` | `withdraw`의 결과 | `balance` | `sent` |
+    |---|---|---|---|
+    | 30 | `Ok(())` | 70 | 30 |
+    | 500 | `Err("insufficient funds")` | 70 | 530 |
+    | 70 | `Ok(())` | 0 | 600 |
+
+    계좌에서 나간 돈은 100인데 `sent`는 600입니다. 500을 꺼내려던 시도는 실패했고 `balance`는 그대로였지만, 13번째 줄이 그 결과를 버렸고 14번째 줄은 성공한 것처럼 더했습니다.
+
+    `withdraw`는 잘 만든 함수입니다. 잔액이 모자라면 아무것도 바꾸지 않고 `Err`를 돌려줍니다. 버그는 호출한 쪽에 있습니다.
+
+    13번째 줄을 `withdraw(&mut balance, amount);`라고만 쓰면 rustc가 경고합니다.
+
+    ```text
+    warning: unused `Result` that must be used
+      = note: this `Result` may be an `Err` variant, which should be handled
+    help: use `let _ = ...` to ignore the resulting value
+    ```
+
+    `let _ =`는 이 경고를 끄는 방법입니다. "이 결과는 필요 없다"고 적은 것이고, rustc는 더 묻지 않습니다. 경고를 없애려고 도움말을 그대로 따르면 이 코드가 됩니다.
+
+    고치려면 결과를 봐야 합니다.
+
+    ```rust
+    if withdraw(&mut balance, amount).is_ok() {
+        sent += amount;
+    }
+    ```
+
+    리뷰에서 `let _ =`를 보면 오른쪽이 `Result`인지 확인합니다. `Result`라면 실패했을 때 뒤따르는 줄이 성공을 가정하고 있지 않은지 봅니다. 로그를 남기려다 실패한 경우처럼 정말 무시해도 되는 실패도 있지만, 그런 경우는 많지 않습니다.
+
+    Python에서 같은 실수는 `try: ... except Exception: pass`입니다. 두 줄이라서 눈에 띄는 편입니다. Rust의 `let _ =`는 한 줄의 앞부분입니다.
+  en: |-
+    | `amount` | Result of `withdraw` | `balance` | `sent` |
+    |---|---|---|---|
+    | 30 | `Ok(())` | 70 | 30 |
+    | 500 | `Err("insufficient funds")` | 70 | 530 |
+    | 70 | `Ok(())` | 0 | 600 |
+
+    100 left the account and `sent` says 600. The attempt to take 500 failed and `balance` stayed as it was, but line 13 threw that result away and line 14 added the amount as if it had succeeded.
+
+    `withdraw` is a well-made function. When the balance is short it changes nothing and returns an `Err`. The bug is on the calling side.
+
+    Write line 13 as just `withdraw(&mut balance, amount);` and rustc warns.
+
+    ```text
+    warning: unused `Result` that must be used
+      = note: this `Result` may be an `Err` variant, which should be handled
+    help: use `let _ = ...` to ignore the resulting value
+    ```
+
+    `let _ =` is how that warning is switched off. It states "this result is not needed", and rustc asks no more. Following the help word for word to get rid of the warning produces this code.
+
+    Fixing it means looking at the result.
+
+    ```rust
+    if withdraw(&mut balance, amount).is_ok() {
+        sent += amount;
+    }
+    ```
+
+    On seeing `let _ =` in a review, check whether the right-hand side is a `Result`. If it is, check that the lines after it do not assume success. Some failures really can be ignored, such as failing to write a log line, but there are not many of them.
+
+    The same mistake in Python is `try: ... except Exception: pass`. That takes two lines and tends to stand out. Rust's `let _ =` is the start of one line.

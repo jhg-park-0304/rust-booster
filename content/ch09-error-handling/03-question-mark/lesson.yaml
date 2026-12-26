@@ -1,0 +1,19 @@
+id: ch09-question-mark
+title:
+  ko: "?로 에러 넘기기"
+  en: "Passing errors up with ?"
+book:
+  section: "9.2"
+  url: https://doc.rust-lang.org/book/ch09-02-recoverable-errors-with-result.html#propagating-errors
+probes:
+  - prop-probe-main
+problems:
+  - prop-trace-early-return
+  - prop-trace-transfer
+  - prop-trace-option
+  - prop-trace-main-err
+  - prop-compile-option-in-result
+  - prop-compile-error-type
+  - prop-compile-box-dyn
+  - prop-panic-point
+  - prop-fix-double

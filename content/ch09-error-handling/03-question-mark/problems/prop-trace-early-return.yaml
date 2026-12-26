@@ -1,0 +1,89 @@
+id: prop-trace-early-return
+kind: trace
+title:
+  ko: 두 숫자를 읽어 더하기
+  en: Reading two numbers and adding them
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+notes:
+  ko: |-
+    - 식 뒤의 `?`는 `Ok(v)`이면 `v`를 꺼내고, `Err(e)`이면 그 자리에서 `Err(e)`를 돌려주며 함수를 끝냅니다.
+    - `ParseIntError`는 `parse`가 정수를 읽다 실패했을 때 돌려주는 에러 타입입니다.
+  en: |-
+    - A `?` after an expression takes `v` out of `Ok(v)`; on `Err(e)` it returns `Err(e)` on the spot and ends the function.
+    - `ParseIntError` is the error type `parse` returns when it fails to read an integer.
+code: |
+  use std::num::ParseIntError;
+
+  fn add(a: &str, b: &str) -> Result<i32, ParseIntError> {
+      let x = a.parse::<i32>()?;
+      println!("first {x}");
+      let y = b.parse::<i32>()?;
+      println!("second {y}");
+      Ok(x + y)
+  }
+
+  fn main() {
+      for (a, b) in [("1", "2"), ("1", "b"), ("a", "2")] {
+          match add(a, b) {
+              Ok(sum) => println!("sum {sum}"),
+              Err(_) => println!("failed"),
+          }
+      }
+  }
+expect:
+  stdout: |
+    first 1
+    second 2
+    sum 3
+    first 1
+    failed
+    failed
+explain:
+  ko: |-
+    | 호출 | 4번째 줄 | 5번째 줄 | 6번째 줄 | 7번째 줄 | `main`이 출력 |
+    |---|---|---|---|---|---|
+    | `add("1", "2")` | `x = 1` | `first 1` | `y = 2` | `second 2` | `sum 3` |
+    | `add("1", "b")` | `x = 1` | `first 1` | **돌아간다** | | `failed` |
+    | `add("a", "2")` | **돌아간다** | | | | `failed` |
+
+    `?`가 `Err`를 만나면 함수는 **그 줄에서 끝납니다.** 그 뒤의 줄은 실행되지 않습니다. 세 번째 호출에서는 4번째 줄에서 돌아가므로 `"2"`는 읽지도 않습니다.
+
+    두 번째 호출이 중요합니다. `first 1`이 **출력된 뒤에** 함수가 실패했습니다. 실패한 함수라고 해서 아무 일도 하지 않은 것이 아닙니다. `?`보다 앞에 있는 줄은 이미 실행되었고, 되돌려지지 않습니다. 여기서는 출력 한 줄이지만, 그 자리에 파일 쓰기나 잔액 변경이 있었다면 그것도 남습니다.
+
+    `main`에서 보면 두 번째와 세 번째 호출은 똑같이 `failed`입니다. `add`가 돌려준 `ParseIntError`에는 "숫자가 아니다"라는 정보만 있고, 첫째 값과 둘째 값 중 어느 쪽이 틀렸는지는 들어 있지 않습니다. `?`는 에러를 그대로 넘길 뿐 정보를 더하지 않습니다.
+
+    `?`를 쓰지 않으면 4번째 줄은 이렇게 됩니다.
+
+    ```rust
+    let x = match a.parse::<i32>() {
+        Ok(n) => n,
+        Err(e) => return Err(e),
+    };
+    ```
+
+    동작은 완전히 같습니다. `?`는 이 네 줄을 줄여 쓴 것입니다.
+  en: |-
+    | Call | Line 4 | Line 5 | Line 6 | Line 7 | `main` prints |
+    |---|---|---|---|---|---|
+    | `add("1", "2")` | `x = 1` | `first 1` | `y = 2` | `second 2` | `sum 3` |
+    | `add("1", "b")` | `x = 1` | `first 1` | **returns** | | `failed` |
+    | `add("a", "2")` | **returns** | | | | `failed` |
+
+    When a `?` meets an `Err`, the function **ends on that line.** The lines after it do not run. In the third call it returns on line 4, so `"2"` is never even read.
+
+    The second call is the important one. The function failed **after** `first 1` was printed. A function that failed is not a function that did nothing. The lines before the `?` already ran and are not undone. Here it is one line of output; had it been a write to a file or a change to a balance, that would stay too.
+
+    Seen from `main`, the second and third calls are both just `failed`. The `ParseIntError` that `add` returned says only "not a number"; whether the first or the second value was wrong is not in it. `?` passes the error on as it is and adds nothing.
+
+    Without `?`, line 4 would be this.
+
+    ```rust
+    let x = match a.parse::<i32>() {
+        Ok(n) => n,
+        Err(e) => return Err(e),
+    };
+    ```
+
+    The behaviour is exactly the same. `?` is those four lines written short.
