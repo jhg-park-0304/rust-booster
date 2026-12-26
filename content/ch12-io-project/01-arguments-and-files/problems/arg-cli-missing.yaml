@@ -1,0 +1,57 @@
+id: arg-cli-missing
+kind: cli
+title:
+  ko: 인자를 하나만 준 실행
+  en: A run with only one argument
+prompt:
+  ko: |-
+    이번에는 `args[1]`과 `args[2]`를 읽습니다. 그런데 사용자가 파일 경로를 빼먹고 검색어만 주었습니다. 이 실행의 결과 세 가지를 예측하세요.
+  en: |-
+    This version reads `args[1]` and `args[2]`. But the user left out the file path and gave only the search word. Predict the three results of this run.
+code: |
+  use std::env;
+
+  fn main() {
+      let args: Vec<String> = env::args().collect();
+
+      let query = &args[1];
+      let file_path = &args[2];
+
+      println!("Searching for {query}");
+      println!("In file {file_path}");
+  }
+run:
+  args: [needle]
+expect:
+  stdout: ""
+  stderr: panic
+  exit: 101
+explain:
+  ko: |-
+    stdout에는 아무것도 나오지 않습니다. stderr에 panic 메시지가 나오고 exit code는 101입니다.
+
+    ```text
+    thread 'main' panicked at src/main.rs:7:26:
+    index out of bounds: the len is 2 but the index is 2
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+    ```
+
+    인자를 하나만 주면 `args`는 `["target/debug/booster", "needle"]`로 길이가 2입니다. `args[1]`은 있고 `args[2]`는 없습니다. 7번 줄의 `&args[2]`에서 panic합니다.
+
+    **`Searching for needle`도 나오지 않는 이유.** `query`는 6번 줄에서 문제없이 읽혔습니다. 하지만 `println!` 두 줄은 9번, 10번 줄에 있고, 프로그램은 7번 줄에서 끝났습니다. panic한 줄 아래는 실행되지 않습니다.
+
+    **메시지가 누구에게 하는 말인가.** `the len is 2 but the index is 2`는 이 코드를 쓴 사람에게는 정확한 설명입니다. 파일 경로를 빼먹은 사용자에게는 무엇을 잘못했는지 알려 주지 않습니다. 사용자가 할 수 있는 실수를 사용자가 읽을 수 있는 말로 알려 주는 것이 12.3에서 할 일입니다.
+  en: |-
+    Nothing reaches stdout. A panic message goes to stderr and the exit code is 101.
+
+    ```text
+    thread 'main' panicked at src/main.rs:7:26:
+    index out of bounds: the len is 2 but the index is 2
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+    ```
+
+    With one argument, `args` is `["target/debug/booster", "needle"]`, of length 2. `args[1]` exists and `args[2]` does not. The `&args[2]` on line 7 panics.
+
+    **Why not even `Searching for needle` appears.** `query` was read without trouble on line 6. But the two `println!` lines are lines 9 and 10, and the program ended on line 7. Nothing below the line that panics runs.
+
+    **Who the message is for.** `the len is 2 but the index is 2` is an exact description for whoever wrote this code. It does not tell a user who left out the file path what they did wrong. Reporting a mistake a user can make in words the user can read is the job of 12.3.

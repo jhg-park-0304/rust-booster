@@ -12,10 +12,23 @@ import {
   type RubricPoint,
   type RustRun,
   type Status,
+  type StderrKind,
   type SubmitResult,
 } from '../shared/types.ts';
+import { shellWord } from '../shared/words.ts';
 import { repoView, type Repo } from './repos.ts';
-import { cargoTest, compileAndRun, normalizeOutput, type Package, type Source, type SourceFile } from './rust.ts';
+import {
+  cargoRun,
+  cargoTest,
+  compileAndRun,
+  normalizeOutput,
+  type Command,
+  type CompileResult,
+  type Package,
+  type RunResult,
+  type Source,
+  type SourceFile,
+} from './rust.ts';
 import {
   ENTRY_FILE,
   INPUT_SLOT,
@@ -50,20 +63,50 @@ edition = "2024"
 `;
 
 /**
- * What cargo is given in test mode: the problem's files as a package, or its
- * one file as the library of a package. A manifest is added when none is given.
+ * What cargo is given: the problem's files as a package, or its one file as
+ * the root of a package. That root is the library in test mode, and the
+ * program when the problem is run from the command line. A manifest is added
+ * when none is given.
  */
-export function packageOf(def: { code?: string; files?: SourceFile[] }): Package {
-  const files = def.files ?? [{ path: LIB_FILE, code: def.code ?? '' }];
+export function packageOf(def: { code?: string; files?: SourceFile[] }, root: string = LIB_FILE): Package {
+  const files = def.files ?? [{ path: root, code: def.code ?? '' }];
   return {
     files: files.some((f) => f.path === MANIFEST_FILE) ? files : [{ path: MANIFEST_FILE, code: MANIFEST }, ...files],
   };
 }
 
-/** A test-mode fix with the learner's code in place of the editable file. */
+/** A fix built by cargo, with the learner's code in place of the editable file. */
 export function fixPackage(def: Extract<ProblemDef, { kind: 'fix' }>, code: string): Package {
-  if (!def.files) return packageOf({ code });
+  if (!def.files) return packageOf({ code }, def.runs ? ENTRY_FILE : LIB_FILE);
   return packageOf({ files: def.files.map((f) => (f.path === def.edit ? { ...f, code } : f)) });
+}
+
+/** A run as the learner would type it: `IGNORE_CASE=1 cargo run -- to poem.txt > output.txt`. */
+export function runCommand(run: Command & { redirect?: string }): string {
+  return [
+    ...Object.entries(run.env).map(([name, value]) => `${name}=${shellWord(value)}`),
+    'cargo',
+    'run',
+    ...(run.args.length > 0 ? ['--', ...run.args.map(shellWord)] : []),
+    ...(run.redirect ? ['>', run.redirect] : []),
+  ].join(' ');
+}
+
+export function stderrKindOf(run: RunResult): StderrKind {
+  return run.stderr.trim() === '' ? 'none' : run.panicked ? 'panic' : 'message';
+}
+
+/** Whether a run came out as a fix requires. */
+export function runMatches(
+  run: RunResult,
+  expect: { stdout?: string; stderr?: string; exit: number },
+): boolean {
+  return (
+    !run.timedOut &&
+    run.exitCode === expect.exit &&
+    (expect.stdout === undefined || normalizeOutput(run.stdout) === normalizeOutput(expect.stdout)) &&
+    (expect.stderr === undefined || normalizeOutput(run.stderr) === normalizeOutput(expect.stderr))
+  );
 }
 
 /** How a test is named in answers: by name, with its file first in a package of several files. */
@@ -107,6 +150,11 @@ export function rubricOf(def: ProblemDef, locale: Locale): RubricPoint[] {
   }
 }
 
+/** The run a compare or review problem shows next to its code. */
+function sampleOf(def: { run?: Command; expect?: { stdout: string } }) {
+  return def.run && def.expect ? { command: runCommand(def.run), stdout: def.expect.stdout.trimEnd() } : undefined;
+}
+
 export function toPublic(def: ProblemDef, probe: boolean, locale: Locale, repos: Map<string, Repo>): Problem {
   const base = {
     id: def.id,
@@ -145,8 +193,19 @@ export function toPublic(def: ProblemDef, probe: boolean, locale: Locale, repos:
         outcomes: canSkip ? ['pass', 'fail', 'skip'] : ['pass', 'fail'],
       };
     }
+    case 'cli':
+      return {
+        ...base,
+        kind: 'cli',
+        code: def.code?.trimEnd() ?? '',
+        files: trimFiles(def.files),
+        command: runCommand(def.run),
+        redirect: def.run.redirect,
+        args: def.run.args,
+        env: def.run.env,
+      };
     case 'review':
-      return { ...base, kind: def.kind, code: def.code.trimEnd() };
+      return { ...base, kind: def.kind, code: def.code.trimEnd(), sample: sampleOf(def) };
     case 'locate':
       return {
         ...base,
@@ -165,6 +224,12 @@ export function toPublic(def: ProblemDef, probe: boolean, locale: Locale, repos:
         constraints: [...def.require, ...def.forbid].map((r) => r.message[locale]),
         expectedStdout: def.expect?.stdout.trimEnd() ?? '',
         test: def.test,
+        runs: def.runs?.map((r) => ({
+          command: runCommand(r),
+          stdout: r.expect.stdout?.trimEnd(),
+          stderr: r.expect.stderr?.trimEnd(),
+          exit: r.expect.exit,
+        })),
       };
     case 'panic':
       return {
@@ -179,6 +244,7 @@ export function toPublic(def: ProblemDef, probe: boolean, locale: Locale, repos:
         kind: 'compare',
         variants: def.variants.map((v) => ({ id: v.id, code: v.code.trimEnd() })),
         test: def.test,
+        sample: sampleOf(def),
       };
     case 'design':
       return {
@@ -224,6 +290,10 @@ export function buildReveal(def: ProblemDef, facts: ProblemFacts, locale: Locale
         output: f.output,
       };
     }
+    case 'cli': {
+      const f = facts as FactsOf<'cli'>;
+      return { kind: 'cli', explain, stdout: f.stdout, stderr: f.stderr, stderrKind: f.stderrKind, exit: f.exit };
+    }
     case 'panic': {
       const f = facts as FactsOf<'panic'>;
       return {
@@ -268,13 +338,7 @@ export async function runTests(pkg: Package): Promise<RustRun & { results: { fil
   };
 }
 
-export async function runRust(source: Source): Promise<RustRun> {
-  const size =
-    typeof source === 'string'
-      ? Buffer.byteLength(source)
-      : source.files.reduce((n, f) => n + Buffer.byteLength(f.code), 0);
-  if (size > MAX_CODE_BYTES) throw new BadAnswer('code is too long');
-  const { compile, run } = await compileAndRun(source);
+function asRustRun(compile: CompileResult, run: RunResult | undefined): RustRun {
   return {
     compiled: compile.ok,
     rendered: compile.rendered,
@@ -283,6 +347,29 @@ export async function runRust(source: Source): Promise<RustRun> {
     panicked: run?.panicked ?? false,
     timedOut: run?.timedOut ?? false,
   };
+}
+
+function mustFit(files: SourceFile[]): void {
+  if (files.reduce((n, f) => n + Buffer.byteLength(f.code), 0) > MAX_CODE_BYTES) throw new BadAnswer('code is too long');
+}
+
+export async function runRust(source: Source): Promise<RustRun> {
+  mustFit(typeof source === 'string' ? [{ path: 'main.rs', code: source }] : source.files);
+  const { compile, run } = await compileAndRun(source);
+  return asRustRun(compile, run);
+}
+
+/** Builds a package and starts its program once per command line. */
+export async function runCommands(pkg: Package, commands: Command[]): Promise<{ compile: CompileResult; runs: RunResult[] }> {
+  mustFit(pkg.files);
+  const { compile, runs } = await cargoRun(pkg, commands);
+  return { compile, runs: runs ?? [] };
+}
+
+/** Runs one file as the program of a package, started with a command line. */
+export async function runProgram(code: string, command: Command): Promise<RustRun> {
+  const { compile, runs } = await runCommands(packageOf({ code }, ENTRY_FILE), [command]);
+  return { ...asRustRun(compile, runs[0]), exitCode: runs[0]?.exitCode };
 }
 
 /** Checks an answer against verified facts. Rubric kinds stay ungraded here. */
@@ -353,6 +440,28 @@ export async function check(
           detail: { kind: 'fix', run, stdoutMatches: passes, violations },
         };
       }
+      if (def.runs) {
+        const { compile, runs } = await runCommands(fixPackage(def, answer.code), def.runs);
+        const outcomes = runs.map((run, i) => ({
+          command: runCommand(def.runs![i]),
+          stdout: run.stdout.trimEnd(),
+          stderr: run.stderr.trimEnd(),
+          exit: run.exitCode,
+          timedOut: run.timedOut,
+          ok: runMatches(run, def.runs![i].expect),
+        }));
+        const passes = compile.ok && outcomes.every((o) => o.ok);
+        return {
+          status: passes && violations.length === 0 ? 'correct' : 'incorrect',
+          detail: {
+            kind: 'fix',
+            run: { ...asRustRun(compile, undefined), timedOut: outcomes.some((o) => o.timedOut) },
+            stdoutMatches: passes,
+            violations,
+            runs: compile.ok ? outcomes : undefined,
+          },
+        };
+      }
       const run = await runRust(fixSource(def, answer.code));
       const stdoutMatches =
         run.compiled &&
@@ -373,6 +482,18 @@ export async function check(
       const wrong = Object.values(perTest).filter((ok) => !ok).length;
       const status: Status = wrong === 0 ? 'correct' : wrong === 1 && f.tests.length > 2 ? 'partial' : 'incorrect';
       return { status, detail: { kind: 'tests', perTest } };
+    }
+
+    case 'cli': {
+      const f = facts as FactsOf<'cli'>;
+      const detail = {
+        kind: 'cli' as const,
+        stdout: normalizeOutput(answer.stdout) === normalizeOutput(f.stdout),
+        stderr: answer.stderr === f.stderrKind,
+        exit: answer.exit === f.exit,
+      };
+      const wrong = [detail.stdout, detail.stderr, detail.exit].filter((ok) => !ok).length;
+      return { status: wrong === 0 ? 'correct' : wrong === 1 ? 'partial' : 'incorrect', detail };
     }
 
     case 'panic': {

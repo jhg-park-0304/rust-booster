@@ -38,6 +38,18 @@ export const MANIFEST_FILE = 'Cargo.toml';
 /** What the learner would type after `cargo test`, e.g. `["add"]` or `["--", "--ignored"]`. */
 const CargoArgs = z.array(z.string().regex(/^[A-Za-z0-9_:=-]+$/)).max(6);
 
+/**
+ * How a program is started: the words after `cargo run --`, and the environment
+ * variables set for that one run.
+ */
+const CommandLine = {
+  args: z.array(z.string().min(1).max(80)).max(8).default([]),
+  env: z.record(z.string().regex(/^[A-Z][A-Z0-9_]*$/), z.string().max(80)).default({}),
+};
+const Command = z.strictObject(CommandLine);
+
+const exitCode = z.number().int().min(0).max(255);
+
 const FileLine = z.strictObject({ file: filePath, line: z.number().int().positive() });
 
 const base = {
@@ -122,14 +134,33 @@ const Fix = z.strictObject({
   /** Build and judge it with `cargo test`: the goal is that every test passes. */
   test: z.boolean().optional(),
   /**
+   * Build it as a command line program and judge it by these runs: each must
+   * exit as stated. A stream is compared only when it is given, so a run can
+   * leave open the wording of an error message.
+   */
+  runs: z
+    .array(
+      z.strictObject({
+        ...CommandLine,
+        expect: z.strictObject({
+          stdout: z.string().optional(),
+          stderr: z.string().optional(),
+          exit: exitCode.default(0),
+        }),
+      }),
+    )
+    .min(1)
+    .optional(),
+  /**
    * Why the starter is wrong: the rustc error it must produce, or in test mode
-   * the tests that must fail. Exactly one of the two is set.
+   * the tests that must fail. Exactly one of the two is set, except with `runs`,
+   * where a starter with neither builds clean and gets at least one run wrong.
    */
   starter: z.strictObject({
     error: z.string().regex(/^E\d{4}$/).optional(),
     fails: z.array(z.string().min(1)).min(1).optional(),
   }),
-  /** Required unless `test` is set. */
+  /** Required unless `test` or `runs` is set. */
   expect: z.strictObject({ stdout: z.string() }).optional(),
   solution: z.string(),
   /** Regexes the submission must not match, e.g. a ban on `.clone()`. */
@@ -162,6 +193,30 @@ const Tests = z.strictObject({
     .min(1),
 });
 
+/**
+ * Predict what a command line program does when it is started a given way:
+ * what it writes to standard output, whether anything goes to standard error,
+ * and the exit code it ends with.
+ */
+const Cli = z.strictObject({
+  ...base,
+  kind: z.literal('cli'),
+  /** `src/main.rs` of a package, or with `files` the whole package and any file the program reads. */
+  code: z.string().optional(),
+  files: Files.optional(),
+  run: z.strictObject({
+    ...CommandLine,
+    /** Shown as `> file` at the end of the command: standard output goes to that file. */
+    redirect: filePath.optional(),
+  }),
+  expect: z.strictObject({
+    stdout: z.string(),
+    /** `message` is anything that is not a panic report, such as an `eprintln!`. */
+    stderr: z.enum(['none', 'message', 'panic']),
+    exit: exitCode,
+  }),
+});
+
 const Panic = z.strictObject({
   ...base,
   kind: z.literal('panic'),
@@ -178,6 +233,8 @@ const Compare = z.strictObject({
   /** Each variant is a complete program, or in test mode a library whose tests all pass. */
   variants: z.array(z.strictObject({ id: z.string(), code: z.string() })).min(2),
   test: z.boolean().optional(),
+  /** Start every variant with this command line. Needs `expect`; the learner sees both. */
+  run: Command.optional(),
   /** When set, every variant must print exactly this. */
   expect: z.strictObject({ stdout: z.string() }).optional(),
   best: z.string(),
@@ -195,6 +252,13 @@ const Review = z.strictObject({
   test: z.boolean().optional(),
   /** Appended to `code` (and to `improved.code`) to make a runnable program. */
   harness: z.string().optional(),
+  /**
+   * Start the program with this command line. `code` may then be a whole
+   * program with no harness. The learner sees the command and what it prints.
+   */
+  run: Command.optional(),
+  /** Files the program reads, put next to it for that run. */
+  data: z.array(z.strictObject({ path: filePath, text: z.string() })).min(1).optional(),
   expect: z.strictObject({ stdout: z.string() }).optional(),
   issues: z.array(Issue).min(1),
   decoys: z.array(Issue).default([]),
@@ -236,6 +300,7 @@ export const ProblemDef = z.discriminatedUnion('kind', [
   Compile,
   Fix,
   Tests,
+  Cli,
   Panic,
   Compare,
   Review,
@@ -308,6 +373,14 @@ export const ProblemFacts = z.discriminatedUnion('kind', [
     ),
     /** What the terminal shows for the command. */
     output: z.string(),
+  }),
+  z.strictObject({
+    kind: z.literal('cli'),
+    stdout: z.string(),
+    /** What the program wrote to standard error, verbatim. */
+    stderr: z.string(),
+    stderrKind: z.enum(['none', 'message', 'panic']),
+    exit: z.number(),
   }),
   z.strictObject({
     kind: z.literal('panic'),

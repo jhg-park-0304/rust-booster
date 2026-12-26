@@ -1,0 +1,354 @@
+id: clab-review-cli
+kind: review
+title:
+  ko: AI가 쓴 minigrep
+  en: A minigrep written by an AI
+prompt:
+  ko: |-
+    AI에게 `minigrep`을 파일 하나로 써 달라고 했습니다. 컴파일되고, 아래의 실행에서 일치하는 네 줄이 모두 나옵니다. 요구사항은 다음과 같습니다.
+
+    - `minigrep <query> <file>`은 `query`가 들어 있는 줄을 stdout에 한 줄씩 출력한다. **stdout에는 일치한 줄만** 나간다. 이 출력은 `>`와 `|`로 다른 프로그램에 넘겨진다.
+    - 환경 변수 `IGNORE_CASE`가 **설정되어 있으면**(값은 무엇이든) 대소문자를 구별하지 않는다. 설정되어 있지 않으면 구별한다.
+    - 인자가 모자라거나 파일을 읽지 못하면 stderr에 메시지를 쓰고 exit code 1로 끝난다. 사용자의 실수로 panic하면 안 된다.
+    - 검색 로직은 프로그램을 실행하지 않고 unit test로 확인할 수 있어야 한다.
+
+    이 코드를 리뷰하세요. 아래의 실행 하나가 맞게 나왔다는 사실이 무엇을 보장하지 않는지를 중심으로 보세요.
+  en: |-
+    An AI was asked to write `minigrep` in one file. It compiles, and the run below prints all four matching lines. The requirements are:
+
+    - `minigrep <query> <file>` prints the lines that contain `query` to stdout, one per line. **Only matching lines go to stdout.** This output is handed to other programs with `>` and `|`.
+    - When the environment variable `IGNORE_CASE` **is set** (to any value), the search ignores case. When it is not set, case matters.
+    - When arguments are missing or the file cannot be read, it writes a message to stderr and ends with exit code 1. A user's mistake must not cause a panic.
+    - The search logic must be checkable with unit tests, without running the program.
+
+    Review this code. Centre the review on what the one correct run below does not guarantee.
+code: |
+  use std::env;
+  use std::fs;
+
+  fn main() {
+      let args: Vec<String> = env::args().collect();
+      let query = args[1].clone();
+      let file_path = args[2].clone();
+
+      let ignore_case = env::var("IGNORE_CASE").unwrap() == "1";
+
+      let contents = match fs::read_to_string(&file_path) {
+          Ok(text) => text,
+          Err(e) => {
+              println!("Error reading {file_path}: {e}");
+              return;
+          }
+      };
+
+      println!("Searching for '{query}' in {file_path}");
+
+      let mut count = 0;
+      for line in contents.lines() {
+          let found = if ignore_case {
+              line.to_lowercase().contains(&query.to_lowercase())
+          } else {
+              line.contains(&query)
+          };
+          if found {
+              println!("{line}");
+              count += 1;
+          }
+      }
+
+      println!("{count} lines matched");
+  }
+run:
+  args: [to, poem.txt]
+  env:
+    IGNORE_CASE: "1"
+data:
+  - path: poem.txt
+    text: |
+      I'm nobody! Who are you?
+      Are you nobody, too?
+      Then there's a pair of us - don't tell!
+      They'd banish us, you know.
+
+      How dreary to be somebody!
+      How public, like a frog
+      To tell your name the livelong day
+      To an admiring bog!
+expect:
+  stdout: |
+    Searching for 'to' in poem.txt
+    Are you nobody, too?
+    How dreary to be somebody!
+    To tell your name the livelong day
+    To an admiring bog!
+    4 lines matched
+issues:
+  - id: env-unwrap-panics-when-unset
+    severity: major
+    lines: [9]
+    title:
+      ko: "`IGNORE_CASE`가 없는 평소의 실행에서 panic한다"
+      en: "Panics on an everyday run with no `IGNORE_CASE`"
+    detail:
+      ko: |-
+        9번 줄의 `env::var("IGNORE_CASE")`는 변수가 없으면 `Err(NotPresent)`를 돌려주고, `.unwrap()`이 거기서 panic한다. 변수를 설정하지 않는 것은 실수가 아니라 대소문자를 구별하는 기본 사용법이다. `cargo run -- to poem.txt`라는 가장 평범한 실행이 ``called `Result::unwrap()` on an `Err` value: NotPresent``와 exit code 101로 끝난다. 예시 실행은 `IGNORE_CASE=1`을 붙였기 때문에 이것이 드러나지 않았다. 값 비교도 요구사항과 다르다. 요구사항은 "설정되어 있으면, 값은 무엇이든"인데 이 코드는 값이 정확히 `1`일 때만 켠다. `IGNORE_CASE=true`는 꺼진 것으로 처리된다. `env::var("IGNORE_CASE").is_ok()`로 바꾼다.
+      en: |-
+        On line 9, `env::var("IGNORE_CASE")` returns `Err(NotPresent)` when the variable is absent, and `.unwrap()` panics there. Not setting the variable is no mistake. It is the default, case-sensitive way to use the tool. The most ordinary run, `cargo run -- to poem.txt`, ends with ``called `Result::unwrap()` on an `Err` value: NotPresent`` and exit code 101. The example run added `IGNORE_CASE=1`, which is why this did not show. The comparison of the value also differs from the requirements. They say "if it is set, to any value", and this code turns the option on only when the value is exactly `1`. `IGNORE_CASE=true` is treated as off. Change it to `env::var("IGNORE_CASE").is_ok()`.
+  - id: args-indexed-without-check
+    severity: major
+    lines: [6, 7]
+    title:
+      ko: 인자의 개수를 확인하지 않고 index로 읽는다
+      en: Arguments are read by index with no length check
+    detail:
+      ko: |-
+        6번과 7번 줄은 `args`의 길이를 보지 않고 `args[1]`과 `args[2]`를 읽는다. 인자 없이 실행하면 6번 줄이, 하나만 주면 7번 줄이 `index out of bounds`로 panic하고 exit code 101로 끝난다. 요구사항은 인자가 모자랄 때 stderr에 메시지를 쓰고 exit code 1로 끝나라고 하고, 사용자의 실수로 panic하지 말라고 한다. 사용자가 보는 것도 `the len is 1 but the index is 1` 같은 문장이라서 무엇을 고쳐야 하는지 알 수 없다. `args.len() < 3`을 먼저 검사하고, 사용법을 `eprintln!`으로 알린 뒤 `process::exit(1)`로 끝낸다. `Config::build`가 `Result`를 돌려주는 구조가 이 일을 한다.
+      en: |-
+        Lines 6 and 7 read `args[1]` and `args[2]` without looking at the length of `args`. Run with no arguments, line 6 panics with `index out of bounds`; with one, line 7 does. Both end with exit code 101. The requirements say that missing arguments get a message on stderr and exit code 1, and that a user's mistake must not cause a panic. What the user sees is a sentence like `the len is 1 but the index is 1`, which does not say what to fix. Check `args.len() < 3` first, explain the usage with `eprintln!`, and end with `process::exit(1)`. A `Config::build` that returns a `Result` is the structure for this.
+  - id: read-error-to-stdout-exit-zero
+    severity: major
+    lines: [14, 15]
+    title:
+      ko: 파일을 읽지 못하면 메시지를 stdout에 쓰고 exit code 0으로 끝난다
+      en: A failed read writes its message to stdout and ends with exit code 0
+    detail:
+      ko: |-
+        14번 줄은 에러 메시지를 `println!`으로 쓰고, 15번 줄의 `return`은 `main`을 정상 종료시킨다. 두 가지가 요구사항과 어긋난다. 메시지가 stdout으로 가므로 `cargo run -- to nofile.txt > out.txt`에서는 화면에 아무것도 보이지 않고 `out.txt`에 에러 문장이 검색 결과처럼 들어간다. exit code가 0이므로 `&&`로 이어진 다음 명령과 CI는 성공으로 본다. `println!`을 `eprintln!`으로 바꾸고 `return` 대신 `process::exit(1)`을 쓴다.
+      en: |-
+        Line 14 writes the error message with `println!`, and the `return` on line 15 ends `main` normally. Both go against the requirements. The message goes to stdout, so with `cargo run -- to nofile.txt > out.txt` nothing shows on the screen and the error sentence lands in `out.txt` like a search result. The exit code is 0, so the next command after `&&`, and CI, see a success. Change `println!` to `eprintln!`, and use `process::exit(1)` in place of `return`.
+  - id: chatter-on-stdout
+    severity: major
+    lines: [19, 34]
+    title:
+      ko: 일치한 줄이 아닌 것이 stdout에 섞인다
+      en: Lines that are not matches are mixed into stdout
+    detail:
+      ko: |-
+        19번 줄의 `Searching for ...`와 34번 줄의 `N lines matched`는 `println!`이라서 stdout으로 간다. 요구사항은 stdout에 일치한 줄만 나가야 한다고 한다. 예시 실행의 출력이 이미 여섯 줄이고 그 가운데 일치한 줄은 넷이다. 이 출력을 `| wc -l`로 세면 6이 나오고, `> out.txt`로 받은 파일을 읽는 다음 프로그램은 첫 줄과 마지막 줄을 일치한 줄로 처리한다. 두 줄을 지우거나, 사람에게 보여 주려는 것이라면 `eprintln!`으로 바꾼다.
+      en: |-
+        `Searching for ...` on line 19 and `N lines matched` on line 34 are `println!`, so they go to stdout. The requirements say only matching lines go to stdout. The example run already prints six lines, of which four are matches. Counting this output with `| wc -l` gives 6, and the next program reading a file made with `> out.txt` treats the first and the last line as matches. Delete the two lines, or change them to `eprintln!` if they are meant for a person.
+  - id: logic-inside-main
+    severity: minor
+    lines: [22, 29]
+    title:
+      ko: 검색 로직이 `main` 안에 있어서 테스트할 수 없다
+      en: The search logic is inside `main` and cannot be tested
+    detail:
+      ko: |-
+        22~32번 줄의 검색은 `main` 안에서 인자 읽기, 파일 읽기, 출력과 한 덩어리로 섞여 있다. 요구사항은 검색 로직을 프로그램을 실행하지 않고 unit test로 확인할 수 있어야 한다고 하는데, 부를 수 있는 함수가 없다. 찾은 줄을 바로 `println!`하므로 함수로 떼어 내도 테스트가 결과를 볼 수 없다. `fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str>`처럼 값을 돌려주는 함수로 꺼내고(package라면 `src/lib.rs`로), 출력은 호출한 쪽에서 한다.
+      en: |-
+        The search on lines 22 to 32 sits inside `main`, in one lump with reading arguments, reading the file and printing. The requirements say the search logic must be checkable with unit tests without running the program, and there is no function to call. It also prints each match right away with `println!`, so even pulled out into a function the tests could not see the result. Extract a function that returns a value, such as `fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str>` (in `src/lib.rs` if this is a package), and print in the caller.
+  - id: query-lowercased-every-line
+    severity: nit
+    lines: [24]
+    title:
+      ko: "`query.to_lowercase()`를 줄마다 다시 계산한다"
+      en: "`query.to_lowercase()` is computed again for every line"
+    detail:
+      ko: |-
+        24번 줄은 loop 안에 있어서 `query.to_lowercase()`가 줄마다 새 `String`을 만든다. `query`는 loop 동안 바뀌지 않는다. loop 앞에서 `let query = query.to_lowercase();`로 한 번만 만든다. 결과는 같고 작은 파일에서는 차이가 보이지 않으므로 nit이다.
+      en: |-
+        Line 24 is inside the loop, so `query.to_lowercase()` builds a new `String` for every line. `query` does not change during the loop. Build it once before the loop with `let query = query.to_lowercase();`. The result is the same and the difference does not show on small files, so this is a nit.
+decoys:
+  - id: args-should-start-at-zero
+    severity: major
+    lines: [6]
+    title:
+      ko: "`args[1]`이 아니라 `args[0]`부터 읽어야 한다는 지적"
+      en: "The claim that reading must start at `args[0]`, not `args[1]`"
+    detail:
+      ko: |-
+        사실이 아니다. `env::args()`의 첫 원소는 프로그램의 이름(여기서는 `target/debug/minigrep`)이다. 사용자가 준 첫 인자는 `args[1]`에 있다. index는 맞고, 틀린 것은 길이를 확인하지 않는다는 점이다.
+      en: |-
+        Not true. The first element of `env::args()` is the name of the program (here `target/debug/minigrep`). The first argument the user gave is in `args[1]`. The indexes are right. What is wrong is that the length is not checked.
+  - id: clone-is-wasteful
+    severity: minor
+    lines: [6, 7]
+    title:
+      ko: "`clone()`은 낭비이므로 reference로 바꿔야 한다는 지적"
+      en: "The claim that `clone()` is wasteful and must become a reference"
+    detail:
+      ko: |-
+        문제가 아니다. 프로그램이 시작할 때 한 번, 짧은 문자열 두 개를 복사한다. 이 비용은 측정되지 않을 만큼 작다. Book도 같은 자리에서 `clone`을 쓰고, lifetime을 다루지 않아도 되는 단순함과 바꾼 것이라고 설명한다. loop 안에서 줄마다 일어나는 24번 줄의 `to_lowercase`와는 경우가 다르다.
+      en: |-
+        Not a problem. Two short strings are copied once, at startup. The cost is too small to measure. The Book uses `clone` in the same place and explains it as a trade for the simplicity of not managing lifetimes. It is a different case from `to_lowercase` on line 24, which happens for every line inside a loop.
+  - id: read-to-string-loads-whole-file
+    severity: major
+    lines: [11]
+    title:
+      ko: "`read_to_string`은 파일 전체를 메모리에 올리므로 틀렸다는 지적"
+      en: "The claim that `read_to_string` is wrong because it loads the whole file"
+    detail:
+      ko: |-
+        이 요구사항에서는 문제가 아니다. 요구사항은 파일의 크기를 말하지 않고, Book의 `minigrep`도 같은 방식으로 읽는다. 아주 큰 파일을 다뤄야 한다는 요구가 생기면 `BufReader`로 한 줄씩 읽는 쪽으로 바꿀 이유가 된다. 그때는 질문이나 제안으로 쓸 수 있지만 지금 고쳐야 할 결함은 아니다.
+      en: |-
+        Not a problem under these requirements. They say nothing about file size, and the Book's `minigrep` reads the same way. A requirement to handle very large files would be a reason to read line by line with a `BufReader`. That can be written as a question or a suggestion. It is not a defect to fix now.
+improved:
+  code: |
+    use std::env;
+    use std::error::Error;
+    use std::fs;
+    use std::process;
+
+    fn main() {
+        let args: Vec<String> = env::args().collect();
+
+        let config = Config::build(&args).unwrap_or_else(|err| {
+            eprintln!("Problem parsing arguments: {err}");
+            process::exit(1);
+        });
+
+        if let Err(e) = run(config) {
+            eprintln!("Application error: {e}");
+            process::exit(1);
+        }
+    }
+
+    struct Config {
+        query: String,
+        file_path: String,
+        ignore_case: bool,
+    }
+
+    impl Config {
+        fn build(args: &[String]) -> Result<Config, &'static str> {
+            if args.len() < 3 {
+                return Err("usage: minigrep <query> <file>");
+            }
+
+            let query = args[1].clone();
+            let file_path = args[2].clone();
+            let ignore_case = env::var("IGNORE_CASE").is_ok();
+
+            Ok(Config {
+                query,
+                file_path,
+                ignore_case,
+            })
+        }
+    }
+
+    fn run(config: Config) -> Result<(), Box<dyn Error>> {
+        let contents = fs::read_to_string(config.file_path)?;
+
+        let results = if config.ignore_case {
+            search_case_insensitive(&config.query, &contents)
+        } else {
+            search(&config.query, &contents)
+        };
+
+        for line in results {
+            println!("{line}");
+        }
+
+        Ok(())
+    }
+
+    fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
+        let mut results = Vec::new();
+
+        for line in contents.lines() {
+            if line.contains(query) {
+                results.push(line);
+            }
+        }
+
+        results
+    }
+
+    fn search_case_insensitive<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
+        let query = query.to_lowercase();
+        let mut results = Vec::new();
+
+        for line in contents.lines() {
+            if line.to_lowercase().contains(&query) {
+                results.push(line);
+            }
+        }
+
+        results
+    }
+  expect:
+    stdout: |
+      Are you nobody, too?
+      How dreary to be somebody!
+      To tell your name the livelong day
+      To an admiring bog!
+  note:
+    ko: |-
+      고친 코드에서 바뀐 것입니다.
+
+      | 원래 코드 | 고친 코드 |
+      |---|---|
+      | `args[1]`, `args[2]`를 바로 읽는다 | `Config::build`가 길이를 검사하고 `Err`을 돌려준다 |
+      | `env::var(...).unwrap() == "1"` | `env::var(...).is_ok()` |
+      | 읽기 실패를 `println!`하고 `return` | `run`이 `?`로 돌려주고 `main`이 `eprintln!`과 `process::exit(1)` |
+      | `Searching for ...`, `N lines matched` | 지웠다 |
+      | `main` 안의 loop | 값을 돌려주는 `search`, `search_case_insensitive` |
+      | 줄마다 `query.to_lowercase()` | loop 앞에서 한 번 |
+
+      같은 명령의 stdout이 여섯 줄에서 네 줄로 줄었습니다. 요구사항이 말한 "일치한 줄만"입니다.
+
+      이 문제는 파일 하나로 실행되므로 `search`가 `main.rs`에 함께 있습니다. cargo package에서는 두 `search` 함수를 `src/lib.rs`로 옮기고 `pub`을 붙여, `main.rs`가 `use minigrep::{search, search_case_insensitive};`로 가져다 씁니다.
+    en: |-
+      What changed in the improved code.
+
+      | Original | Improved |
+      |---|---|
+      | reads `args[1]` and `args[2]` directly | `Config::build` checks the length and returns an `Err` |
+      | `env::var(...).unwrap() == "1"` | `env::var(...).is_ok()` |
+      | a failed read goes to `println!`, then `return` | `run` returns it with `?`, and `main` uses `eprintln!` and `process::exit(1)` |
+      | `Searching for ...`, `N lines matched` | removed |
+      | a loop inside `main` | `search` and `search_case_insensitive`, which return values |
+      | `query.to_lowercase()` for every line | once, before the loop |
+
+      The stdout of the same command went from six lines to four. That is the "only matching lines" of the requirements.
+
+      This problem runs as one file, so `search` sits in `main.rs` with the rest. In a cargo package the two `search` functions move to `src/lib.rs` and become `pub`, and `main.rs` brings them in with `use minigrep::{search, search_case_insensitive};`.
+explain:
+  ko: |-
+    예시 실행은 맞는 네 줄을 보여 줬습니다. 그 실행은 인자가 둘 다 있고, 파일이 있고, `IGNORE_CASE`가 `1`이고, 사람이 화면으로 보는 경우입니다. 요구사항에 있는 다른 실행을 하나씩 해 보면 이렇습니다.
+
+    | 실행 | 요구사항 | 이 코드 |
+    |---|---|---|
+    | `cargo run -- to poem.txt` | 대소문자를 구별해서 두 줄 | 9번 줄에서 panic, exit code 101 |
+    | `IGNORE_CASE=true cargo run -- to poem.txt` | 구별하지 않고 네 줄 | 구별해서 두 줄 |
+    | `cargo run` | stderr에 메시지, exit code 1 | 6번 줄에서 panic, exit code 101 |
+    | `cargo run -- to nofile.txt` | stderr에 메시지, exit code 1 | stdout에 메시지, exit code 0 |
+    | `... > out.txt` | 파일에 일치한 줄만 | 앞뒤로 두 줄이 더 들어간다 |
+
+    다섯 가운데 맞는 것이 없습니다. 가장 눈에 띄는 것은 첫 줄입니다. **옵션을 쓰지 않는 평소의 실행이 panic합니다.** 예시 명령이 우연히 그 경로를 피해 갔습니다. 예시를 고른 것도 코드를 쓴 쪽이라는 점을 기억해 두세요.
+
+    여섯 issue는 네 종류로 묶입니다.
+
+    | 종류 | issue |
+    |---|---|
+    | 들어오는 것을 믿는다 | `args[1]`, `env::var(...).unwrap()` |
+    | 실패를 실패로 끝내지 않는다 | `println!`과 `return` |
+    | stdout을 사람과의 대화로 쓴다 | `Searching for ...`, `N lines matched` |
+    | 구조 | 모든 것이 `main`, 줄마다 `to_lowercase` |
+
+    decoy 셋은 Rust에서 문제가 아니거나 이 요구사항에서는 문제가 아닌 것입니다. `args[0]`은 프로그램의 이름이고, 시작할 때 한 번 하는 `clone`은 비용이 아니고, `read_to_string`은 요구사항이 파일의 크기를 말하기 전에는 괜찮습니다.
+  en: |-
+    The example run showed the four right lines. That run is the case where both arguments are there, the file exists, `IGNORE_CASE` is `1`, and a person is looking at a screen. Try the other runs the requirements cover, one at a time:
+
+    | Run | Requirements | This code |
+    |---|---|---|
+    | `cargo run -- to poem.txt` | case-sensitive, two lines | a panic on line 9, exit code 101 |
+    | `IGNORE_CASE=true cargo run -- to poem.txt` | case-insensitive, four lines | case-sensitive, two lines |
+    | `cargo run` | a message on stderr, exit code 1 | a panic on line 6, exit code 101 |
+    | `cargo run -- to nofile.txt` | a message on stderr, exit code 1 | a message on stdout, exit code 0 |
+    | `... > out.txt` | only matching lines in the file | two more lines, before and after |
+
+    None of the five is right. The first row stands out most. **The everyday run, with no option, panics.** The example command happened to avoid that path. Keep in mind that the example was chosen by whoever wrote the code.
+
+    The six issues fall into four kinds.
+
+    | Kind | Issues |
+    |---|---|
+    | Trusting what comes in | `args[1]`, `env::var(...).unwrap()` |
+    | Not ending a failure as a failure | `println!` and `return` |
+    | Using stdout to talk to a person | `Searching for ...`, `N lines matched` |
+    | Structure | everything in `main`, `to_lowercase` for every line |
+
+    The three decoys are things that are not problems in Rust, or not under these requirements. `args[0]` is the name of the program, a `clone` done once at startup is not a cost, and `read_to_string` is fine until the requirements mention file size.

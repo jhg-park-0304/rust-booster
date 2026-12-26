@@ -2,6 +2,72 @@
   "rustc": "rustc 1.96.1 (31fca3adb 2026-06-26)",
   "edition": "2024",
   "problems": {
+    "arg-cli-count": {
+      "hash": "007e6b71a58a52c2",
+      "facts": {
+        "kind": "cli",
+        "stdout": "13 bytes\n2 lines\nWith text:\nfirst\nsecond",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": 0
+      }
+    },
+    "arg-cli-missing": {
+      "hash": "832fa55955918c3f",
+      "facts": {
+        "kind": "cli",
+        "stdout": "",
+        "stderr": "\nthread 'main' panicked at src/main.rs:7:26:\nindex out of bounds: the len is 2 but the index is 2\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
+        "stderrKind": "panic",
+        "exit": 101
+      }
+    },
+    "arg-cli-quoted": {
+      "hash": "036a9c9956133ce7",
+      "facts": {
+        "kind": "cli",
+        "stdout": "4 arguments\n[safe, fast]\n[poem.txt]\n[extra]",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": 0
+      }
+    },
+    "arg-cli-wrong-dir": {
+      "hash": "bf362ba7b788fa90",
+      "facts": {
+        "kind": "cli",
+        "stdout": "Searching for the\nIn file poem.txt",
+        "stderr": "\nthread 'main' panicked at src/main.rs:14:10:\nShould have been able to read the file: Os { code: 2, kind: NotFound, message: \"No such file or directory\" }\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
+        "stderrKind": "panic",
+        "exit": 101
+      }
+    },
+    "arg-compile-collect": {
+      "hash": "a847c65297896b10",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0282",
+        "primaryLine": 4,
+        "relatedLines": [
+          {
+            "line": 6,
+            "label": "type must be known at this point"
+          }
+        ],
+        "rendered": "error[E0282]: type annotations needed\n --> main.rs:4:9\n  |\n4 |     let args = env::args().collect();\n  |         ^^^^\n5 |\n6 |     println!(\"{}\", args.len());\n  |                    ---- type must be known at this point\n  |\nhelp: consider giving `args` an explicit type\n  |\n4 |     let args: Vec<_> = env::args().collect();\n  |             ++++++++"
+      }
+    },
+    "arg-probe-first-arg": {
+      "hash": "75f71595b4c72f95",
+      "facts": {
+        "kind": "cli",
+        "stdout": "Searching for target/debug/minigrep\nIn file needle",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": 0
+      }
+    },
     "basics-lab-compare-average": {
       "hash": "51990d5d90a66b46",
       "facts": {
@@ -203,6 +269,96 @@
       "facts": {
         "kind": "trace",
         "stdout": "9\npear\n3\nNaN"
+      }
+    },
+    "cfg-cli-off-by-one": {
+      "hash": "be70b5f4affb9387",
+      "facts": {
+        "kind": "cli",
+        "stdout": "",
+        "stderr": "\nthread 'main' panicked at src/main.rs:28:25:\nindex out of bounds: the len is 2 but the index is 2\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
+        "stderrKind": "panic",
+        "exit": 101
+      }
+    },
+    "cfg-compile-move-out": {
+      "hash": "c6cb2c0d53dd78d4",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0508",
+        "primaryLine": 9,
+        "relatedLines": [],
+        "rendered": "error[E0508]: cannot move out of type `[String]`, a non-copy slice\n --> main.rs:9:17\n  |\n9 |     let query = args[1];\n  |                 ^^^^^^^\n  |                 |\n  |                 cannot move out of here\n  |                 move occurs because `args[_]` has type `String`, which does not implement the `Copy` trait\n  |\nhelp: consider borrowing here\n  |\n9 |     let query = &args[1];\n  |                 +\nhelp: consider cloning the value if the performance cost is acceptable\n  |\n9 |     let query = args[1].clone();\n  |                        ++++++++"
+      }
+    },
+    "cfg-compile-no-exit": {
+      "hash": "203f673792f5d0e2",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 24,
+        "relatedLines": [],
+        "rendered": "error[E0308]: mismatched types\n  --> main.rs:24:60\n   |\n24 |       let config = Config::build(&args).unwrap_or_else(|err| {\n   |  ____________________________________________________________^\n25 | |         println!(\"Problem parsing arguments: {err}\");\n26 | |     });\n   | |_____^ expected `Config`, found `()`"
+      }
+    },
+    "cfg-compile-result-field": {
+      "hash": "5b9bc0f2a3e0e542",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0609",
+        "primaryLine": 26,
+        "relatedLines": [],
+        "rendered": "error[E0609]: no field `query` on type `Result<Config, &str>`\n  --> main.rs:26:41\n   |\n26 |     println!(\"Searching for {}\", config.query);\n   |                                         ^^^^^ unknown field\n   |\nhelp: one of the expressions' fields has a field of the same name\n   |\n26 |     println!(\"Searching for {}\", config.unwrap().query);\n   |                                         +++++++++"
+      }
+    },
+    "cfg-fix-build": {
+      "hash": "a310d2034e42b274",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "$ cargo run -- needle\n\nthread 'main' panicked at src/main.rs:20:13:\nnot enough arguments\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n(exit code 101)\n\n$ cargo run\n\nthread 'main' panicked at src/main.rs:20:13:\nnot enough arguments\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n(exit code 101)"
+      }
+    },
+    "cfg-probe-exit": {
+      "hash": "79fea50384825688",
+      "facts": {
+        "kind": "cli",
+        "stdout": "Problem parsing arguments: not enough arguments",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": 1
+      }
+    },
+    "clab-compare-new-or-build": {
+      "hash": "f9c668f4e2445c3a",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "clab-compare-search-return": {
+      "hash": "c697c4c06d567276",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "clab-design-precedence": {
+      "hash": "cde38edce5fb66db",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "clab-design-where-errors": {
+      "hash": "d679ec3d296de228",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "clab-review-cli": {
+      "hash": "cc60ea62182e9b5b",
+      "facts": {
+        "kind": "review"
       }
     },
     "colls-lab-compare-remove": {
@@ -540,6 +696,118 @@
       "hash": "9eb38b01ab224368",
       "facts": {
         "kind": "review"
+      }
+    },
+    "env-cli-unwrap": {
+      "hash": "87e9007b6939b797",
+      "facts": {
+        "kind": "cli",
+        "stdout": "",
+        "stderr": "\nthread 'main' panicked at src/main.rs:37:51:\ncalled `Result::unwrap()` on an `Err` value: NotPresent\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
+        "stderrKind": "panic",
+        "exit": 101
+      }
+    },
+    "env-compile-contains-string": {
+      "hash": "f49559afd7ee6176",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 9,
+        "relatedLines": [],
+        "rendered": "error[E0277]: the trait bound `String: Pattern` is not satisfied\n    --> src/lib.rs:9:41\n     |\n   9 |         if line.to_lowercase().contains(query) {\n     |                                -------- ^^^^^ the trait `Pattern` is not implemented for `String`\n     |                                |\n     |                                required by a bound introduced by this call\n     |\n     = note: required for `String` to implement `Pattern`\nnote: required by a bound in `core::str::<impl str>::contains`\n    --> <rust-src>/library/core/src/str/mod.rs:1363:24\n     |\n1363 |     pub fn contains<P: Pattern>(&self, pat: P) -> bool {\n     |                        ^^^^^^^ required by this bound in `core::str::<impl str>::contains`\nhelp: consider borrowing here\n     |\n   9 |         if line.to_lowercase().contains(&query) {\n     |                                         +"
+      }
+    },
+    "env-fix-flag": {
+      "hash": "c1d9d8f682f3e00d",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "$ cargo run -- to poem.txt -i\nAre you nobody, too?\nHow dreary to be somebody!\n(exit code 0)"
+      }
+    },
+    "env-probe-zero": {
+      "hash": "bd5f29d6bb258b9a",
+      "facts": {
+        "kind": "cli",
+        "stdout": "Are you nobody, too?\nHow dreary to be somebody!\nTo tell your name the livelong day\nTo an admiring bog!",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": 0
+      }
+    },
+    "env-tests-insensitive": {
+      "hash": "601cd5c42f7d2a92",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::lowercase_query",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::mixed_case_query",
+            "outcome": "fail",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::keeps_the_line_as_written",
+            "outcome": "pass",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 3 tests\ntest tests::keeps_the_line_as_written ... ok\ntest tests::lowercase_query ... ok\ntest tests::mixed_case_query ... FAILED\n\nfailures:\n\n---- tests::mixed_case_query stdout ----\n\nthread 'tests::mixed_case_query' panicked at src/lib.rs:36:9:\nassertion `left == right` failed\n  left: [\"Rust:\", \"Trust me.\"]\n right: []\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    tests::mixed_case_query\n\ntest result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`"
+      }
+    },
+    "err-cli-chatter": {
+      "hash": "51cee136b0d2ec92",
+      "facts": {
+        "kind": "cli",
+        "stdout": "Are you nobody, too?\nHow dreary to be somebody!",
+        "stderr": "Searching for to in poem.txt\n2 lines found",
+        "stderrKind": "message",
+        "exit": 0
+      }
+    },
+    "err-cli-exit-zero": {
+      "hash": "ae026e9428739b87",
+      "facts": {
+        "kind": "cli",
+        "stdout": "",
+        "stderr": "Application error: No such file or directory (os error 2)",
+        "stderrKind": "message",
+        "exit": 0
+      }
+    },
+    "err-cli-main-result": {
+      "hash": "6de65ea286a29e5f",
+      "facts": {
+        "kind": "cli",
+        "stdout": "",
+        "stderr": "Error: \"not enough arguments\"",
+        "stderrKind": "message",
+        "exit": 1
+      }
+    },
+    "err-fix-streams": {
+      "hash": "22c4b6b6da27d47e",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "$ cargo run\nProblem parsing arguments: not enough arguments\n(exit code 1)\n\n$ cargo run -- to nofile.txt\nApplication error: No such file or directory (os error 2)\n(exit code 0)"
+      }
+    },
+    "err-probe-redirect": {
+      "hash": "affb0f89bd558e1b",
+      "facts": {
+        "kind": "cli",
+        "stdout": "Problem parsing arguments: not enough arguments",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": 1
       }
     },
     "errs-lab-compare-error-type": {
@@ -3074,6 +3342,56 @@
         "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s"
       }
     },
+    "run-cli-if-let": {
+      "hash": "71f9dda6cbefb686",
+      "facts": {
+        "kind": "cli",
+        "stdout": "Searching for the\nApplication error: the file is empty",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": 1
+      }
+    },
+    "run-compile-missing-ok": {
+      "hash": "a950590575a7910d",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 4,
+        "relatedLines": [],
+        "rendered": "error[E0308]: mismatched types\n --> main.rs:4:28\n  |\n4 | fn run(file_path: &str) -> Result<(), Box<dyn Error>> {\n  |    ---                     ^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Result<(), Box<dyn Error>>`, found `()`\n  |    |\n  |    implicitly returns `()` as its body has no tail or `return` expression\n  |\n  = note:   expected enum `Result<(), Box<(dyn std::error::Error + 'static)>>`\n          found unit type `()`"
+      }
+    },
+    "run-compile-private": {
+      "hash": "8d04e9421f71c581",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0603",
+        "primaryLine": 1,
+        "primaryFile": "src/main.rs",
+        "relatedLines": [],
+        "rendered": "error[E0603]: function `search` is private\n --> src/main.rs:1:15\n  |\n1 | use minigrep::search;\n  |               ^^^^^^ private function\n  |\nnote: the function `search` is defined here\n --> src/lib.rs:1:1\n  |\n1 | fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+      }
+    },
+    "run-fix-propagate": {
+      "hash": "455efbabc5789633",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "$ cargo run -- the missing.txt\nSearching for the\n\nthread 'main' panicked at src/main.rs:20:10:\nShould have been able to read the file: Os { code: 2, kind: NotFound, message: \"No such file or directory\" }\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n(exit code 101)"
+      }
+    },
+    "run-probe-swallowed": {
+      "hash": "8068ae7c24251009",
+      "facts": {
+        "kind": "cli",
+        "stdout": "Searching for the\nIn file nofile.txt",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": 0
+      }
+    },
     "slices-compile-clear": {
       "hash": "19a6a09d219897b3",
       "facts": {
@@ -3397,6 +3715,107 @@
         "kind": "review"
       }
     },
+    "tdd-compile-borrows-contents": {
+      "hash": "54be4947edec8bb0",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "searched for duct\n[\"safe, fast, productive.\"]"
+      }
+    },
+    "tdd-fix-all-matches": {
+      "hash": "5e2a5a87390b989b",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 3 tests\ntest tests::no_result ... ok\ntest tests::one_result ... ok\ntest tests::two_results ... FAILED\n\nfailures:\n\n---- tests::two_results stdout ----\n\nthread 'tests::two_results' panicked at src/lib.rs:28:9:\nassertion `left == right` failed\n  left: [\"safe, fast, productive.\", \"Duct tape.\"]\n right: [\"safe, fast, productive.\"]\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    tests::two_results\n\ntest result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::no_result"
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::one_result"
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::two_results"
+          }
+        ]
+      }
+    },
+    "tdd-probe-lifetime": {
+      "hash": "28e947ddb13f240b",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0106",
+        "primaryLine": 1,
+        "relatedLines": [],
+        "rendered": "error[E0106]: missing lifetime specifier\n --> src/lib.rs:1:51\n  |\n1 | pub fn search(query: &str, contents: &str) -> Vec<&str> {\n  |                      ----            ----         ^ expected named lifetime parameter\n  |\n  = help: this function's return type contains a borrowed value, but the signature does not say whether it is borrowed from `query` or `contents`\nhelp: consider introducing a named lifetime parameter\n  |\n1 | pub fn search<'a>(query: &'a str, contents: &'a str) -> Vec<&'a str> {\n  |              ++++         ++                 ++              ++"
+      }
+    },
+    "tdd-tests-edge": {
+      "hash": "ce92eb404307db0c",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::one_result",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::empty_query_finds_nothing",
+            "outcome": "fail",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::query_across_two_lines",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::last_line_with_line_break",
+            "outcome": "pass",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 4 tests\ntest tests::empty_query_finds_nothing ... FAILED\ntest tests::last_line_with_line_break ... ok\ntest tests::one_result ... ok\ntest tests::query_across_two_lines ... ok\n\nfailures:\n\n---- tests::empty_query_finds_nothing stdout ----\n\nthread 'tests::empty_query_finds_nothing' panicked at src/lib.rs:29:9:\nassertion failed: search(\"\", CONTENTS).is_empty()\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    tests::empty_query_finds_nothing\n\ntest result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`"
+      }
+    },
+    "tdd-tests-first-attempt": {
+      "hash": "f084460ea2db8312",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::one_result",
+            "outcome": "fail",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::whole_line",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::no_result",
+            "outcome": "pass",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 3 tests\ntest tests::no_result ... ok\ntest tests::one_result ... FAILED\ntest tests::whole_line ... ok\n\nfailures:\n\n---- tests::one_result stdout ----\n\nthread 'tests::one_result' panicked at src/lib.rs:24:9:\nassertion `left == right` failed\n  left: [\"safe, fast, productive.\"]\n right: []\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    tests::one_result\n\ntest result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`"
+      }
+    },
     "tlab-compare-brittle": {
       "hash": "b0b3eeda96bcd0a4",
       "facts": {
@@ -3422,7 +3841,7 @@
       }
     },
     "tlab-review-ai-tests": {
-      "hash": "aeaf0a4e025cad8a",
+      "hash": "3414b0cca07d4306",
       "facts": {
         "kind": "review"
       }

@@ -1,0 +1,14 @@
+id: ch12-review-lab
+title:
+  ko: 리뷰 실습
+  en: Review lab
+kind: lab
+book:
+  section: "12"
+  url: https://doc.rust-lang.org/book/ch12-00-an-io-project.html
+problems:
+  - clab-compare-new-or-build
+  - clab-compare-search-return
+  - clab-review-cli
+  - clab-design-precedence
+  - clab-design-where-errors

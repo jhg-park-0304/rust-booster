@@ -1,0 +1,192 @@
+id: env-probe-zero
+kind: cli
+title:
+  ko: IGNORE_CASE=0
+  en: IGNORE_CASE=0
+prompt:
+  ko: |-
+    완성에 가까운 `minigrep`입니다. `poem.txt`에서 검색어가 들어 있는 줄을 출력합니다. 환경 변수 `IGNORE_CASE`로 대소문자를 무시하는 검색을 켤 수 있습니다. 사용자가 대소문자를 구별하는 검색을 하려고 `IGNORE_CASE=0`을 붙여 실행했습니다. 이 실행의 결과 세 가지를 예측하세요.
+  en: |-
+    This is `minigrep`, close to finished. It prints the lines of `poem.txt` that contain the search word. The environment variable `IGNORE_CASE` turns on a search that ignores case. A user who wanted a case-sensitive search ran it with `IGNORE_CASE=0`. Predict the three results of this run.
+notes:
+  ko: |-
+    - 명령 앞의 `IGNORE_CASE=0`은 이 실행 한 번에만 환경 변수 `IGNORE_CASE`를 `0`으로 설정합니다.
+    - `env::var("이름")`은 환경 변수를 읽어 `Result<String, VarError>`로 돌려줍니다. `.is_ok()`는 `Result`가 `Ok`이면 `true`입니다.
+    - `use minigrep::{search, search_case_insensitive};`는 `src/lib.rs`의 두 함수를 가져옵니다.
+  en: |-
+    - `IGNORE_CASE=0` before the command sets the environment variable `IGNORE_CASE` to `0` for this one run.
+    - `env::var("NAME")` reads an environment variable and returns `Result<String, VarError>`. `.is_ok()` is `true` when the `Result` is `Ok`.
+    - `use minigrep::{search, search_case_insensitive};` brings in the two functions of `src/lib.rs`.
+files:
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "minigrep"
+      version = "0.1.0"
+      edition = "2024"
+  - path: src/main.rs
+    code: |
+      use std::env;
+      use std::error::Error;
+      use std::fs;
+      use std::process;
+
+      use minigrep::{search, search_case_insensitive};
+
+      fn main() {
+          let args: Vec<String> = env::args().collect();
+
+          let config = Config::build(&args).unwrap_or_else(|err| {
+              println!("Problem parsing arguments: {err}");
+              process::exit(1);
+          });
+
+          if let Err(e) = run(config) {
+              println!("Application error: {e}");
+              process::exit(1);
+          }
+      }
+
+      pub struct Config {
+          pub query: String,
+          pub file_path: String,
+          pub ignore_case: bool,
+      }
+
+      impl Config {
+          fn build(args: &[String]) -> Result<Config, &'static str> {
+              if args.len() < 3 {
+                  return Err("not enough arguments");
+              }
+
+              let query = args[1].clone();
+              let file_path = args[2].clone();
+
+              let ignore_case = env::var("IGNORE_CASE").is_ok();
+
+              Ok(Config {
+                  query,
+                  file_path,
+                  ignore_case,
+              })
+          }
+      }
+
+      fn run(config: Config) -> Result<(), Box<dyn Error>> {
+          let contents = fs::read_to_string(config.file_path)?;
+
+          let results = if config.ignore_case {
+              search_case_insensitive(&config.query, &contents)
+          } else {
+              search(&config.query, &contents)
+          };
+
+          for line in results {
+              println!("{line}");
+          }
+
+          Ok(())
+      }
+  - path: src/lib.rs
+    code: |
+      pub fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
+          let mut results = Vec::new();
+
+          for line in contents.lines() {
+              if line.contains(query) {
+                  results.push(line);
+              }
+          }
+
+          results
+      }
+
+      pub fn search_case_insensitive<'a>(
+          query: &str,
+          contents: &'a str,
+      ) -> Vec<&'a str> {
+          let query = query.to_lowercase();
+          let mut results = Vec::new();
+
+          for line in contents.lines() {
+              if line.to_lowercase().contains(&query) {
+                  results.push(line);
+              }
+          }
+
+          results
+      }
+  - path: poem.txt
+    code: |
+      I'm nobody! Who are you?
+      Are you nobody, too?
+      Then there's a pair of us - don't tell!
+      They'd banish us, you know.
+
+      How dreary to be somebody!
+      How public, like a frog
+      To tell your name the livelong day
+      To an admiring bog!
+run:
+  args: [to, poem.txt]
+  env:
+    IGNORE_CASE: "0"
+expect:
+  stdout: |
+    Are you nobody, too?
+    How dreary to be somebody!
+    To tell your name the livelong day
+    To an admiring bog!
+  stderr: none
+  exit: 0
+explain:
+  ko: |-
+    ```text
+    Are you nobody, too?
+    How dreary to be somebody!
+    To tell your name the livelong day
+    To an admiring bog!
+    ```
+
+    stderr에는 아무것도 없고 exit code는 0입니다. 네 줄이 나왔습니다. 대문자 `To`로 시작하는 두 줄이 들어 있으므로 대소문자를 **무시한** 검색입니다. `IGNORE_CASE=0`은 끄지 못했습니다.
+
+    ```rust
+    let ignore_case = env::var("IGNORE_CASE").is_ok();
+    ```
+
+    이 줄은 값을 읽지 않습니다. `env::var`가 돌려준 것은 `Ok("0")`이고, `is_ok()`는 `Ok`이기만 하면 `true`입니다. 안에 든 것이 `"0"`이든 `"false"`든 빈 문자열이든 같습니다.
+
+    | 실행 | 결과 |
+    |---|---|
+    | `cargo run -- to poem.txt` | 두 줄. 대소문자를 구별한다 |
+    | `IGNORE_CASE=1 cargo run -- to poem.txt` | 네 줄 |
+    | `IGNORE_CASE=0 cargo run -- to poem.txt` | **네 줄** |
+
+    Book은 "값은 상관없고 설정되어 있는지만 본다"고 정했습니다. 코드는 그 결정대로 동작합니다. 틀린 것은 사용자의 기대인데, 그 기대는 자연스럽습니다. 이런 차이는 코드만 봐서는 버그인지 알 수 없습니다. 리뷰에서 물을 것은 "이 동작이 의도한 것이고 사용자에게 알려져 있는가"입니다.
+
+    출력된 줄은 파일에 적힌 대소문자 그대로입니다. 비교할 때만 소문자로 바꾸고, 결과에는 원래의 줄을 넣기 때문입니다.
+  en: |-
+    ```text
+    Are you nobody, too?
+    How dreary to be somebody!
+    To tell your name the livelong day
+    To an admiring bog!
+    ```
+
+    Nothing on stderr, exit code 0. Four lines came out. Two of them start with a capital `To`, so this was a search that **ignores** case. `IGNORE_CASE=0` did not turn it off.
+
+    ```rust
+    let ignore_case = env::var("IGNORE_CASE").is_ok();
+    ```
+
+    This line does not read the value. `env::var` returned `Ok("0")`, and `is_ok()` is `true` for any `Ok`, whether it holds `"0"`, `"false"` or an empty string.
+
+    | Run | Result |
+    |---|---|
+    | `cargo run -- to poem.txt` | two lines, case-sensitive |
+    | `IGNORE_CASE=1 cargo run -- to poem.txt` | four lines |
+    | `IGNORE_CASE=0 cargo run -- to poem.txt` | **four lines** |
+
+    The Book decided "the value does not matter, only whether it is set". The code does what was decided. What is off is the user's expectation, and that expectation is a natural one. A gap like this cannot be called a bug from the code alone. The question for a review is "is this behaviour intended, and do users know about it?"
+
+    The lines printed have the case they have in the file. Lowercasing is done only for the comparison, and the original line is what goes into the result.

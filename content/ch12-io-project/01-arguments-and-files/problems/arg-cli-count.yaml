@@ -1,0 +1,100 @@
+id: arg-cli-count
+kind: cli
+title:
+  ko: 파일 하나가 String 하나
+  en: One file, one String
+prompt:
+  ko: |-
+    파일을 읽어 크기와 줄 수를 출력하고 내용을 보여 주는 프로그램입니다. `notes.txt`는 package의 최상위에 있고, 두 줄이며 마지막 줄 끝에도 줄바꿈이 있습니다. 아래 명령의 결과 세 가지를 예측하세요.
+  en: |-
+    This program reads a file, prints its size and its number of lines, and shows what is in it. `notes.txt` is at the top of the package. It has two lines, and the last line ends with a line break too. Predict the three results of the command below.
+notes:
+  ko: |-
+    - `contents.len()`은 `String`의 길이를 byte로 셉니다. 줄바꿈 하나는 1 byte입니다.
+    - `contents.lines()`는 내용을 한 줄씩 내주는 iterator이고, `.count()`는 iterator가 내주는 값의 개수를 셉니다.
+  en: |-
+    - `contents.len()` is the length of the `String` in bytes. A line break is 1 byte.
+    - `contents.lines()` is an iterator over the lines, and `.count()` counts how many values an iterator hands out.
+files:
+  - path: src/main.rs
+    code: |
+      use std::env;
+      use std::fs;
+
+      fn main() {
+          let args: Vec<String> = env::args().collect();
+          let file_path = &args[1];
+
+          let contents = fs::read_to_string(file_path)
+              .expect("Should have been able to read the file");
+
+          println!("{} bytes", contents.len());
+          println!("{} lines", contents.lines().count());
+          println!("With text:\n{contents}");
+      }
+  - path: notes.txt
+    code: |
+      first
+      second
+run:
+  args: [notes.txt]
+expect:
+  stdout: |
+    13 bytes
+    2 lines
+    With text:
+    first
+    second
+  stderr: none
+  exit: 0
+explain:
+  ko: |-
+    ```text
+    13 bytes
+    2 lines
+    With text:
+    first
+    second
+    ```
+
+    stderr에는 아무것도 없고 exit code는 0입니다. 이번에는 `notes.txt`가 `Cargo.toml`과 같은 최상위에 있어서 상대 경로로 열립니다.
+
+    `read_to_string`은 파일의 내용을 **있는 그대로** `String` 하나에 담습니다. 줄바꿈도 그 안의 글자입니다.
+
+    ```text
+    "first\nsecond\n"
+    ```
+
+    | 식 | 값 | 이유 |
+    |---|---|---|
+    | `contents.len()` | 13 | `first` 5 + `\n` 1 + `second` 6 + `\n` 1 |
+    | `contents.lines().count()` | 2 | 마지막 `\n` 뒤에 빈 줄을 하나 더 만들지 않는다 |
+
+    `lines()`가 내주는 각 줄에는 줄바꿈이 들어 있지 않습니다. `first`와 `second`입니다. 줄 단위로 검색할 때 줄 끝의 `\n`을 신경 쓰지 않아도 되는 이유입니다.
+
+    마지막 `println!`은 `contents`를 그대로 출력하고 줄바꿈을 하나 더 붙입니다. `contents`가 이미 `\n`으로 끝나므로 실제 출력의 맨 끝에는 빈 줄이 하나 생깁니다. 채점은 끝의 빈 줄을 무시합니다.
+  en: |-
+    ```text
+    13 bytes
+    2 lines
+    With text:
+    first
+    second
+    ```
+
+    Nothing on stderr, exit code 0. This time `notes.txt` is at the top, next to `Cargo.toml`, so the relative path opens it.
+
+    `read_to_string` puts the content of the file into one `String` **exactly as it is**. The line breaks are characters in it.
+
+    ```text
+    "first\nsecond\n"
+    ```
+
+    | Expression | Value | Why |
+    |---|---|---|
+    | `contents.len()` | 13 | `first` 5 + `\n` 1 + `second` 6 + `\n` 1 |
+    | `contents.lines().count()` | 2 | no extra empty line is made after the final `\n` |
+
+    The lines that `lines()` hands out do not contain the line break: they are `first` and `second`. That is why a line-by-line search does not have to care about a `\n` at the end of a line.
+
+    The last `println!` prints `contents` as it is and adds one more line break. Since `contents` already ends in `\n`, the real output ends with one empty line. The check ignores empty lines at the end.

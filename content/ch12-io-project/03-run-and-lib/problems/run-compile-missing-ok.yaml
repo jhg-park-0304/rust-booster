@@ -1,0 +1,60 @@
+id: run-compile-missing-ok
+kind: compile
+title:
+  ko: expect를 ?로 바꾼 run
+  en: A run with expect changed to ?
+prompt:
+  ko: |-
+    `run`의 반환 타입을 `Result`로 바꾸고 `expect`를 `?`로 고쳤습니다. 컴파일되는지, 안 된다면 rustc가 어느 줄을 가리키는지 고르세요.
+  en: |-
+    The return type of `run` was changed to a `Result`, and `expect` was replaced with `?`. Decide whether it compiles, and if not, which line rustc points at.
+code: |
+  use std::error::Error;
+  use std::fs;
+
+  fn run(file_path: &str) -> Result<(), Box<dyn Error>> {
+      let contents = fs::read_to_string(file_path)?;
+
+      println!("With text:\n{contents}");
+  }
+
+  fn main() {
+      if let Err(e) = run("poem.txt") {
+          println!("Application error: {e}");
+      }
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 4
+explain:
+  ko: |-
+    컴파일되지 않습니다. rustc는 4번 줄의 반환 타입 `Result<(), Box<dyn Error>>`를 가리킵니다.
+
+    함수의 마지막 식이 그 함수의 반환값입니다. `run`의 마지막 줄은 `println!(...);`이고 세미콜론으로 끝나므로, 함수는 `()`를 돌려줍니다. signature는 `Result`를 돌려준다고 했습니다. `()`와 `Result<(), ...>`는 다른 타입입니다.
+
+    ```rust
+        println!("With text:\n{contents}");
+
+        Ok(())
+    }
+    ```
+
+    `Ok(())`는 처음 보면 어색합니다. 안쪽의 `()`는 "성공했을 때 돌려줄 값이 없다"는 뜻이고, 바깥의 `Ok`는 "성공했다"는 뜻입니다. 이 함수는 돌려줄 값이 있어서가 아니라, 실패했는지를 알리려고 `Result`를 돌려줍니다.
+
+    5번 줄의 `?`는 문제가 없습니다. `?`는 실패했을 때 `Err`을 돌려주는 길만 만들어 줍니다. 성공했을 때 무엇을 돌려줄지는 함수 끝에 직접 적어야 합니다.
+  en: |-
+    It does not compile. rustc points at the return type on line 4, `Result<(), Box<dyn Error>>`.
+
+    The last expression of a function is what it returns. The last line of `run` is `println!(...);`, ending in a semicolon, so the function returns `()`. The signature said it returns a `Result`. `()` and `Result<(), ...>` are different types.
+
+    ```rust
+        println!("With text:\n{contents}");
+
+        Ok(())
+    }
+    ```
+
+    `Ok(())` looks odd at first. The inner `()` means "there is no value to return on success", and the outer `Ok` means "it succeeded". This function returns a `Result` not because it has a value to give back, but to report whether it failed.
+
+    The `?` on line 5 is fine. `?` only builds the path that returns an `Err` on failure. What to return on success has to be written at the end of the function.

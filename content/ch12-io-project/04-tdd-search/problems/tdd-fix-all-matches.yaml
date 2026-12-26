@@ -1,0 +1,162 @@
+id: tdd-fix-all-matches
+kind: fix
+test: true
+title:
+  ko: 두 번째 테스트를 통과시키기
+  en: Make the second test pass
+prompt:
+  ko: |-
+    `search`는 `one_result` 테스트를 통과하는 상태였습니다. 여기에 일치하는 줄이 둘인 경우의 테스트 `two_results`를 먼저 썼고, 실행하니 실패합니다.
+
+    테스트는 그대로 두고 `search`를 고쳐서 세 테스트가 모두 통과하게 하세요.
+  en: |-
+    `search` was passing the `one_result` test. A test for the case where two lines match, `two_results`, was written first, and it fails when run.
+
+    Leave the tests as they are and change `search` so that all three tests pass.
+code: |
+  pub fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
+      for line in contents.lines() {
+          if line.contains(query) {
+              return vec![line];
+          }
+      }
+
+      Vec::new()
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      const CONTENTS: &str = "\
+  Rust:
+  safe, fast, productive.
+  Pick three.
+  Duct tape.";
+
+      #[test]
+      fn one_result() {
+          assert_eq!(vec!["safe, fast, productive."], search("duct", CONTENTS));
+      }
+
+      #[test]
+      fn two_results() {
+          assert_eq!(
+              vec!["safe, fast, productive.", "Duct tape."],
+              search("uct", CONTENTS)
+          );
+      }
+
+      #[test]
+      fn no_result() {
+          assert!(search("slow", CONTENTS).is_empty());
+      }
+  }
+starter:
+  fails: ["tests::two_results"]
+solution: |
+  pub fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
+      let mut results = Vec::new();
+
+      for line in contents.lines() {
+          if line.contains(query) {
+              results.push(line);
+          }
+      }
+
+      results
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      const CONTENTS: &str = "\
+  Rust:
+  safe, fast, productive.
+  Pick three.
+  Duct tape.";
+
+      #[test]
+      fn one_result() {
+          assert_eq!(vec!["safe, fast, productive."], search("duct", CONTENTS));
+      }
+
+      #[test]
+      fn two_results() {
+          assert_eq!(
+              vec!["safe, fast, productive.", "Duct tape."],
+              search("uct", CONTENTS)
+          );
+      }
+
+      #[test]
+      fn no_result() {
+          assert!(search("slow", CONTENTS).is_empty());
+      }
+  }
+explain:
+  ko: |-
+    처음 코드는 일치하는 첫 줄을 찾자마자 `return vec![line];`으로 함수를 끝냈습니다. 일치하는 줄이 하나뿐인 `one_result`와 하나도 없는 `no_result`는 이 구현으로 통과합니다. 둘째 줄을 볼 일이 없었기 때문입니다.
+
+    ```text
+    assertion `left == right` failed
+      left: ["safe, fast, productive.", "Duct tape."]
+     right: ["safe, fast, productive."]
+    ```
+
+    고친 코드는 일치하는 줄을 `Vec`에 모으고, 반복이 끝난 뒤에 돌려줍니다.
+
+    ```rust
+    let mut results = Vec::new();
+
+    for line in contents.lines() {
+        if line.contains(query) {
+            results.push(line);
+        }
+    }
+
+    results
+    ```
+
+    이 문제는 TDD의 한 바퀴입니다.
+
+    | 단계 | 여기서 |
+    |---|---|
+    | 실패하는 테스트를 쓴다 | `two_results`. 실패 메시지의 `left`와 `right`가 무엇이 모자란지 보여 준다 |
+    | 통과할 만큼 고친다 | `return` 대신 `push`로 모은다 |
+    | 나머지가 계속 통과하는지 본다 | `one_result`, `no_result` |
+
+    첫 구현이 틀렸다는 것을 알려 준 것은 `two_results`입니다. 그 테스트가 없던 동안에는 테스트가 모두 통과했고, 코드는 맞아 보였습니다. `test result: ok`는 "쓴 테스트가 통과했다"는 뜻입니다. "요구사항을 만족한다"는 뜻은 아닙니다.
+  en: |-
+    The starting code ended the function with `return vec![line];` as soon as it found the first matching line. `one_result`, where one line matches, and `no_result`, where none does, pass with that implementation, because it never had a reason to look at a second line.
+
+    ```text
+    assertion `left == right` failed
+      left: ["safe, fast, productive.", "Duct tape."]
+     right: ["safe, fast, productive."]
+    ```
+
+    The fixed code collects matching lines in a `Vec` and returns it after the loop.
+
+    ```rust
+    let mut results = Vec::new();
+
+    for line in contents.lines() {
+        if line.contains(query) {
+            results.push(line);
+        }
+    }
+
+    results
+    ```
+
+    This problem is one turn of TDD.
+
+    | Step | Here |
+    |---|---|
+    | Write a failing test | `two_results`. The `left` and `right` of the failure show what is missing |
+    | Change just enough to pass | collect with `push` instead of `return` |
+    | See that the rest still pass | `one_result`, `no_result` |
+
+    What showed the first implementation to be wrong was `two_results`. While that test did not exist, every test passed and the code looked right. `test result: ok` means "the tests that were written pass". It does not mean "the requirements are met".

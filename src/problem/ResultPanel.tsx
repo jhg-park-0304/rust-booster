@@ -10,6 +10,7 @@ import { useApp } from '../state.tsx';
 import { hopText } from './LocateForm.tsx';
 import { ReasonFeedback } from './ReasonFeedback.tsx';
 import { RubricGrade } from './RubricGrade.tsx';
+import { RunView } from './RunView.tsx';
 import { Sandbox } from './Sandbox.tsx';
 
 interface Props {
@@ -47,6 +48,10 @@ function verdictDetail(step: ProblemStep, t: Translate, selfGraded: boolean): st
     if (status === null) return t(selfGraded ? 'choiceRightSelf' : 'choiceRightGrading');
   }
   if (detail.kind === 'review' && status === null) return t(selfGraded ? 'reviewSelf' : 'gradingReview');
+  if (detail.kind === 'cli' && status !== 'correct') {
+    const wrong = [!detail.stdout && 'stdout', !detail.stderr && 'stderr', !detail.exit && 'exit code'].filter(Boolean);
+    return t('cliWrong', { parts: wrong.join(', ') });
+  }
   if (detail.kind === 'fix' && status === 'correct') return t('fixPassed');
   if (problem.probe && status !== 'correct' && status !== null) return t('probeWrong');
   return undefined;
@@ -78,6 +83,7 @@ export function ResultPanel({ step, onUpdate, onReset, onOpenPlace }: Props) {
     ((problem.kind === 'compile' || problem.kind === 'fix' || problem.kind === 'compare') && problem.test === true);
   if ((problem.kind === 'trace' || problem.kind === 'compile' || problem.kind === 'tests') && !problem.files)
     sandboxCode = problem.code;
+  else if (problem.kind === 'cli' && !problem.files) sandboxCode = problem.code;
   else if (problem.kind === 'panic') sandboxCode = problem.code.replace('INPUT', problem.cases[0].input);
   else if (problem.kind === 'fix' && answer.kind === 'fix' && !problem.files) sandboxCode = answer.code;
   else if (problem.kind === 'compare' && answer.kind === 'compare')
@@ -128,6 +134,19 @@ export function ResultPanel({ step, onUpdate, onReset, onOpenPlace }: Props) {
         <Terminal label={`$ ${problem.command}`}>{reveal.output}</Terminal>
       )}
 
+      {reveal.kind === 'cli' && problem.kind === 'cli' && (
+        <div className="result-block">
+          <h3>{t('cliActual')}</h3>
+          <RunView
+            command={problem.command}
+            stdout={reveal.stdout}
+            stderr={reveal.stderr}
+            exit={reveal.exit}
+            redirect={problem.redirect}
+          />
+        </div>
+      )}
+
       {reveal.kind === 'fix' && (
         <div className="result-block">
           <h3>{problem.kind === 'fix' && problem.edit ? `${t('referenceSolution')}: ${problem.edit}` : t('referenceSolution')}</h3>
@@ -137,7 +156,8 @@ export function ResultPanel({ step, onUpdate, onReset, onOpenPlace }: Props) {
 
       {RUBRIC_KINDS.includes(problem.kind) && <RubricGrade step={step} onUpdate={onUpdate} />}
 
-      {(answer.kind === 'compile' || answer.kind === 'panic' || answer.kind === 'tests') && answer.reason && (
+      {(answer.kind === 'compile' || answer.kind === 'panic' || answer.kind === 'tests' || answer.kind === 'cli') &&
+        answer.reason && (
         <ReasonFeedback step={step} onUpdate={onUpdate} />
       )}
 
@@ -154,7 +174,14 @@ export function ResultPanel({ step, onUpdate, onReset, onOpenPlace }: Props) {
         <Markdown>{reveal.explain}</Markdown>
       </div>
 
-      {sandboxCode && <Sandbox key={sandboxCode} code={sandboxCode} test={sandboxTests} />}
+      {sandboxCode && (
+        <Sandbox
+          key={sandboxCode}
+          code={sandboxCode}
+          test={sandboxTests}
+          command={problem.kind === 'cli' ? { args: problem.args, env: problem.env } : undefined}
+        />
+      )}
 
       <div className="result-actions">
         <button type="button" className="button button-quiet" onClick={onReset}>

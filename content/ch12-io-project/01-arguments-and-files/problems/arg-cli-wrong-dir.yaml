@@ -1,0 +1,92 @@
+id: arg-cli-wrong-dir
+kind: cli
+title:
+  ko: 소스 파일 옆에 둔 poem.txt
+  en: poem.txt next to the source file
+prompt:
+  ko: |-
+    검색어와 파일 경로를 출력한 다음 파일을 읽어 내용을 보여 주는 프로그램입니다. `poem.txt`는 `main.rs`와 같은 `src/` 안에 두었습니다. 왼쪽 파일 목록에서 위치를 확인하고, 아래 명령의 결과 세 가지를 예측하세요.
+  en: |-
+    This program prints the search word and the file path, then reads the file and shows what is in it. `poem.txt` was put in `src/`, next to `main.rs`. Check where it is in the file list on the left, then predict the three results of the command below.
+notes:
+  ko: |-
+    - `fs::read_to_string(path)`는 파일 전체를 읽어 `Result<String, io::Error>`로 돌려줍니다. `.expect("...")`는 `Ok`이면 안의 값을 꺼내고, `Err`이면 그 메시지와 함께 panic합니다.
+  en: |-
+    - `fs::read_to_string(path)` reads a whole file and returns `Result<String, io::Error>`. `.expect("...")` takes the value out of an `Ok`, and panics with that message on an `Err`.
+files:
+  - path: src/main.rs
+    code: |
+      use std::env;
+      use std::fs;
+
+      fn main() {
+          let args: Vec<String> = env::args().collect();
+
+          let query = &args[1];
+          let file_path = &args[2];
+
+          println!("Searching for {query}");
+          println!("In file {file_path}");
+
+          let contents = fs::read_to_string(file_path)
+              .expect("Should have been able to read the file");
+
+          println!("With text:\n{contents}");
+      }
+  - path: src/poem.txt
+    code: |
+      I'm nobody! Who are you?
+      Are you nobody, too?
+      Then there's a pair of us - don't tell!
+      They'd banish us, you know.
+run:
+  args: [the, poem.txt]
+expect:
+  stdout: |
+    Searching for the
+    In file poem.txt
+  stderr: panic
+  exit: 101
+explain:
+  ko: |-
+    stdout에 두 줄이 나온 뒤 panic합니다. exit code는 101입니다.
+
+    ```text
+    Searching for the
+    In file poem.txt
+
+    thread 'main' panicked at src/main.rs:14:10:
+    Should have been able to read the file: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+    ```
+
+    **파일을 찾지 못한 이유.** 상대 경로 `poem.txt`는 **프로그램을 실행한 directory**에서 찾습니다. `cargo run`은 package의 최상위 directory에서 프로그램을 실행합니다. 거기에는 `poem.txt`가 없습니다. 파일은 `src/poem.txt`에 있습니다. `main.rs` 옆에 두었다는 사실은 실행할 때 아무 의미가 없습니다. 컴파일된 프로그램은 자기 소스 파일이 어디 있었는지 모릅니다.
+
+    | 명령 | 결과 |
+    |---|---|
+    | `cargo run -- the poem.txt` | 찾지 못한다 |
+    | `cargo run -- the src/poem.txt` | 읽는다 |
+
+    **stdout의 두 줄.** `println!` 두 줄은 10번, 11번 줄에서 이미 실행되었습니다. panic은 그 뒤 14번 줄의 `.expect`에서 일어납니다. panic이 앞서 출력한 것을 지우지는 않습니다. 그래서 이 프로그램의 출력을 받아 쓰는 쪽은 "검색을 시작했다"는 두 줄을 받고, 실패했다는 사실은 exit code로만 알 수 있습니다.
+
+    **panic 메시지.** `expect`에 준 문장 뒤에 `Err` 안의 값이 `Debug` 형식으로 붙습니다. `Os { code: 2, kind: NotFound, ... }`가 그것입니다. 파일 이름은 메시지 어디에도 없습니다.
+  en: |-
+    Two lines reach stdout, then the program panics. The exit code is 101.
+
+    ```text
+    Searching for the
+    In file poem.txt
+
+    thread 'main' panicked at src/main.rs:14:10:
+    Should have been able to read the file: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+    ```
+
+    **Why the file is not found.** The relative path `poem.txt` is looked up in **the directory the program was run from**. `cargo run` starts the program in the top directory of the package. There is no `poem.txt` there. The file is at `src/poem.txt`. That it sits next to `main.rs` means nothing at run time: a compiled program does not know where its source file was.
+
+    | Command | Result |
+    |---|---|
+    | `cargo run -- the poem.txt` | not found |
+    | `cargo run -- the src/poem.txt` | read |
+
+    **The two lines on stdout.** The two `println!` lines, 10 and 11, had already run. The panic comes after them, from `.expect` on line 14. A panic does not erase what was printed before it. So whoever consumes this program's output receives two lines saying the search began, and can tell that it failed only from the exit code.
+
+    **The panic message.** After the sentence given to `expect` comes the value inside the `Err`, in `Debug` form: `Os { code: 2, kind: NotFound, ... }`. The file name is nowhere in the message.

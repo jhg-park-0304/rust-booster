@@ -1,0 +1,96 @@
+id: cfg-cli-off-by-one
+kind: cli
+title:
+  ko: 개수를 확인하는 build
+  en: A build that checks the count
+prompt:
+  ko: |-
+    `Config::build`가 인자의 개수를 확인하고, 모자라면 `Err`을 돌려줍니다. `main`은 그 에러를 출력하고 exit code 1로 끝냅니다. 사용자가 검색어만 주었을 때의 결과 세 가지를 예측하세요.
+  en: |-
+    `Config::build` checks the number of arguments and returns an `Err` when there are too few. `main` prints that error and ends with exit code 1. Predict the three results when the user gives only the search word.
+code: |
+  use std::env;
+  use std::process;
+
+  fn main() {
+      let args: Vec<String> = env::args().collect();
+
+      let config = Config::build(&args).unwrap_or_else(|err| {
+          println!("Problem parsing arguments: {err}");
+          process::exit(1);
+      });
+
+      println!("Searching for {}", config.query);
+      println!("In file {}", config.file_path);
+  }
+
+  struct Config {
+      query: String,
+      file_path: String,
+  }
+
+  impl Config {
+      fn build(args: &[String]) -> Result<Config, &'static str> {
+          if args.len() < 2 {
+              return Err("not enough arguments");
+          }
+
+          let query = args[1].clone();
+          let file_path = args[2].clone();
+
+          Ok(Config { query, file_path })
+      }
+  }
+run:
+  args: [needle]
+expect:
+  stdout: ""
+  stderr: panic
+  exit: 101
+explain:
+  ko: |-
+    | 남기는 것 | 값 |
+    |---|---|
+    | stdout | 없음 |
+    | stderr | panic 메시지 |
+    | exit code | 101 |
+
+    ```text
+    thread 'main' panicked at src/main.rs:28:25:
+    index out of bounds: the len is 2 but the index is 2
+    ```
+
+    확인하는 코드가 있는데도 panic합니다. 23번 줄이 `args.len() < 2`이기 때문입니다.
+
+    | 실행 | `args.len()` | `< 2` | 일어나는 일 |
+    |---|---|---|---|
+    | `cargo run` | 1 | 참 | `Err`. 메시지를 출력하고 exit code 1 |
+    | `cargo run -- needle` | 2 | **거짓** | 확인을 통과하고 28번 줄의 `args[2]`에서 panic |
+    | `cargo run -- needle haystack` | 3 | 거짓 | 정상 |
+
+    `args[0]`은 프로그램 경로입니다. 사용자 인자 둘이 필요하면 길이는 3이어야 하고, 걸러야 할 조건은 `args.len() < 3`입니다. `2`라고 쓴 사람은 사용자 인자의 개수만 세었습니다.
+
+    이 버그는 인자를 하나도 주지 않고 실행해 보면 드러나지 않습니다. 그 경우에는 메시지가 제대로 나옵니다. 하나만 주는 경우를 따로 실행해 봐야 보입니다. 리뷰할 때는 확인하는 숫자와 그 아래에서 읽는 가장 큰 인덱스를 나란히 놓고 봅니다. 읽는 인덱스가 `2`이면 확인은 `< 3`이어야 합니다.
+  en: |-
+    | What it leaves | Value |
+    |---|---|
+    | stdout | nothing |
+    | stderr | a panic message |
+    | exit code | 101 |
+
+    ```text
+    thread 'main' panicked at src/main.rs:28:25:
+    index out of bounds: the len is 2 but the index is 2
+    ```
+
+    It panics even though there is a check, because line 23 says `args.len() < 2`.
+
+    | Run | `args.len()` | `< 2` | What happens |
+    |---|---|---|---|
+    | `cargo run` | 1 | true | `Err`: the message is printed, exit code 1 |
+    | `cargo run -- needle` | 2 | **false** | passes the check and panics at `args[2]` on line 28 |
+    | `cargo run -- needle haystack` | 3 | false | works |
+
+    `args[0]` is the program path. Two user arguments mean a length of 3, so the condition to filter out is `args.len() < 3`. Whoever wrote `2` counted only the user's arguments.
+
+    Running with no arguments at all does not reveal this bug: in that case the message comes out as intended. It shows only when the run with exactly one argument is tried. In a review, put the number being checked next to the largest index read below it. If the index read is `2`, the check has to be `< 3`.

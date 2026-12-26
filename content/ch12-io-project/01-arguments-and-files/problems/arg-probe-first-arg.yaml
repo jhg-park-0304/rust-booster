@@ -1,0 +1,88 @@
+id: arg-probe-first-arg
+kind: cli
+title:
+  ko: 첫 번째 인자
+  en: The first argument
+prompt:
+  ko: |-
+    검색어와 파일 경로를 인자로 받아 그대로 출력하는 프로그램입니다. 아래 명령으로 실행했을 때의 결과 세 가지를 예측하세요. stdout에 출력되는 내용, stderr에 쓰는 것, 그리고 exit code입니다.
+  en: |-
+    This program takes a search word and a file path as arguments and prints them back. Predict the three results of running it with the command below: what it prints to stdout, what goes to stderr, and the exit code.
+notes:
+  ko: |-
+    - `env::args()`는 프로그램이 받은 명령줄 인자를 차례로 내주고, `.collect()`는 그것을 `Vec<String>`으로 모읍니다.
+    - `cargo run -- needle haystack`에서 `--` 뒤의 단어들이 프로그램에게 가는 인자입니다. Package 이름은 `Cargo.toml`에 있습니다.
+    - stdout과 stderr는 프로그램이 글자를 내보내는 두 통로입니다. `println!`은 stdout에 씁니다. 터미널에서는 둘 다 화면에 보입니다.
+    - exit code는 프로그램이 끝나면서 남기는 0~255의 숫자입니다. 문제없이 끝나면 0입니다.
+  en: |-
+    - `env::args()` hands out the command line arguments the program got, one at a time, and `.collect()` gathers them into a `Vec<String>`.
+    - In `cargo run -- needle haystack`, the words after `--` are the arguments for the program. The package name is in `Cargo.toml`.
+    - stdout and stderr are the two channels a program writes text to. `println!` writes to stdout. In a terminal both show on the screen.
+    - The exit code is a number from 0 to 255 that a program leaves when it ends. A run that ends without trouble leaves 0.
+files:
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "minigrep"
+      version = "0.1.0"
+      edition = "2024"
+  - path: src/main.rs
+    code: |
+      use std::env;
+
+      fn main() {
+          let args: Vec<String> = env::args().collect();
+
+          let query = &args[0];
+          let file_path = &args[1];
+
+          println!("Searching for {query}");
+          println!("In file {file_path}");
+      }
+run:
+  args: [needle, haystack]
+expect:
+  stdout: |
+    Searching for target/debug/minigrep
+    In file needle
+  stderr: none
+  exit: 0
+explain:
+  ko: |-
+    프로그램은 문제없이 끝납니다. stderr에는 아무것도 없고 exit code는 0입니다. 틀린 것은 출력의 내용입니다.
+
+    ```text
+    Searching for target/debug/minigrep
+    In file needle
+    ```
+
+    `env::args()`가 내주는 첫 번째 값은 사용자가 친 단어가 아니라 **프로그램을 실행한 경로**입니다.
+
+    | 칸 | 값 |
+    |---|---|
+    | `args[0]` | `target/debug/minigrep` |
+    | `args[1]` | `needle` |
+    | `args[2]` | `haystack` |
+
+    `cargo run`은 package를 빌드해서 `target/debug/minigrep`이라는 실행 파일을 만들고, 그 경로로 실행합니다. 그 경로가 `args[0]`이 됩니다. 사용자가 준 인자는 `args[1]`부터입니다.
+
+    이 프로그램은 한 칸씩 앞당겨 읽었습니다. 검색어 자리에 프로그램 경로가, 파일 경로 자리에 검색어가 들어갔고, `haystack`은 아무도 읽지 않았습니다. 컴파일러는 이것을 잡지 못합니다. 세 칸 모두 `String`이라서 타입으로는 구별되지 않습니다. 고치려면 `&args[1]`과 `&args[2]`를 읽어야 합니다.
+  en: |-
+    The program ends without trouble: nothing on stderr, exit code 0. What is wrong is what it prints.
+
+    ```text
+    Searching for target/debug/minigrep
+    In file needle
+    ```
+
+    The first value `env::args()` hands out is not a word the user typed. It is **the path the program was started by**.
+
+    | Slot | Value |
+    |---|---|
+    | `args[0]` | `target/debug/minigrep` |
+    | `args[1]` | `needle` |
+    | `args[2]` | `haystack` |
+
+    `cargo run` builds the package into an executable, `target/debug/minigrep`, and starts it by that path. That path becomes `args[0]`. The user's arguments begin at `args[1]`.
+
+    This program reads one slot too early. The program path landed where the search word should be, the search word landed where the file path should be, and nobody read `haystack`. The compiler cannot catch this: all three slots are `String`, so the types do not tell them apart. The fix is to read `&args[1]` and `&args[2]`.

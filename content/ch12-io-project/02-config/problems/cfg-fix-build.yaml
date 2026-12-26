@@ -1,0 +1,156 @@
+id: cfg-fix-build
+kind: fix
+title:
+  ko: panic을 Result로 바꾸기
+  en: Turn the panic into a Result
+prompt:
+  ko: |-
+    인자가 모자라면 `Config::new`가 `panic!`합니다. 사용자는 `thread 'main' panicked at ...`을 보고, exit code는 101입니다.
+
+    인자가 모자랄 때 `Problem parsing arguments: not enough arguments` 한 줄을 출력하고 exit code 1로 끝나도록 고치세요. 인자가 충분할 때의 출력은 그대로여야 합니다. 오른쪽의 세 실행이 모두 목표대로 동작하면 통과입니다.
+  en: |-
+    When arguments are missing, `Config::new` calls `panic!`. The user sees `thread 'main' panicked at ...` and the exit code is 101.
+
+    Change it so that with missing arguments it prints the one line `Problem parsing arguments: not enough arguments` and ends with exit code 1. The output with enough arguments must stay as it is. It passes when all three runs on the right behave as required.
+notes:
+  ko: |-
+    - `process::exit(1)`을 쓰려면 `use std::process;`가 필요합니다.
+  en: |-
+    - `process::exit(1)` needs `use std::process;`.
+code: |
+  use std::env;
+
+  fn main() {
+      let args: Vec<String> = env::args().collect();
+
+      let config = Config::new(&args);
+
+      println!("Searching for {}", config.query);
+      println!("In file {}", config.file_path);
+  }
+
+  struct Config {
+      query: String,
+      file_path: String,
+  }
+
+  impl Config {
+      fn new(args: &[String]) -> Config {
+          if args.len() < 3 {
+              panic!("not enough arguments");
+          }
+
+          let query = args[1].clone();
+          let file_path = args[2].clone();
+
+          Config { query, file_path }
+      }
+  }
+starter: {}
+runs:
+  - args: [needle, haystack]
+    expect:
+      stdout: |
+        Searching for needle
+        In file haystack
+      exit: 0
+  - args: [needle]
+    expect:
+      stdout: |
+        Problem parsing arguments: not enough arguments
+      exit: 1
+  - args: []
+    expect:
+      stdout: |
+        Problem parsing arguments: not enough arguments
+      exit: 1
+require:
+  - pattern: "fn build\\([^)]*\\)\\s*->\\s*Result<\\s*Config\\s*,"
+    message:
+      ko: "`Config::build`가 `Result<Config, ...>`를 돌려주어야 합니다."
+      en: "`Config::build` must return a `Result<Config, ...>`."
+forbid:
+  - pattern: "panic!|\\.unwrap\\(\\)|\\.expect\\("
+    message:
+      ko: "`panic!`, `unwrap()`, `expect()`를 쓰지 마세요."
+      en: "Do not use `panic!`, `unwrap()` or `expect()`."
+solution: |
+  use std::env;
+  use std::process;
+
+  fn main() {
+      let args: Vec<String> = env::args().collect();
+
+      let config = Config::build(&args).unwrap_or_else(|err| {
+          println!("Problem parsing arguments: {err}");
+          process::exit(1);
+      });
+
+      println!("Searching for {}", config.query);
+      println!("In file {}", config.file_path);
+  }
+
+  struct Config {
+      query: String,
+      file_path: String,
+  }
+
+  impl Config {
+      fn build(args: &[String]) -> Result<Config, &'static str> {
+          if args.len() < 3 {
+              return Err("not enough arguments");
+          }
+
+          let query = args[1].clone();
+          let file_path = args[2].clone();
+
+          Ok(Config { query, file_path })
+      }
+  }
+explain:
+  ko: |-
+    바뀌는 곳은 두 군데입니다.
+
+    **`Config` 쪽.** 실패를 `panic!`으로 터뜨리지 않고 값으로 돌려줍니다.
+
+    | | 전 | 후 |
+    |---|---|---|
+    | 이름 | `new` | `build` |
+    | 반환 타입 | `Config` | `Result<Config, &'static str>` |
+    | 인자가 모자랄 때 | `panic!("not enough arguments")` | `return Err("not enough arguments")` |
+    | 성공할 때 | `Config { query, file_path }` | `Ok(Config { query, file_path })` |
+
+    **`main` 쪽.** `Result`를 받아 풀어야 합니다. `Err`이면 메시지를 출력하고 `process::exit(1)`로 끝냅니다.
+
+    세 실행이 확인하는 것은 서로 다릅니다.
+
+    | 실행 | 확인하는 것 |
+    |---|---|
+    | `cargo run -- needle haystack` | 정상 동작이 그대로다 |
+    | `cargo run -- needle` | 인자가 **하나만** 모자라도 걸러진다. `< 2`라고 쓰면 여기서 panic한다 |
+    | `cargo run` | 인자가 없어도 같은 메시지, 같은 exit code |
+
+    메시지의 앞부분 `Problem parsing arguments: `는 `main`이 붙이고, 뒷부분 `not enough arguments`는 `build`가 돌려줍니다. `build`는 무엇이 잘못되었는지만 알고, 그것을 어떤 문장으로 어디에 보여 줄지는 모릅니다. 그 결정은 `main`의 것입니다.
+  en: |-
+    Two places change.
+
+    **On the `Config` side.** The failure is returned as a value instead of being thrown with `panic!`.
+
+    | | Before | After |
+    |---|---|---|
+    | Name | `new` | `build` |
+    | Return type | `Config` | `Result<Config, &'static str>` |
+    | Missing arguments | `panic!("not enough arguments")` | `return Err("not enough arguments")` |
+    | Success | `Config { query, file_path }` | `Ok(Config { query, file_path })` |
+
+    **On the `main` side.** The `Result` has to be received and taken apart. On an `Err`, print the message and end with `process::exit(1)`.
+
+    The three runs check different things.
+
+    | Run | What it checks |
+    |---|---|
+    | `cargo run -- needle haystack` | normal behaviour is unchanged |
+    | `cargo run -- needle` | being short by **only one** argument is caught. With `< 2` this run panics |
+    | `cargo run` | no arguments gives the same message and the same exit code |
+
+    The first half of the message, `Problem parsing arguments: `, is added by `main`. The second half, `not enough arguments`, is returned by `build`. `build` knows only what went wrong. It does not know in what sentence or where that should be shown. That decision belongs to `main`.

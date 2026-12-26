@@ -5,6 +5,7 @@ import { Markdown } from '../components/Markdown.tsx';
 import { kindKey } from '../i18n.ts';
 import { useApp } from '../state.tsx';
 import { ChoiceForm } from './ChoiceForm.tsx';
+import { CliForm } from './CliForm.tsx';
 import { CompileForm } from './CompileForm.tsx';
 import { FixForm } from './FixForm.tsx';
 import { LocateForm } from './LocateForm.tsx';
@@ -99,6 +100,7 @@ export function ProblemView({ step, onUpdate }: Props) {
         {problem.kind === 'compile' && <CompileForm problem={problem} {...form} />}
         {problem.kind === 'fix' && <FixForm problem={problem} {...form} />}
         {problem.kind === 'tests' && <TestsForm problem={problem} {...form} />}
+        {problem.kind === 'cli' && <CliForm problem={problem} {...form} />}
         {problem.kind === 'panic' && <PanicForm problem={problem} {...form} />}
         {(problem.kind === 'compare' || problem.kind === 'design') && <ChoiceForm problem={problem} {...form} />}
         {problem.kind === 'review' && <ReviewForm problem={problem} {...form} />}

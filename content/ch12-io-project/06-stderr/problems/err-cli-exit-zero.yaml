@@ -1,0 +1,183 @@
+id: err-cli-exit-zero
+kind: cli
+title:
+  ko: 에러를 알리고 끝나는 minigrep
+  en: A minigrep that reports an error and ends
+prompt:
+  ko: |-
+    에러 메시지를 `eprintln!`으로 바꾼 `minigrep`입니다. `nofile.txt`라는 파일은 없습니다. 검색 결과를 파일로 보낸 이 실행이 끝난 뒤 `output.txt`에 들어 있는 내용, 터미널에 보이는 것, exit code를 예측하세요.
+  en: |-
+    This `minigrep` has its error messages changed to `eprintln!`. There is no file named `nofile.txt`. Predict what is in `output.txt` after this run, which sends the search results to a file, what shows in the terminal, and the exit code.
+files:
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "minigrep"
+      version = "0.1.0"
+      edition = "2024"
+  - path: src/main.rs
+    code: |
+      use std::env;
+      use std::error::Error;
+      use std::fs;
+      use std::process;
+
+      use minigrep::{search, search_case_insensitive};
+
+      fn main() {
+          let args: Vec<String> = env::args().collect();
+
+          let config = Config::build(&args).unwrap_or_else(|err| {
+              eprintln!("Problem parsing arguments: {err}");
+              process::exit(1);
+          });
+
+          if let Err(e) = run(config) {
+              eprintln!("Application error: {e}");
+          }
+      }
+
+      pub struct Config {
+          pub query: String,
+          pub file_path: String,
+          pub ignore_case: bool,
+      }
+
+      impl Config {
+          fn build(args: &[String]) -> Result<Config, &'static str> {
+              if args.len() < 3 {
+                  return Err("not enough arguments");
+              }
+
+              let query = args[1].clone();
+              let file_path = args[2].clone();
+
+              let ignore_case = env::var("IGNORE_CASE").is_ok();
+
+              Ok(Config {
+                  query,
+                  file_path,
+                  ignore_case,
+              })
+          }
+      }
+
+      fn run(config: Config) -> Result<(), Box<dyn Error>> {
+          let contents = fs::read_to_string(config.file_path)?;
+
+          let results = if config.ignore_case {
+              search_case_insensitive(&config.query, &contents)
+          } else {
+              search(&config.query, &contents)
+          };
+
+          for line in results {
+              println!("{line}");
+          }
+
+          Ok(())
+      }
+  - path: src/lib.rs
+    code: |
+      pub fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
+          let mut results = Vec::new();
+
+          for line in contents.lines() {
+              if line.contains(query) {
+                  results.push(line);
+              }
+          }
+
+          results
+      }
+
+      pub fn search_case_insensitive<'a>(
+          query: &str,
+          contents: &'a str,
+      ) -> Vec<&'a str> {
+          let query = query.to_lowercase();
+          let mut results = Vec::new();
+
+          for line in contents.lines() {
+              if line.to_lowercase().contains(&query) {
+                  results.push(line);
+              }
+          }
+
+          results
+      }
+  - path: poem.txt
+    code: |
+      I'm nobody! Who are you?
+      Are you nobody, too?
+      Then there's a pair of us - don't tell!
+      They'd banish us, you know.
+
+      How dreary to be somebody!
+      How public, like a frog
+      To tell your name the livelong day
+      To an admiring bog!
+run:
+  args: [to, nofile.txt]
+  redirect: output.txt
+expect:
+  stdout: ""
+  stderr: message
+  exit: 0
+explain:
+  ko: |-
+    | | 내용 |
+    |---|---|
+    | `output.txt` (stdout) | 비어 있음 |
+    | 터미널 (stderr) | `Application error: No such file or directory (os error 2)` |
+    | exit code | **0** |
+
+    메시지는 맞는 통로로 나갔습니다. 터미널에 보이고, `output.txt`는 비어 있습니다. 틀린 것은 exit code입니다.
+
+    ```rust
+    if let Err(e) = run(config) {
+        eprintln!("Application error: {e}");
+    }
+    ```
+
+    13번 줄의 closure에는 `process::exit(1)`이 있는데, 여기 16~18번 줄에는 없습니다. 메시지를 쓴 다음 `if` 블록이 끝나고, `main`도 끝까지 가서 정상 종료합니다.
+
+    터미널 앞의 사람에게는 차이가 없습니다. 에러 메시지를 봤습니다. 차이는 이 명령을 부른 쪽에 생깁니다.
+
+    ```text
+    $ cargo run -- to nofile.txt > output.txt && echo saved
+    Application error: No such file or directory (os error 2)
+    saved
+    ```
+
+    `&&`는 앞 명령의 exit code가 0일 때만 뒤 명령을 실행합니다. 실패를 알린 프로그램이 0으로 끝났으므로 `saved`가 출력됩니다. CI에서는 이 단계가 초록색이 됩니다.
+
+    **에러 메시지를 쓰는 것과 실패로 끝나는 것은 따로 해야 하는 두 가지 일입니다.** 리뷰에서는 `eprintln!`을 볼 때마다 그 뒤에 프로그램이 어떻게 끝나는지를 따라가 봅니다.
+  en: |-
+    | | Content |
+    |---|---|
+    | `output.txt` (stdout) | empty |
+    | terminal (stderr) | `Application error: No such file or directory (os error 2)` |
+    | exit code | **0** |
+
+    The message left through the right channel. It shows in the terminal and `output.txt` is empty. What is wrong is the exit code.
+
+    ```rust
+    if let Err(e) = run(config) {
+        eprintln!("Application error: {e}");
+    }
+    ```
+
+    The closure on line 13 has a `process::exit(1)`. Lines 16 to 18 here have none. After the message is written, the `if` block ends, and `main` runs to its end and exits normally.
+
+    To the person at the terminal there is no difference. They saw the error message. The difference is for whatever called this command.
+
+    ```text
+    $ cargo run -- to nofile.txt > output.txt && echo saved
+    Application error: No such file or directory (os error 2)
+    saved
+    ```
+
+    `&&` runs the second command only when the first exits with 0. The program reported a failure and ended with 0, so `saved` is printed. In CI, this step turns green.
+
+    **Writing an error message and ending as a failure are two separate jobs.** In a review, every `eprintln!` is a place to follow what happens next and see how the program ends.

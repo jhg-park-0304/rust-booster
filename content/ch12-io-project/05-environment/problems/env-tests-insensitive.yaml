@@ -1,0 +1,118 @@
+id: env-tests-insensitive
+kind: tests
+title:
+  ko: 한쪽만 소문자로 바꾼 검색
+  en: A search that lowercases one side
+prompt:
+  ko: |-
+    `search_case_insensitive`는 대소문자를 무시하고 검색해야 합니다. 구현과 테스트 세 개가 함께 올라왔습니다. `cargo test`를 실행하면 각 테스트가 통과하는지 실패하는지 고르세요.
+  en: |-
+    `search_case_insensitive` is supposed to search without regard to case. The implementation arrived together with three tests. Decide whether each test passes or fails under `cargo test`.
+notes:
+  ko: |-
+    - `line.to_lowercase()`는 `line`의 글자를 모두 소문자로 바꾼 새 `String`을 돌려줍니다. `line` 자신은 바뀌지 않습니다.
+  en: |-
+    - `line.to_lowercase()` returns a new `String` with every letter of `line` in lowercase. `line` itself does not change.
+code: |
+  pub fn search_case_insensitive<'a>(
+      query: &str,
+      contents: &'a str,
+  ) -> Vec<&'a str> {
+      let mut results = Vec::new();
+
+      for line in contents.lines() {
+          if line.to_lowercase().contains(query) {
+              results.push(line);
+          }
+      }
+
+      results
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      const CONTENTS: &str = "\
+  Rust:
+  safe, fast, productive.
+  Pick three.
+  Trust me.";
+
+      #[test]
+      fn lowercase_query() {
+          assert_eq!(
+              vec!["Rust:", "Trust me."],
+              search_case_insensitive("rust", CONTENTS)
+          );
+      }
+
+      #[test]
+      fn mixed_case_query() {
+          assert_eq!(
+              vec!["Rust:", "Trust me."],
+              search_case_insensitive("rUsT", CONTENTS)
+          );
+      }
+
+      #[test]
+      fn keeps_the_line_as_written() {
+          assert_eq!(vec!["Pick three."], search_case_insensitive("pick", CONTENTS));
+      }
+  }
+expect:
+  - test: tests::lowercase_query
+    outcome: pass
+  - test: tests::mixed_case_query
+    outcome: fail
+  - test: tests::keeps_the_line_as_written
+    outcome: pass
+explain:
+  ko: |-
+    | 테스트 | 결과 | 이유 |
+    |---|---|---|
+    | `lowercase_query` | 통과 | `"rust:"`와 `"trust me."`에 `"rust"`가 있다 |
+    | `mixed_case_query` | **실패** | 소문자로 바꾼 줄에는 `"rUsT"`가 없다 |
+    | `keeps_the_line_as_written` | 통과 | `"pick three."`에 `"pick"`이 있고, 결과에는 원래의 줄이 들어간다 |
+
+    8번 줄은 `line`만 소문자로 바꾸고 `query`는 받은 그대로 씁니다. 줄이 전부 소문자가 되었으므로 대문자가 하나라도 들어 있는 검색어는 어느 줄과도 일치하지 않습니다.
+
+    ```text
+    assertion `left == right` failed
+      left: ["Rust:", "Trust me."]
+     right: []
+    ```
+
+    **이 구현은 검색어가 소문자일 때만 맞습니다.** 그리고 사람은 보통 검색어를 소문자로 칩니다. `lowercase_query`만 있었다면 테스트는 초록색이었고, 손으로 몇 번 돌려 봐도 문제가 없었을 것입니다. 버그를 드러낸 것은 검색어에 대문자를 섞은 테스트 하나입니다. Book의 테스트가 검색어를 굳이 `"rUsT"`로 쓴 이유입니다.
+
+    고치려면 반복문 앞에서 검색어도 소문자로 바꿉니다.
+
+    ```rust
+    let query = query.to_lowercase();
+    ```
+
+    **`keeps_the_line_as_written`이 확인하는 것.** 결과가 `"pick three."`가 아니라 `"Pick three."`입니다. `to_lowercase()`의 결과는 `contains`에만 쓰이고 버려집니다. `results`에 들어가는 것은 `contents`를 가리키는 원래의 `line`입니다. signature의 `'a`가 말하는 대로입니다. 소문자로 바꾼 `String`은 반복이 한 번 돌 때마다 사라지므로, 그것을 가리키는 참조는 돌려줄 수 없습니다.
+  en: |-
+    | Test | Result | Why |
+    |---|---|---|
+    | `lowercase_query` | passes | `"rust"` is in `"rust:"` and in `"trust me."` |
+    | `mixed_case_query` | **fails** | `"rUsT"` is in no lowercased line |
+    | `keeps_the_line_as_written` | passes | `"pick"` is in `"pick three."`, and the original line goes into the result |
+
+    Line 8 lowercases `line` only and uses `query` as it was given. With every line in lowercase, a search word with even one capital letter matches nothing.
+
+    ```text
+    assertion `left == right` failed
+      left: ["Rust:", "Trust me."]
+     right: []
+    ```
+
+    **This implementation is right only when the search word is lowercase.** And people usually type search words in lowercase. With only `lowercase_query`, the tests would be green, and a few runs by hand would show nothing wrong. What exposed the bug is the one test with capitals mixed into the search word. That is why the Book's test goes out of its way to search for `"rUsT"`.
+
+    The fix is to lowercase the search word too, before the loop.
+
+    ```rust
+    let query = query.to_lowercase();
+    ```
+
+    **What `keeps_the_line_as_written` checks.** The result is `"Pick three."`, not `"pick three."`. The result of `to_lowercase()` is used for `contains` and then dropped. What goes into `results` is the original `line`, pointing into `contents`, just as the `'a` in the signature says. The lowercased `String` is gone at the end of each turn of the loop, so a reference to it could not be returned.

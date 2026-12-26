@@ -1,0 +1,15 @@
+id: ch12-config
+title:
+  ko: 인자를 Config로, 실패를 Result로
+  en: Arguments into a Config, failure into a Result
+book:
+  section: "12.3"
+  url: https://doc.rust-lang.org/book/ch12-03-improving-error-handling-and-modularity.html
+probes:
+  - cfg-probe-exit
+problems:
+  - cfg-compile-move-out
+  - cfg-compile-result-field
+  - cfg-compile-no-exit
+  - cfg-cli-off-by-one
+  - cfg-fix-build

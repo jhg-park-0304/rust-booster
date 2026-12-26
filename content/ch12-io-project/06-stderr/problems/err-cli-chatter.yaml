@@ -1,0 +1,180 @@
+id: err-cli-chatter
+kind: cli
+title:
+  ko: 진행 상황을 알리는 minigrep
+  en: A minigrep that reports progress
+prompt:
+  ko: |-
+    에러 메시지를 `eprintln!`으로 바꾼 `minigrep`입니다. 여기에 `run`이 무엇을 검색하는지와 몇 줄을 찾았는지 알리는 줄을 더했습니다(48번, 58번 줄). 검색 결과를 파일로 보낸 이 실행이 끝난 뒤 `output.txt`에 들어 있는 내용, 터미널에 보이는 것, exit code를 예측하세요.
+  en: |-
+    This `minigrep` has its error messages changed to `eprintln!`. On top of that, `run` now says what it is searching for and how many lines it found (lines 48 and 58). Predict what is in `output.txt` after this run, which sends the search results to a file, what shows in the terminal, and the exit code.
+files:
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "minigrep"
+      version = "0.1.0"
+      edition = "2024"
+  - path: src/main.rs
+    code: |
+      use std::env;
+      use std::error::Error;
+      use std::fs;
+      use std::process;
+
+      use minigrep::{search, search_case_insensitive};
+
+      fn main() {
+          let args: Vec<String> = env::args().collect();
+
+          let config = Config::build(&args).unwrap_or_else(|err| {
+              eprintln!("Problem parsing arguments: {err}");
+              process::exit(1);
+          });
+
+          if let Err(e) = run(config) {
+              eprintln!("Application error: {e}");
+              process::exit(1);
+          }
+      }
+
+      pub struct Config {
+          pub query: String,
+          pub file_path: String,
+          pub ignore_case: bool,
+      }
+
+      impl Config {
+          fn build(args: &[String]) -> Result<Config, &'static str> {
+              if args.len() < 3 {
+                  return Err("not enough arguments");
+              }
+
+              let query = args[1].clone();
+              let file_path = args[2].clone();
+
+              let ignore_case = env::var("IGNORE_CASE").is_ok();
+
+              Ok(Config {
+                  query,
+                  file_path,
+                  ignore_case,
+              })
+          }
+      }
+
+      fn run(config: Config) -> Result<(), Box<dyn Error>> {
+          eprintln!("Searching for {} in {}", config.query, config.file_path);
+
+          let contents = fs::read_to_string(config.file_path)?;
+
+          let results = if config.ignore_case {
+              search_case_insensitive(&config.query, &contents)
+          } else {
+              search(&config.query, &contents)
+          };
+
+          eprintln!("{} lines found", results.len());
+
+          for line in results {
+              println!("{line}");
+          }
+
+          Ok(())
+      }
+  - path: src/lib.rs
+    code: |
+      pub fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
+          let mut results = Vec::new();
+
+          for line in contents.lines() {
+              if line.contains(query) {
+                  results.push(line);
+              }
+          }
+
+          results
+      }
+
+      pub fn search_case_insensitive<'a>(
+          query: &str,
+          contents: &'a str,
+      ) -> Vec<&'a str> {
+          let query = query.to_lowercase();
+          let mut results = Vec::new();
+
+          for line in contents.lines() {
+              if line.to_lowercase().contains(&query) {
+                  results.push(line);
+              }
+          }
+
+          results
+      }
+  - path: poem.txt
+    code: |
+      I'm nobody! Who are you?
+      Are you nobody, too?
+      Then there's a pair of us - don't tell!
+      They'd banish us, you know.
+
+      How dreary to be somebody!
+      How public, like a frog
+      To tell your name the livelong day
+      To an admiring bog!
+run:
+  args: [to, poem.txt]
+  redirect: output.txt
+expect:
+  stdout: |
+    Are you nobody, too?
+    How dreary to be somebody!
+  stderr: message
+  exit: 0
+explain:
+  ko: |-
+    | | 내용 |
+    |---|---|
+    | `output.txt` (stdout) | `Are you nobody, too?`, `How dreary to be somebody!` |
+    | 터미널 (stderr) | `Searching for to in poem.txt`, `2 lines found` |
+    | exit code | 0 |
+
+    실패한 것이 없는데도 stderr에 두 줄이 나옵니다. **stderr에 무언가 썼다는 것은 실패했다는 뜻이 아닙니다.** 성공했는지는 exit code가 말하고, 여기서는 0입니다.
+
+    48번 줄과 58번 줄은 `eprintln!`이라서 터미널로 갑니다. 일치한 줄은 61번 줄의 `println!`이라서 파일로 갑니다. 사용자는 화면에서 진행 상황을 보고, 파일에는 결과만 깨끗하게 남습니다.
+
+    두 줄을 `println!`으로 썼다면 `output.txt`는 이렇게 됩니다.
+
+    ```text
+    Searching for to in poem.txt
+    2 lines found
+    Are you nobody, too?
+    How dreary to be somebody!
+    ```
+
+    네 줄 모두 "일치한 줄"로 보입니다. 이 파일의 줄 수를 세는 다음 단계는 4를 얻습니다. 터미널에서 눈으로 볼 때는 친절해 보이던 두 줄이, 출력을 받아 쓰는 쪽에게는 틀린 데이터입니다.
+
+    어느 매크로를 쓸지는 "이 줄이 프로그램의 **결과**인가"로 정합니다. 결과가 아니면, 에러가 아니어도 stderr입니다.
+  en: |-
+    | | Content |
+    |---|---|
+    | `output.txt` (stdout) | `Are you nobody, too?`, `How dreary to be somebody!` |
+    | terminal (stderr) | `Searching for to in poem.txt`, `2 lines found` |
+    | exit code | 0 |
+
+    Nothing failed, and two lines still go to stderr. **Something written to stderr does not mean failure.** Whether it worked is told by the exit code, which is 0 here.
+
+    Lines 48 and 58 are `eprintln!`, so they go to the terminal. The matching lines come from the `println!` on line 61, so they go to the file. The user watches the progress on the screen, and the file holds results and nothing else.
+
+    Had the two lines been written with `println!`, `output.txt` would be this.
+
+    ```text
+    Searching for to in poem.txt
+    2 lines found
+    Are you nobody, too?
+    How dreary to be somebody!
+    ```
+
+    All four look like "matching lines". A next step that counts the lines of this file gets 4. Two lines that looked friendly to the eye in a terminal are wrong data to whoever consumes the output.
+
+    Which macro to use is decided by "is this line a **result** of the program?" If it is not, it goes to stderr, error or not.

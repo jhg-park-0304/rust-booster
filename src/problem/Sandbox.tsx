@@ -1,15 +1,25 @@
 import { Play } from 'lucide-react';
 import { useState } from 'react';
 import type { RustRun } from '../../shared/types.ts';
+import { shellWord, splitWords } from '../../shared/words.ts';
 import { api } from '../api.ts';
 import { CodeEditor } from '../components/CodeEditor.tsx';
 import { Terminal } from '../components/Terminal.tsx';
 import { useApp } from '../state.tsx';
 
+interface Props {
+  code: string;
+  test?: boolean;
+  /** Set for a command line program: the words and variables it is started with. */
+  command?: { args: string[]; env: Record<string, string> };
+}
+
 /** Lets the learner change the code and see what rustc really does with it. */
-export function Sandbox({ code: initial, test = false }: { code: string; test?: boolean }) {
+export function Sandbox({ code: initial, test = false, command }: Props) {
   const { t } = useApp();
   const [code, setCode] = useState(initial);
+  const [args, setArgs] = useState(command?.args.map(shellWord).join(' ') ?? '');
+  const env = Object.entries(command?.env ?? {}).map(([name, value]) => `${name}=${shellWord(value)} `).join('');
   const [run, setRun] = useState<RustRun | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -18,7 +28,8 @@ export function Sandbox({ code: initial, test = false }: { code: string; test?: 
     setBusy(true);
     setError(null);
     try {
-      setRun(await api.run(code, test));
+      // No shell runs this. Quotes are read here so that an argument can hold spaces.
+      setRun(await api.run(code, test, command && { args: splitWords(args), env: command.env }));
     } catch (err) {
       const message = (err as Error).message;
       setError(message === 'offline' ? t('offline') : message);
@@ -31,8 +42,21 @@ export function Sandbox({ code: initial, test = false }: { code: string; test?: 
     <details className="sandbox">
       <summary>{t('sandbox')}</summary>
       <div className="sandbox-body">
-      <p className="muted">{t(test ? 'sandboxLeadTests' : 'sandboxLead')}</p>
+      <p className="muted">{t(test ? 'sandboxLeadTests' : command ? 'sandboxLeadCli' : 'sandboxLead')}</p>
       <CodeEditor value={code} onChange={setCode} label={t('fixEditorLabel')} />
+      {command && (
+        <label className="sandbox-args">
+          <code>$ {env}cargo run --</code>
+          <input
+            type="text"
+            value={args}
+            spellCheck={false}
+            autoComplete="off"
+            aria-label={t('sandboxArgs')}
+            onChange={(e) => setArgs(e.target.value)}
+          />
+        </label>
+      )}
       <div className="answer-actions">
         <button type="button" className="button" onClick={execute} disabled={busy || !code.trim()}>
           <Play size={14} aria-hidden />
@@ -54,7 +78,10 @@ export function Sandbox({ code: initial, test = false }: { code: string; test?: 
             {run.timedOut ? t('testsTimedOut') : run.stdout || t('noOutput')}
           </Terminal>
         ) : (
-          <Terminal label={t('programOutput')} tone={run.panicked || run.timedOut ? 'error' : 'neutral'}>
+          <Terminal
+            label={run.exitCode == null ? t('programOutput') : `${t('programOutput')} · exit code ${run.exitCode}`}
+            tone={run.panicked || run.timedOut ? 'error' : 'neutral'}
+          >
             {run.timedOut ? t('timedOut') : (run.stdout + run.stderr).trimEnd() || t('noOutput')}
           </Terminal>
         ))}

@@ -81,10 +81,10 @@ function checkProblem(def: ProblemDef, file: string, repos: Map<string, Repo>): 
   // The title is shown as plain text, in the page and in the step list.
   if (def.title.ko.includes('`') || def.title.en.includes('`')) fail('a title is plain text: write it without backticks');
 
-  if (def.kind === 'trace' || def.kind === 'compile' || def.kind === 'fix' || def.kind === 'tests') {
+  if (def.kind === 'trace' || def.kind === 'compile' || def.kind === 'fix' || def.kind === 'tests' || def.kind === 'cli') {
     if ((def.code === undefined) === (def.files === undefined)) fail('set exactly one of code and files');
     // In test mode the files are a cargo package, which may be a library.
-    const testMode = def.kind === 'tests' || (def.kind !== 'trace' && def.test === true);
+    const testMode = def.kind === 'tests' || ((def.kind === 'compile' || def.kind === 'fix') && def.test === true);
     if (def.files) {
       const paths = def.files.map((f) => f.path);
       if (new Set(paths).size !== paths.length) fail('files has the same path twice');
@@ -116,11 +116,15 @@ function checkProblem(def: ProblemDef, file: string, repos: Map<string, Repo>): 
         fail('expect.error and expect.line are required when expect.compiles is false');
       break;
     case 'fix':
-      if ((def.starter.error === undefined) === (def.starter.fails === undefined))
+      if (def.test && def.runs) fail('set at most one of test and runs');
+      if (def.starter.error && def.starter.fails) fail('set only one of starter.error and starter.fails');
+      // A program judged by its runs may build and still be wrong, with no error to name.
+      if (!def.runs && !def.starter.error && !def.starter.fails)
         fail('set exactly one of starter.error and starter.fails');
       if (def.starter.fails && !def.test) fail('starter.fails is only for test mode');
       if (def.test && def.expect) fail('a test-mode fix has no expect: the goal is that every test passes');
-      if (!def.test && !def.expect) fail('expect.stdout is required');
+      if (def.runs && def.expect) fail('a fix with runs has no expect: each run states its own');
+      if (!def.test && !def.runs && !def.expect) fail('expect.stdout is required');
       break;
     case 'tests': {
       const paths = def.files?.map((f) => f.path);
@@ -138,12 +142,17 @@ function checkProblem(def: ProblemDef, file: string, repos: Map<string, Repo>): 
     case 'review':
       if (def.test && (def.harness !== undefined || def.expect || def.improved?.harness || def.improved?.expect))
         fail('a test-mode review has no harness and no expect: its tests must pass');
-      if (!def.test && (def.harness === undefined || !def.expect)) fail('harness and expect.stdout are required');
+      if (def.test && def.run) fail('a test-mode review has no run');
+      if (def.data && !def.run) fail('data is only for a review with run');
+      if (!def.test && !def.expect) fail('expect.stdout is required');
+      if (!def.test && def.harness === undefined && !def.run)
+        fail('harness is required, unless the code is a whole program started with run');
       break;
     case 'compare':
     case 'design': {
-      if (def.kind === 'compare' && def.test && def.expect)
-        fail('a test-mode compare has no expect: the tests of every variant must pass');
+      if (def.kind === 'compare' && def.test && (def.expect || def.run))
+        fail('a test-mode compare has no expect and no run: the tests of every variant must pass');
+      if (def.kind === 'compare' && def.run && !def.expect) fail('run needs expect.stdout: what every variant prints for it');
       const ids = (def.kind === 'compare' ? def.variants : def.options).map((v) => v.id);
       if (!ids.includes(def.best)) fail(`best "${def.best}" is not one of ${ids.join(', ')}`);
       break;

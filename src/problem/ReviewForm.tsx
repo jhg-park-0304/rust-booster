@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import type { ReviewProblem } from '../../shared/types.ts';
 import { CodeBlock, type LineMark } from '../components/CodeBlock.tsx';
+import { Terminal } from '../components/Terminal.tsx';
 import { useApp } from '../state.tsx';
 import type { FormProps } from './ProblemView.tsx';
 
@@ -37,6 +38,7 @@ export function ReviewForm({ problem, step, busy, onSubmit }: FormProps<ReviewPr
         onLineClick={answered ? undefined : cite}
         lineLabel={(n) => t('lineRef', { lines: n })}
       />
+      {problem.sample && <Terminal label={`$ ${problem.sample.command}`}>{problem.sample.stdout}</Terminal>}
       <form
         className="answer"
         onSubmit={(e) => {

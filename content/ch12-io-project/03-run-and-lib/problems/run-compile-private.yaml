@@ -1,0 +1,72 @@
+id: run-compile-private
+kind: compile
+test: true
+title:
+  ko: lib.rs로 옮긴 search
+  en: search, moved to lib.rs
+prompt:
+  ko: |-
+    `search` 함수를 `src/lib.rs`로 옮기고, `src/main.rs`에서 `use minigrep::search;`로 가져왔습니다. Package 이름은 `minigrep`입니다. 이 package가 빌드되는지, 안 된다면 rustc가 어느 파일의 어느 줄을 가리키는지 고르세요.
+  en: |-
+    The `search` function was moved to `src/lib.rs`, and `src/main.rs` brings it in with `use minigrep::search;`. The package is named `minigrep`. Decide whether this package builds, and if not, which line of which file rustc points at.
+files:
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "minigrep"
+      version = "0.1.0"
+      edition = "2024"
+  - path: src/lib.rs
+    code: |
+      fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
+          let mut results = Vec::new();
+
+          for line in contents.lines() {
+              if line.contains(query) {
+                  results.push(line);
+              }
+          }
+
+          results
+      }
+  - path: src/main.rs
+    code: |
+      use minigrep::search;
+
+      fn main() {
+          let contents = "Rust:\nsafe, fast, productive.\nPick three.";
+
+          for line in search("duct", contents) {
+              println!("{line}");
+          }
+      }
+expect:
+  compiles: false
+  error: E0603
+  file: src/main.rs
+  line: 1
+explain:
+  ko: |-
+    빌드되지 않습니다. rustc는 `src/main.rs` 1번 줄의 `search`를 가리키며 private 함수라고 합니다.
+
+    `src/lib.rs`와 `src/main.rs`는 같은 package에 있지만 **서로 다른 crate**입니다. `lib.rs`는 `minigrep`이라는 library crate의 root이고, `main.rs`는 그 library를 쓰는 binary crate의 root입니다. `main.rs`에게 `minigrep`은 외부 crate입니다. `rand`나 `serde`를 쓰는 것과 같은 자리에 있습니다.
+
+    외부에서 쓸 수 있는 것은 `pub`인 것뿐입니다. `lib.rs`의 `search`에는 `pub`이 없습니다.
+
+    ```rust
+    pub fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
+    ```
+
+    같은 파일 안에 있을 때는 `pub` 없이도 `main`이 `search`를 부를 수 있었습니다. 같은 module이었기 때문입니다. 코드를 `lib.rs`로 옮기면 crate의 경계가 생기고, 무엇을 밖에 내놓을지를 정해야 합니다. 이 경계가 곧 library의 공개 API입니다. `main.rs`가 쓸 수 있는 것은 `tests/`의 통합 테스트도 쓸 수 있습니다.
+  en: |-
+    It does not build. rustc points at `search` on line 1 of `src/main.rs` and says the function is private.
+
+    `src/lib.rs` and `src/main.rs` are in one package, and they are **two different crates**. `lib.rs` is the root of a library crate named `minigrep`, and `main.rs` is the root of a binary crate that uses that library. To `main.rs`, `minigrep` is an outside crate. It stands where `rand` or `serde` would.
+
+    From outside, only what is `pub` can be used. `search` in `lib.rs` has no `pub`.
+
+    ```rust
+    pub fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
+    ```
+
+    While it was in the same file, `main` could call `search` with no `pub`, because they were in the same module. Moving code into `lib.rs` creates a crate boundary, and what to expose across it has to be decided. That boundary is the public API of the library. Whatever `main.rs` can use, an integration test in `tests/` can use too.

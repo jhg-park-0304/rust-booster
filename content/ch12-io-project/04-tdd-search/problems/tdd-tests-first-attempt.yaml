@@ -1,0 +1,99 @@
+id: tdd-tests-first-attempt
+kind: tests
+title:
+  ko: 첫 번째 구현
+  en: A first implementation
+prompt:
+  ko: |-
+    테스트 세 개를 먼저 쓰고 `search`를 구현했습니다. `cargo test`를 실행하면 각 테스트가 통과하는지 실패하는지 고르세요.
+  en: |-
+    Three tests were written first, then `search` was implemented. Decide whether each test passes or fails under `cargo test`.
+code: |
+  pub fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
+      let mut results = Vec::new();
+
+      for line in contents.lines() {
+          if line == query {
+              results.push(line);
+          }
+      }
+
+      results
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      const CONTENTS: &str = "\
+  Rust:
+  safe, fast, productive.
+  Pick three.";
+
+      #[test]
+      fn one_result() {
+          assert_eq!(vec!["safe, fast, productive."], search("duct", CONTENTS));
+      }
+
+      #[test]
+      fn whole_line() {
+          assert_eq!(vec!["Pick three."], search("Pick three.", CONTENTS));
+      }
+
+      #[test]
+      fn no_result() {
+          assert!(search("slow", CONTENTS).is_empty());
+      }
+  }
+expect:
+  - test: tests::one_result
+    outcome: fail
+  - test: tests::whole_line
+    outcome: pass
+  - test: tests::no_result
+    outcome: pass
+explain:
+  ko: |-
+    | 테스트 | 결과 | 이유 |
+    |---|---|---|
+    | `one_result` | **실패** | `"safe, fast, productive."`는 `"duct"`와 같지 않다 |
+    | `whole_line` | 통과 | 줄 전체가 검색어와 같다 |
+    | `no_result` | 통과 | 같은 줄이 없으니 빈 `Vec` |
+
+    버그는 5번 줄입니다. `line == query`는 줄 **전체가** 검색어와 같은지를 봅니다. 필요한 것은 줄 **안에** 검색어가 있는지를 보는 `line.contains(query)`입니다.
+
+    ```text
+    assertion `left == right` failed
+      left: ["safe, fast, productive."]
+     right: []
+    ```
+
+    세 테스트 중 둘이 통과했다는 사실에서 읽을 것이 있습니다.
+
+    **`no_result`는 틀린 구현에서도 통과합니다.** "결과가 비어 있다"는 것은 아무것도 찾지 못하는 구현이라면 언제나 참입니다. `vec![]`만 돌려주는 함수도 이 테스트를 통과합니다. 이 테스트만으로는 `search`가 무언가를 찾는다는 것을 확인할 수 없습니다.
+
+    **`whole_line`은 버그와 같은 가정을 합니다.** 검색어를 줄 전체로 주었기 때문에 `==`와 `contains`가 같은 답을 냅니다. 두 구현을 가르지 못하는 입력입니다.
+
+    구현을 가르는 것은 `one_result` 하나였습니다. 줄의 일부만 검색어로 준 테스트입니다. 테스트를 읽을 때는 개수가 아니라 "이 입력이 어떤 틀린 구현을 걸러 내는가"를 봅니다.
+  en: |-
+    | Test | Result | Why |
+    |---|---|---|
+    | `one_result` | **fails** | `"safe, fast, productive."` is not equal to `"duct"` |
+    | `whole_line` | passes | the whole line equals the search word |
+    | `no_result` | passes | no line is equal, so the `Vec` is empty |
+
+    The bug is on line 5. `line == query` asks whether the **whole** line equals the search word. What is needed is `line.contains(query)`, which asks whether the search word is **inside** the line.
+
+    ```text
+    assertion `left == right` failed
+      left: ["safe, fast, productive."]
+     right: []
+    ```
+
+    There is something to read in two of the three tests passing.
+
+    **`no_result` passes with a wrong implementation too.** "The result is empty" is true of any implementation that finds nothing. A function that returns only `vec![]` passes this test. On its own it cannot confirm that `search` finds anything.
+
+    **`whole_line` makes the same assumption as the bug.** It gives a whole line as the search word, so `==` and `contains` give the same answer. It is an input that cannot tell the two implementations apart.
+
+    Only `one_result` told them apart: the test whose search word is part of a line. When reading tests, do not look at how many there are. Look at which wrong implementations each input rules out.

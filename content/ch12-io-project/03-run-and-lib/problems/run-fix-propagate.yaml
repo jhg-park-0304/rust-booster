@@ -1,0 +1,181 @@
+id: run-fix-propagate
+kind: fix
+title:
+  ko: run의 실패를 main에서 받기
+  en: Receive the failure of run in main
+prompt:
+  ko: |-
+    `run`은 파일을 읽지 못하면 `expect`로 panic합니다. 없는 파일을 주면 사용자는 panic 메시지를 보고, exit code는 101입니다.
+
+    `src/main.rs`를 고쳐서, `run`이 실패를 `Result`로 돌려주고 `main`이 `Application error: `로 시작하는 한 줄을 출력한 뒤 exit code 1로 끝나게 하세요. 파일을 읽었을 때의 출력은 그대로여야 합니다. 아래 두 실행이 목표대로 동작하면 통과입니다.
+  en: |-
+    `run` panics through `expect` when it cannot read the file. Given a file that does not exist, the user sees a panic message and the exit code is 101.
+
+    Change `src/main.rs` so that `run` returns its failure as a `Result`, and `main` prints one line starting with `Application error: ` and then ends with exit code 1. The output when the file is read must stay as it is. It passes when both runs below behave as required.
+notes:
+  ko: |-
+    - `Box<dyn Error>`를 쓰려면 `use std::error::Error;`가 필요합니다.
+  en: |-
+    - `Box<dyn Error>` needs `use std::error::Error;`.
+files:
+  - path: src/main.rs
+    code: |
+      use std::env;
+      use std::fs;
+      use std::process;
+
+      fn main() {
+          let args: Vec<String> = env::args().collect();
+
+          let config = Config::build(&args).unwrap_or_else(|err| {
+              println!("Problem parsing arguments: {err}");
+              process::exit(1);
+          });
+
+          println!("Searching for {}", config.query);
+
+          run(config);
+      }
+
+      fn run(config: Config) {
+          let contents = fs::read_to_string(config.file_path)
+              .expect("Should have been able to read the file");
+
+          println!("With text:\n{contents}");
+      }
+
+      struct Config {
+          query: String,
+          file_path: String,
+      }
+
+      impl Config {
+          fn build(args: &[String]) -> Result<Config, &'static str> {
+              if args.len() < 3 {
+                  return Err("not enough arguments");
+              }
+
+              let query = args[1].clone();
+              let file_path = args[2].clone();
+
+              Ok(Config { query, file_path })
+          }
+      }
+  - path: notes.txt
+    code: |
+      first
+      second
+edit: src/main.rs
+starter: {}
+runs:
+  - args: [the, notes.txt]
+    expect:
+      stdout: |
+        Searching for the
+        With text:
+        first
+        second
+      exit: 0
+  - args: [the, missing.txt]
+    expect:
+      exit: 1
+require:
+  - pattern: "fn run\\([^)]*\\)\\s*->\\s*Result<\\s*\\(\\)\\s*,\\s*Box<dyn\\s+(std::error::)?Error>\\s*>"
+    message:
+      ko: "`run`이 `Result<(), Box<dyn Error>>`를 돌려주어야 합니다."
+      en: "`run` must return `Result<(), Box<dyn Error>>`."
+  - pattern: "Application error: "
+    message:
+      ko: "실패하면 `Application error: `로 시작하는 줄을 출력해야 합니다."
+      en: "On failure it must print a line starting with `Application error: `."
+forbid:
+  - pattern: "panic!|\\.unwrap\\(\\)|\\.expect\\("
+    message:
+      ko: "`panic!`, `unwrap()`, `expect()`를 쓰지 마세요."
+      en: "Do not use `panic!`, `unwrap()` or `expect()`."
+solution: |
+  use std::env;
+  use std::error::Error;
+  use std::fs;
+  use std::process;
+
+  fn main() {
+      let args: Vec<String> = env::args().collect();
+
+      let config = Config::build(&args).unwrap_or_else(|err| {
+          println!("Problem parsing arguments: {err}");
+          process::exit(1);
+      });
+
+      println!("Searching for {}", config.query);
+
+      if let Err(e) = run(config) {
+          println!("Application error: {e}");
+          process::exit(1);
+      }
+  }
+
+  fn run(config: Config) -> Result<(), Box<dyn Error>> {
+      let contents = fs::read_to_string(config.file_path)?;
+
+      println!("With text:\n{contents}");
+
+      Ok(())
+  }
+
+  struct Config {
+      query: String,
+      file_path: String,
+  }
+
+  impl Config {
+      fn build(args: &[String]) -> Result<Config, &'static str> {
+          if args.len() < 3 {
+              return Err("not enough arguments");
+          }
+
+          let query = args[1].clone();
+          let file_path = args[2].clone();
+
+          Ok(Config { query, file_path })
+      }
+  }
+explain:
+  ko: |-
+    고칠 곳은 세 군데이고, 셋이 다 있어야 합니다.
+
+    | 자리 | 전 | 후 |
+    |---|---|---|
+    | `run`의 반환 타입 | 없음 | `Result<(), Box<dyn Error>>` |
+    | 파일 읽기 | `.expect("...")` | `?` |
+    | `run`의 끝 | `println!`으로 끝난다 | `Ok(())` |
+    | `main`에서 부르는 곳 | `run(config);` | `if let Err(e) = run(config) { ... process::exit(1); }` |
+
+    하나라도 빠지면 다른 방식으로 틀립니다.
+
+    | 빠뜨린 것 | 결과 |
+    |---|---|
+    | `Ok(())` | 컴파일되지 않는다 |
+    | `main`의 `if let` | 컴파일된다. 없는 파일을 줘도 exit code **0**으로 끝난다 |
+    | `process::exit(1)` | 메시지는 나오지만 exit code가 0이다 |
+
+    둘째 실행의 목표에 exit code만 있고 출력이 없는 것은 일부러 그렇게 했습니다. 없는 파일을 열 때의 에러 문장은 운영체제가 만들고, 운영체제마다 다릅니다. macOS와 Linux에서는 `Application error: No such file or directory (os error 2)`가 나오고, Windows에서는 문장이 다릅니다. 프로그램이 약속할 수 있는 것은 문장이 아니라 "실패하면 0이 아닌 코드로 끝난다"는 것입니다. 이 프로그램을 부르는 script도 문장이 아니라 exit code를 봅니다.
+  en: |-
+    Three places change, and all three are needed.
+
+    | Place | Before | After |
+    |---|---|---|
+    | Return type of `run` | none | `Result<(), Box<dyn Error>>` |
+    | Reading the file | `.expect("...")` | `?` |
+    | End of `run` | ends with `println!` | `Ok(())` |
+    | The call in `main` | `run(config);` | `if let Err(e) = run(config) { ... process::exit(1); }` |
+
+    Leaving one out is wrong in its own way.
+
+    | Left out | Result |
+    |---|---|
+    | `Ok(())` | does not compile |
+    | the `if let` in `main` | compiles, and ends with exit code **0** even for a missing file |
+    | `process::exit(1)` | the message appears, and the exit code is 0 |
+
+    The goal of the second run has an exit code and no output on purpose. The wording of the error for a missing file is made by the operating system and differs between systems. On macOS and Linux it is `Application error: No such file or directory (os error 2)`, and on Windows the sentence is different. What the program can promise is not the wording. It is "on failure it ends with a code that is not 0". A script that calls this program looks at the exit code too, not at the sentence.

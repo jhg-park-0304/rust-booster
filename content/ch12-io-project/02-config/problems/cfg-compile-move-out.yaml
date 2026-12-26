@@ -1,0 +1,67 @@
+id: cfg-compile-move-out
+kind: compile
+title:
+  ko: clone을 뺀 parse_config
+  en: parse_config without the clone
+prompt:
+  ko: |-
+    `parse_config`가 `Config`를 돌려주도록 바꾸는 중입니다. `file_path`에는 `.clone()`을 붙였고 `query`에는 붙이지 않았습니다. 컴파일되는지, 안 된다면 rustc가 어느 줄을 가리키는지 고르세요.
+  en: |-
+    `parse_config` is being changed to return a `Config`. `file_path` has a `.clone()` and `query` does not. Decide whether it compiles, and if not, which line rustc points at.
+code: |
+  use std::env;
+
+  struct Config {
+      query: String,
+      file_path: String,
+  }
+
+  fn parse_config(args: &[String]) -> Config {
+      let query = args[1];
+      let file_path = args[2].clone();
+
+      Config { query, file_path }
+  }
+
+  fn main() {
+      let args: Vec<String> = env::args().collect();
+      let config = parse_config(&args);
+
+      println!("Searching for {}", config.query);
+      println!("In file {}", config.file_path);
+  }
+expect:
+  compiles: false
+  error: E0508
+  line: 9
+explain:
+  ko: |-
+    컴파일되지 않습니다. rustc는 9번 줄의 `args[1]`을 가리킵니다.
+
+    `args`의 타입은 `&[String]`입니다. `parse_config`는 그 slice를 빌렸을 뿐이고, 안의 `String`들은 `main`의 `args`가 소유합니다. `let query = args[1];`은 그 `String`을 slice에서 **꺼내 가져가겠다**는 뜻입니다. 빌린 것에서 값을 가져갈 수는 없습니다. 가져가면 `main`의 `Vec`에 주인 없는 칸이 남습니다.
+
+    10번 줄은 같은 칸을 읽지만 문제가 없습니다. `args[2].clone()`은 `String`을 가져가지 않고 복사본을 새로 만듭니다.
+
+    `Config`의 필드가 `String`인 한 선택지는 둘입니다.
+
+    | 선택 | 결과 |
+    |---|---|
+    | `args[1].clone()` | 복사본을 `Config`가 소유한다. Book의 선택 |
+    | 필드를 `&str`로 바꾼다 | `Config<'a>`가 되고, `args`보다 오래 살 수 없다 |
+
+    rustc는 여기서 두 가지를 제안합니다. `&args[1]`로 빌리거나, `.clone()`으로 복사하는 것입니다. 빌리는 쪽을 고르면 `query`가 `&String`이 되어 `String` 필드에 넣을 수 없고, 에러가 12번 줄로 옮겨 갈 뿐입니다. 컴파일러의 제안은 그 줄만 보고 한 말입니다. 어느 쪽이 설계에 맞는지는 읽는 사람이 정합니다.
+  en: |-
+    It does not compile. rustc points at `args[1]` on line 9.
+
+    The type of `args` is `&[String]`. `parse_config` has only borrowed that slice, and the `String`s in it are owned by `args` in `main`. `let query = args[1];` means **taking** that `String` out of the slice. A value cannot be taken out of something borrowed: it would leave the `Vec` in `main` with a slot that has no owner.
+
+    Line 10 reads a slot the same way and is fine. `args[2].clone()` does not take the `String`. It makes a new copy.
+
+    As long as the fields of `Config` are `String`, there are two choices.
+
+    | Choice | Result |
+    |---|---|
+    | `args[1].clone()` | `Config` owns a copy. The Book's choice |
+    | change the fields to `&str` | it becomes `Config<'a>` and cannot outlive `args` |
+
+    rustc suggests two things here: borrow with `&args[1]`, or copy with `.clone()`. Borrowing makes `query` a `&String`, which does not fit a `String` field, and the error only moves to line 12. The compiler's suggestions look at that one line. Which of them fits the design is for the reader to decide.

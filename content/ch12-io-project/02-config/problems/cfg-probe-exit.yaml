@@ -1,0 +1,88 @@
+id: cfg-probe-exit
+kind: cli
+title:
+  ko: 인자가 모자란 실행
+  en: A run that is short of arguments
+prompt:
+  ko: |-
+    인자를 읽는 부분을 `Config::build`로 옮긴 프로그램입니다. 사용자가 검색어만 주고 파일 경로를 빼먹었습니다. 이 실행의 결과 세 가지를 예측하세요.
+  en: |-
+    This program has its argument reading moved into `Config::build`. The user gave the search word and left out the file path. Predict the three results of this run.
+notes:
+  ko: |-
+    - `unwrap_or_else(|err| { ... })`는 `Result`가 `Ok`이면 안의 값을 꺼내고, `Err`이면 안의 에러를 `err`로 받아 중괄호 안의 코드를 실행합니다.
+    - `process::exit(1)`은 프로그램을 그 자리에서 exit code 1로 끝냅니다.
+    - `&'static str`은 프로그램 안에 적혀 있는 문자열 literal의 타입입니다.
+  en: |-
+    - `unwrap_or_else(|err| { ... })` takes the value out of an `Ok`. On an `Err` it runs the code in the braces, with the error as `err`.
+    - `process::exit(1)` ends the program on the spot with exit code 1.
+    - `&'static str` is the type of a string literal written in the program.
+code: |
+  use std::env;
+  use std::process;
+
+  fn main() {
+      let args: Vec<String> = env::args().collect();
+
+      let config = Config::build(&args).unwrap_or_else(|err| {
+          println!("Problem parsing arguments: {err}");
+          process::exit(1);
+      });
+
+      println!("Searching for {}", config.query);
+      println!("In file {}", config.file_path);
+  }
+
+  struct Config {
+      query: String,
+      file_path: String,
+  }
+
+  impl Config {
+      fn build(args: &[String]) -> Result<Config, &'static str> {
+          if args.len() < 3 {
+              return Err("not enough arguments");
+          }
+
+          let query = args[1].clone();
+          let file_path = args[2].clone();
+
+          Ok(Config { query, file_path })
+      }
+  }
+run:
+  args: [needle]
+expect:
+  stdout: |
+    Problem parsing arguments: not enough arguments
+  stderr: none
+  exit: 1
+explain:
+  ko: |-
+    | 남기는 것 | 값 |
+    |---|---|
+    | stdout | `Problem parsing arguments: not enough arguments` |
+    | stderr | 없음 |
+    | exit code | 1 |
+
+    panic은 일어나지 않습니다. 인자를 하나만 주면 `args`의 길이는 2이고, `Config::build`의 `args.len() < 3`이 참이라서 `Err("not enough arguments")`를 돌려줍니다. `args[2]`를 읽는 줄까지 가지 않습니다.
+
+    `main`의 `unwrap_or_else`는 `Err`을 받았으므로 closure를 실행합니다. closure는 메시지를 출력하고 `process::exit(1)`로 프로그램을 끝냅니다. 그 아래의 `println!` 두 줄은 실행되지 않습니다.
+
+    **메시지가 stdout에 있습니다.** `println!`으로 썼기 때문입니다. 에러를 알리는 말인데도 프로그램의 결과와 같은 통로로 나갑니다. 터미널에서는 차이가 보이지 않습니다. 출력을 파일로 보낼 때 문제가 되고, 12.6에서 고칩니다.
+
+    **exit code는 1입니다.** panic의 101이 아닙니다. 1은 이 코드가 `process::exit(1)`에 직접 적은 숫자입니다. 0이 아니기만 하면 shell과 CI는 실패로 읽습니다.
+  en: |-
+    | What it leaves | Value |
+    |---|---|
+    | stdout | `Problem parsing arguments: not enough arguments` |
+    | stderr | nothing |
+    | exit code | 1 |
+
+    There is no panic. With one argument, `args` has length 2, so `args.len() < 3` in `Config::build` is true and it returns `Err("not enough arguments")`. The line that reads `args[2]` is never reached.
+
+    In `main`, `unwrap_or_else` got an `Err`, so it runs the closure. The closure prints the message and ends the program with `process::exit(1)`. The two `println!` lines below it do not run.
+
+    **The message is on stdout.** It was written with `println!`. Although it reports an error, it leaves through the same channel as the program's results. In a terminal the difference does not show. It matters once the output is sent to a file, and 12.6 fixes it.
+
+    **The exit code is 1.** It is not the 101 of a panic. The 1 is the number this code wrote in `process::exit(1)`. Anything other than 0 reads as failure to a shell and to CI.

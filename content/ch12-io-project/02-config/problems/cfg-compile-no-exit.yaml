@@ -1,0 +1,81 @@
+id: cfg-compile-no-exit
+kind: compile
+title:
+  ko: 메시지만 출력하는 closure
+  en: A closure that only prints
+prompt:
+  ko: |-
+    인자가 모자라면 메시지를 출력하도록 `unwrap_or_else`를 썼습니다. closure 안에는 `println!` 한 줄만 있습니다. 컴파일되는지, 안 된다면 rustc가 어느 줄을 가리키는지 고르세요.
+  en: |-
+    `unwrap_or_else` is used to print a message when arguments are missing. The closure holds one `println!` and nothing else. Decide whether it compiles, and if not, which line rustc points at.
+notes:
+  ko: |-
+    - `unwrap_or_else(|err| { ... })`는 `Result`가 `Ok`이면 안의 값을 돌려주고, `Err`이면 closure를 실행해서 **closure가 돌려준 값**을 돌려줍니다.
+  en: |-
+    - `unwrap_or_else(|err| { ... })` returns the value inside an `Ok`. On an `Err` it runs the closure and returns **what the closure returns**.
+code: |
+  use std::env;
+
+  struct Config {
+      query: String,
+      file_path: String,
+  }
+
+  impl Config {
+      fn build(args: &[String]) -> Result<Config, &'static str> {
+          if args.len() < 3 {
+              return Err("not enough arguments");
+          }
+
+          let query = args[1].clone();
+          let file_path = args[2].clone();
+
+          Ok(Config { query, file_path })
+      }
+  }
+
+  fn main() {
+      let args: Vec<String> = env::args().collect();
+
+      let config = Config::build(&args).unwrap_or_else(|err| {
+          println!("Problem parsing arguments: {err}");
+      });
+
+      println!("Searching for {}", config.query);
+      println!("In file {}", config.file_path);
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 24
+explain:
+  ko: |-
+    컴파일되지 않습니다. rustc는 24번 줄에서 closure의 본문이 시작하는 자리를 가리키며, `Config`가 와야 하는데 `()`가 왔다고 합니다.
+
+    `unwrap_or_else`는 어느 쪽이든 `Config`를 내놓아야 합니다. `Ok`이면 안의 `Config`를 주고, `Err`이면 **closure가 돌려준 값**을 줍니다. 그래서 closure도 `Config`를 돌려줘야 합니다. 이 closure는 `println!`만 하고 끝나므로 돌려주는 값이 `()`입니다.
+
+    생각해 보면 컴파일러의 말이 맞습니다. 메시지를 출력한 다음 프로그램은 28번 줄로 내려가 `config.query`를 읽으려 합니다. 인자가 없어서 `Config`를 만들지 못했는데 읽을 `query`가 있을 수 없습니다.
+
+    길은 둘입니다.
+
+    | closure가 하는 일 | 타입이 맞는 이유 |
+    |---|---|
+    | 대신 쓸 `Config`를 만들어 돌려준다 | `Config`를 돌려준다 |
+    | `process::exit(1)`로 프로그램을 끝낸다 | 돌아오지 않는다 |
+
+    `process::exit`의 반환 타입은 `!`입니다. "돌아오지 않는다"는 뜻이고, 돌아오지 않는 식은 어떤 타입이 필요한 자리에도 쓸 수 있습니다. `process::exit(1);`을 한 줄 더하면 closure 뒤의 코드는 `Err`일 때 절대 실행되지 않고, 컴파일러도 그것을 압니다.
+  en: |-
+    It does not compile. rustc points at line 24, where the body of the closure starts, and says it expected a `Config` and found `()`.
+
+    `unwrap_or_else` has to come up with a `Config` either way. On `Ok` it gives the `Config` inside. On `Err` it gives **what the closure returns**. So the closure has to return a `Config` too. This closure prints and ends, so what it returns is `()`.
+
+    The compiler is right when you think it through. After printing the message, the program would go on to line 28 and try to read `config.query`. No `Config` could be built because the arguments were missing, so there is no `query` to read.
+
+    There are two ways out.
+
+    | What the closure does | Why the types fit |
+    |---|---|
+    | builds a `Config` to use instead and returns it | it returns a `Config` |
+    | ends the program with `process::exit(1)` | it never returns |
+
+    The return type of `process::exit` is `!`. It means "never returns", and an expression that never returns can stand where any type is needed. With one more line, `process::exit(1);`, the code after the closure can never run on an `Err`, and the compiler knows it.

@@ -1,0 +1,15 @@
+id: ch12-arguments-and-files
+title:
+  ko: 프로그램에 들어오는 것, 인자와 파일
+  en: "What comes in: arguments and a file"
+book:
+  section: "12.1–12.2"
+  url: https://doc.rust-lang.org/book/ch12-01-accepting-command-line-arguments.html
+probes:
+  - arg-probe-first-arg
+problems:
+  - arg-cli-missing
+  - arg-cli-quoted
+  - arg-compile-collect
+  - arg-cli-wrong-dir
+  - arg-cli-count

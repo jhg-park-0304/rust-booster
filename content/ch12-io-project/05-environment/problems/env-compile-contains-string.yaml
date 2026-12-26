@@ -1,0 +1,90 @@
+id: env-compile-contains-string
+kind: compile
+test: true
+title:
+  ko: 소문자로 바꾼 query
+  en: The lowercased query
+prompt:
+  ko: |-
+    검색어도 소문자로 바꾸도록 고쳤습니다. 5번 줄에서 `query`를 소문자로 바꾼 값으로 가렸습니다. `cargo test`로 빌드했을 때 컴파일되는지, 안 된다면 rustc가 어느 줄을 가리키는지 고르세요.
+  en: |-
+    The code was changed to lowercase the search word too. Line 5 shadows `query` with its lowercased value. Decide whether it compiles when built by `cargo test`, and if not, which line rustc points at.
+code: |
+  pub fn search_case_insensitive<'a>(
+      query: &str,
+      contents: &'a str,
+  ) -> Vec<&'a str> {
+      let query = query.to_lowercase();
+      let mut results = Vec::new();
+
+      for line in contents.lines() {
+          if line.to_lowercase().contains(query) {
+              results.push(line);
+          }
+      }
+
+      results
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      #[test]
+      fn case_insensitive() {
+          let query = "rUsT";
+          let contents = "\
+  Rust:
+  safe, fast, productive.
+  Pick three.
+  Trust me.";
+
+          assert_eq!(
+              vec!["Rust:", "Trust me."],
+              search_case_insensitive(query, contents)
+          );
+      }
+  }
+expect:
+  compiles: false
+  error: E0277
+  line: 9
+explain:
+  ko: |-
+    컴파일되지 않습니다. rustc는 9번 줄의 `contains(query)`를 가리킵니다.
+
+    5번 줄 전과 후에 `query`라는 이름이 가리키는 것이 다릅니다.
+
+    | 줄 | `query`의 타입 |
+    |---|---|
+    | 2 (인자) | `&str` |
+    | 5 이후 | `String`. `to_lowercase()`가 새로 만든 값 |
+
+    `to_lowercase`는 글자를 바꾼 새 문자열을 만들어야 하므로 `&str`이 아니라 소유한 `String`을 돌려줍니다. 한편 `contains`가 찾을 대상으로 받는 것은 `&str` 같은 pattern이고, `String` 자체는 받지 않습니다. 에러 메시지의 `String: Pattern`이 그 말입니다.
+
+    ```rust
+    if line.to_lowercase().contains(&query) {
+    ```
+
+    `&query`는 `&String`이고, 이것은 `&str`이 필요한 자리에 쓸 수 있습니다.
+
+    `&` 없이 컴파일되었다면 다른 문제가 있었을 것입니다. `contains(query)`는 `query`를 함수에 **넘겨주는** 호출이고, 이 호출은 반복문 안에 있습니다. 첫 줄에서 넘겨주고 나면 둘째 줄에서는 쓸 `query`가 없습니다. 빌려주는 `&query`는 타입도 맞추고, 줄마다 같은 `query`를 다시 쓸 수 있게도 합니다.
+  en: |-
+    It does not compile. rustc points at `contains(query)` on line 9.
+
+    The name `query` means different things before and after line 5.
+
+    | Line | Type of `query` |
+    |---|---|
+    | 2 (the parameter) | `&str` |
+    | from 5 on | `String`, the new value `to_lowercase()` made |
+
+    `to_lowercase` has to build a new string with the letters changed, so it returns an owned `String`, not a `&str`. `contains`, for its part, takes a pattern such as a `&str` as the thing to look for, and does not take a `String` itself. That is what `String: Pattern` in the error message is about.
+
+    ```rust
+    if line.to_lowercase().contains(&query) {
+    ```
+
+    `&query` is a `&String`, and that can be used where a `&str` is needed.
+
+    Had it compiled without the `&`, there would have been another problem. `contains(query)` **hands** `query` to the function, and the call is inside a loop. After handing it over for the first line, there would be no `query` left for the second. Lending it, with `&query`, makes the type fit and also lets every line use the same `query` again.

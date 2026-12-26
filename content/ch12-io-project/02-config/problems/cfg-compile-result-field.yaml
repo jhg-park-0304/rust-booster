@@ -1,0 +1,73 @@
+id: cfg-compile-result-field
+kind: compile
+title:
+  ko: build로 바꾼 직후
+  en: Right after the change to build
+prompt:
+  ko: |-
+    `Config::new`를 `Result`를 돌려주는 `Config::build`로 바꿨습니다. `main`에서는 부르는 이름만 `build`로 고쳤습니다. 컴파일되는지, 안 된다면 rustc가 어느 줄을 가리키는지 고르세요.
+  en: |-
+    `Config::new` was changed into `Config::build`, which returns a `Result`. In `main`, only the name being called was changed to `build`. Decide whether it compiles, and if not, which line rustc points at.
+code: |
+  use std::env;
+
+  struct Config {
+      query: String,
+      file_path: String,
+  }
+
+  impl Config {
+      fn build(args: &[String]) -> Result<Config, &'static str> {
+          if args.len() < 3 {
+              return Err("not enough arguments");
+          }
+
+          let query = args[1].clone();
+          let file_path = args[2].clone();
+
+          Ok(Config { query, file_path })
+      }
+  }
+
+  fn main() {
+      let args: Vec<String> = env::args().collect();
+
+      let config = Config::build(&args);
+
+      println!("Searching for {}", config.query);
+  }
+expect:
+  compiles: false
+  error: E0609
+  line: 26
+explain:
+  ko: |-
+    컴파일되지 않습니다. rustc는 26번 줄의 `config.query`를 가리킵니다.
+
+    24번 줄은 문제가 없습니다. `Config::build(&args)`는 `Result<Config, &'static str>`을 돌려주고, `config`는 그 `Result`가 됩니다. 에러는 그 값을 **쓰는** 줄에서 납니다. `Result`에는 `query`라는 필드가 없습니다. `Config`는 `Ok` 안에 들어 있습니다.
+
+    이것이 실패를 `Result`로 돌려주는 것의 효과입니다. 함수가 실패할 수 있게 바뀌면, 부르는 쪽은 실패했을 때 무엇을 할지 적기 전에는 값을 쓸 수 없습니다. 컴파일러가 처리하지 않은 자리를 하나씩 짚어 줍니다.
+
+    ```rust
+    let config = Config::build(&args).unwrap_or_else(|err| {
+        println!("Problem parsing arguments: {err}");
+        process::exit(1);
+    });
+    ```
+
+    `panic!`으로 실패하던 `Config::new`에서는 이런 일이 없었습니다. `new`는 `Config`를 돌려주었으므로 `main`은 실패할 수 있다는 사실을 몰라도 컴파일되었습니다.
+  en: |-
+    It does not compile. rustc points at `config.query` on line 26.
+
+    Line 24 is fine. `Config::build(&args)` returns a `Result<Config, &'static str>`, and `config` is that `Result`. The error is on the line that **uses** the value. A `Result` has no field named `query`. The `Config` is inside the `Ok`.
+
+    This is what returning failure as a `Result` buys. Once a function can fail, its caller cannot use the value before writing down what to do on failure. The compiler points at each place that has not dealt with it.
+
+    ```rust
+    let config = Config::build(&args).unwrap_or_else(|err| {
+        println!("Problem parsing arguments: {err}");
+        process::exit(1);
+    });
+    ```
+
+    With `Config::new`, which failed by `panic!`, none of this happened. `new` returned a `Config`, so `main` compiled without knowing it could fail.

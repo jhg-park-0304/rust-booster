@@ -1,0 +1,16 @@
+id: ch12
+number: 12
+title:
+  ko: "I/O 프로젝트: 명령줄 프로그램"
+  en: "An I/O Project: Building a Command Line Program"
+summary:
+  ko: 작은 grep을 만들며 명령줄 프로그램 한 번의 실행을 읽는다. 인자와 환경 변수가 어떻게 들어오는지, 결과와 에러가 stdout과 stderr 중 어디로 나가는지, 어떤 exit code로 끝나는지 예측하고, main에 무엇을 남기고 library로 무엇을 옮길지 판단한다.
+  en: Build a small grep and read one run of a command line program. Predict how arguments and environment variables come in, whether results and errors leave on stdout or stderr, and which exit code the run ends with, and judge what stays in main and what moves to the library.
+lessons:
+  - 01-arguments-and-files
+  - 02-config
+  - 03-run-and-lib
+  - 04-tdd-search
+  - 05-environment
+  - 06-stderr
+  - 07-review-lab

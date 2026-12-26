@@ -11,6 +11,7 @@ export type ProblemKind =
   | 'compile'
   | 'fix'
   | 'tests'
+  | 'cli'
   | 'panic'
   | 'compare'
   | 'review'
@@ -23,6 +24,7 @@ export const STAGE_OF: Record<ProblemKind, Stage> = {
   compile: 2,
   fix: 2,
   tests: 3,
+  cli: 3,
   panic: 3,
   compare: 4,
   review: 5,
@@ -106,6 +108,36 @@ export interface FixProblem extends ProblemBase {
   expectedStdout: string;
   /** Set when the goal is that every test passes under `cargo test`. */
   test?: boolean;
+  /** Set when the goal is how the program behaves on these command lines. */
+  runs?: ProgramRun[];
+}
+
+/** One start of a command line program, and what it does or has to do. */
+export interface ProgramRun {
+  /** As typed in a shell, e.g. `IGNORE_CASE=1 cargo run -- to poem.txt`. */
+  command: string;
+  /** A stream is left out when it is not part of the goal. */
+  stdout?: string;
+  stderr?: string;
+  /** `null`: the program was stopped before it exited. */
+  exit: number | null;
+}
+
+/** What a program wrote to standard error: nothing, a panic report, or anything else. */
+export type StderrKind = 'none' | 'message' | 'panic';
+
+export interface CliProblem extends ProblemBase {
+  kind: 'cli';
+  code: string;
+  /** The package, with any file the program reads; `code` is then empty. */
+  files?: ProjectFile[];
+  /** The command being predicted, e.g. `cargo run -- to poem.txt > output.txt`. */
+  command: string;
+  /** The file standard output is redirected to, when the command has `> file`. */
+  redirect?: string;
+  /** The words after `cargo run --`, for trying the program with other ones. */
+  args: string[];
+  env: Record<string, string>;
 }
 
 /** What `cargo test` reports for one test. `skip`: it did not run. */
@@ -130,16 +162,25 @@ export interface PanicProblem extends ProblemBase {
   cases: { id: string; input: string }[];
 }
 
+/** A run the learner is shown up front: the command and what it prints. */
+export interface SampleRun {
+  command: string;
+  stdout: string;
+}
+
 export interface CompareProblem extends ProblemBase {
   kind: 'compare';
   variants: { id: string; code: string }[];
   /** Set when the variants are libraries with tests, run with `cargo test`. */
   test?: boolean;
+  /** What every variant prints for this command. */
+  sample?: SampleRun;
 }
 
 export interface ReviewProblem extends ProblemBase {
   kind: 'review';
   code: string;
+  sample?: SampleRun;
 }
 
 export interface DesignProblem extends ProblemBase {
@@ -153,6 +194,7 @@ export type Problem =
   | CompileProblem
   | FixProblem
   | TestsProblem
+  | CliProblem
   | PanicProblem
   | CompareProblem
   | ReviewProblem
@@ -166,6 +208,7 @@ export type Answer =
   | { kind: 'compile'; compiles: boolean; line?: number; file?: string; reason?: string }
   | { kind: 'fix'; code: string }
   | { kind: 'tests'; outcomes: Record<string, TestOutcome>; reason?: string }
+  | { kind: 'cli'; stdout: string; stderr: StderrKind; exit: number; reason?: string }
   | { kind: 'panic'; panics: string[]; reason?: string }
   | { kind: 'compare'; choice: string; reason: string }
   | { kind: 'review'; review: string }
@@ -183,14 +226,24 @@ export interface RustRun {
   timedOut: boolean;
   /** Set when the code was run with `cargo test`; `stdout` is then cargo's report. */
   tests?: { passed: number; failed: number };
+  /** Set when the program was started with a command line. */
+  exitCode?: number | null;
 }
 
 export type ResultDetail =
   | { kind: 'trace'; matches: boolean }
   | { kind: 'locate'; fileCorrect: boolean; lineCorrect: boolean }
   | { kind: 'compile'; verdictCorrect: boolean; line: 'primary' | 'related' | 'wrong' | 'n/a' }
-  | { kind: 'fix'; run: RustRun; stdoutMatches: boolean; violations: string[] }
+  | {
+      kind: 'fix';
+      run: RustRun;
+      stdoutMatches: boolean;
+      violations: string[];
+      /** What each required run really did, for a fix judged by its runs. */
+      runs?: (ProgramRun & { stdout: string; stderr: string; ok: boolean; timedOut: boolean })[];
+    }
   | { kind: 'tests'; perTest: Record<string, boolean> }
+  | { kind: 'cli'; stdout: boolean; stderr: boolean; exit: boolean }
   | { kind: 'panic'; perCase: Record<string, boolean> }
   | { kind: 'compare'; choiceCorrect: boolean }
   | { kind: 'review' }
@@ -263,6 +316,14 @@ export type Reveal =
       tests: { id: string; outcome: TestOutcome; ignored: boolean }[];
       /** What the terminal shows for the command, verbatim. */
       output: string;
+    })
+  | (RevealBase & {
+      kind: 'cli';
+      stdout: string;
+      /** What the program wrote to standard error, verbatim. */
+      stderr: string;
+      stderrKind: StderrKind;
+      exit: number;
     })
   | (RevealBase & {
       kind: 'panic';
@@ -395,6 +456,8 @@ export interface RunRequest {
   code: string;
   /** Run the code's tests with `cargo test` instead of running `main`. */
   test?: boolean;
+  /** Start the program as `cargo run -- <args>` does, with these variables set. */
+  command?: { args: string[]; env: Record<string, string> };
 }
 
 /** A clickable name in a repository file. `to` is missing for names defined outside the snapshot. */

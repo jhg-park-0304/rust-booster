@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { CompareProblem, DesignProblem } from '../../shared/types.ts';
 import { CodeBlock } from '../components/CodeBlock.tsx';
+import { Terminal } from '../components/Terminal.tsx';
 import { useApp } from '../state.tsx';
 import type { FormProps } from './ProblemView.tsx';
 
@@ -62,6 +63,10 @@ export function ChoiceForm({ problem, step, busy, onSubmit }: FormProps<CompareP
           );
         })}
       </div>
+
+      {problem.kind === 'compare' && problem.sample && (
+        <Terminal label={`$ ${problem.sample.command}`}>{problem.sample.stdout}</Terminal>
+      )}
 
       <label className="field">
         <span className="field-label">{t('whyThis')}</span>

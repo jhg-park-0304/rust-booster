@@ -1,0 +1,14 @@
+id: ch12-run-and-lib
+title:
+  ko: run이 돌려주는 실패와 library crate
+  en: The failure run returns, and a library crate
+book:
+  section: "12.3"
+  url: https://doc.rust-lang.org/book/ch12-03-improving-error-handling-and-modularity.html#extracting-logic-from-main
+probes:
+  - run-probe-swallowed
+problems:
+  - run-cli-if-let
+  - run-compile-missing-ok
+  - run-compile-private
+  - run-fix-propagate

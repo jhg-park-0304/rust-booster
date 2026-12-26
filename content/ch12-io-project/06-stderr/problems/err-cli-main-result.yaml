@@ -1,0 +1,92 @@
+id: err-cli-main-result
+kind: cli
+title:
+  ko: Result를 돌려주는 main
+  en: A main that returns a Result
+prompt:
+  ko: |-
+    `unwrap_or_else`와 `process::exit`를 쓰지 않고, `main`이 `Result`를 돌려주게 하고 `?`를 썼습니다. 인자 없이 실행하고 출력을 파일로 보냈습니다. 이 실행이 끝난 뒤 `output.txt`에 들어 있는 내용, 터미널에 보이는 것, exit code를 예측하세요.
+  en: |-
+    Instead of `unwrap_or_else` and `process::exit`, `main` returns a `Result` and uses `?`. It is run with no arguments and its output is sent to a file. Predict what is in `output.txt` after this run, what shows in the terminal, and the exit code.
+code: |
+  use std::env;
+  use std::error::Error;
+
+  fn main() -> Result<(), Box<dyn Error>> {
+      let args: Vec<String> = env::args().collect();
+
+      let config = Config::build(&args)?;
+
+      println!("Searching for {}", config.query);
+      println!("In file {}", config.file_path);
+
+      Ok(())
+  }
+
+  struct Config {
+      query: String,
+      file_path: String,
+  }
+
+  impl Config {
+      fn build(args: &[String]) -> Result<Config, &'static str> {
+          if args.len() < 3 {
+              return Err("not enough arguments");
+          }
+
+          let query = args[1].clone();
+          let file_path = args[2].clone();
+
+          Ok(Config { query, file_path })
+      }
+  }
+run:
+  args: []
+  redirect: output.txt
+expect:
+  stdout: ""
+  stderr: message
+  exit: 1
+explain:
+  ko: |-
+    | | 내용 |
+    |---|---|
+    | `output.txt` (stdout) | 비어 있음 |
+    | 터미널 (stderr) | `Error: "not enough arguments"` |
+    | exit code | 1 |
+
+    panic이 아닙니다. `thread 'main' panicked`도 없고 exit code도 101이 아닙니다.
+
+    7번 줄의 `?`가 `Err("not enough arguments")`를 받아 `main`에서 돌려줍니다. `main`이 `Err`을 돌려주면 Rust의 runtime이 두 가지를 합니다. 에러를 **stderr**에 쓰고, **exit code 1**로 프로세스를 끝냅니다. 통로와 exit code가 둘 다 저절로 맞습니다.
+
+    손으로 쓴 버전과 다른 것은 메시지의 모양입니다.
+
+    | 방법 | stderr에 나오는 것 |
+    |---|---|
+    | `eprintln!("Problem parsing arguments: {err}")`와 `process::exit(1)` | `Problem parsing arguments: not enough arguments` |
+    | `main`이 `Err`을 돌려준다 | `Error: "not enough arguments"` |
+
+    runtime은 에러를 `Debug` 형식(`{:?}`)으로 출력합니다. 그래서 문자열에 따옴표가 붙습니다. 에러가 `io::Error`였다면 `Error: Os { code: 2, kind: NotFound, message: "No such file or directory" }`가 나옵니다. 프로그래머에게는 쓸모 있고 사용자에게는 거친 모양입니다.
+
+    그래서 선택은 이렇게 갈립니다. 작은 도구나 예제에서는 `main`이 `Result`를 돌려주는 쪽이 짧고, 통로와 exit code를 틀릴 일이 없습니다. 사용자에게 보여 줄 문장을 직접 정하고 싶으면 Book처럼 `main`에서 받아 `eprintln!`과 `process::exit(1)`을 씁니다.
+  en: |-
+    | | Content |
+    |---|---|
+    | `output.txt` (stdout) | empty |
+    | terminal (stderr) | `Error: "not enough arguments"` |
+    | exit code | 1 |
+
+    This is not a panic. There is no `thread 'main' panicked`, and the exit code is not 101.
+
+    The `?` on line 7 receives `Err("not enough arguments")` and returns it from `main`. When `main` returns an `Err`, the Rust runtime does two things: it writes the error to **stderr**, and it ends the process with **exit code 1**. The channel and the exit code both come out right by themselves.
+
+    What differs from the hand-written version is the shape of the message.
+
+    | Way | What appears on stderr |
+    |---|---|
+    | `eprintln!("Problem parsing arguments: {err}")` and `process::exit(1)` | `Problem parsing arguments: not enough arguments` |
+    | `main` returns the `Err` | `Error: "not enough arguments"` |
+
+    The runtime prints the error in `Debug` form (`{:?}`), which is why the string has quotes around it. Had the error been an `io::Error`, the line would be `Error: Os { code: 2, kind: NotFound, message: "No such file or directory" }`. That shape is useful to a programmer and rough for a user.
+
+    So the choice splits like this. For a small tool or an example, a `main` that returns a `Result` is shorter and cannot get the channel or the exit code wrong. To choose the sentence a user sees, receive the error in `main` as the Book does, and use `eprintln!` and `process::exit(1)`.

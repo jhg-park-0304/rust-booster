@@ -6,6 +6,7 @@ import type {
   Meta,
   ProblemState,
   RepoFile,
+  RunRequest,
   RustRun,
   Settings,
   SubmitResponse,
@@ -45,7 +46,8 @@ export const api = {
   reasonFeedback: (id: string, locale: Locale) =>
     request<{ state: ProblemState }>('POST', `/problems/${id}/reason-feedback`, { locale }),
   reset: (id: string) => request<{ ok: true }>('POST', `/problems/${id}/reset`, {}),
-  run: (code: string, test = false) => request<RustRun>('POST', '/run', { code, test }),
+  run: (code: string, test = false, command?: RunRequest['command']) =>
+    request<RustRun>('POST', '/run', { code, test, command }),
   repoFile: (repo: string, path: string, problemId: string) =>
     request<RepoFile>(
       'GET',

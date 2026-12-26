@@ -1,0 +1,170 @@
+id: err-probe-redirect
+kind: cli
+title:
+  ko: 출력을 파일로 보낸 실행
+  en: A run with its output sent to a file
+prompt:
+  ko: |-
+    `minigrep`의 검색 결과를 파일에 저장하려고 명령 끝에 `> output.txt`를 붙였습니다. 그런데 인자를 주는 것을 잊었습니다. 이 실행이 끝난 뒤 `output.txt`에 들어 있는 내용, 터미널에 보이는 것, exit code를 예측하세요.
+  en: |-
+    To save the search results of `minigrep` in a file, `> output.txt` was added to the end of the command. But the arguments were forgotten. Predict what is in `output.txt` after this run, what shows in the terminal, and the exit code.
+notes:
+  ko: |-
+    - `> output.txt`는 shell이 처리합니다. 프로그램이 **stdout**에 쓴 것을 화면에 보여 주지 않고 `output.txt`에 저장합니다. stderr에 쓴 것은 그대로 화면에 나옵니다.
+    - `> output.txt`는 프로그램의 인자가 아닙니다. 프로그램은 그것이 붙었는지 모릅니다.
+  en: |-
+    - `> output.txt` is handled by the shell. What the program writes to **stdout** is saved in `output.txt` and not shown on the screen. What it writes to stderr still comes out on the screen.
+    - `> output.txt` is not an argument of the program. The program does not know it is there.
+files:
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "minigrep"
+      version = "0.1.0"
+      edition = "2024"
+  - path: src/main.rs
+    code: |
+      use std::env;
+      use std::error::Error;
+      use std::fs;
+      use std::process;
+
+      use minigrep::{search, search_case_insensitive};
+
+      fn main() {
+          let args: Vec<String> = env::args().collect();
+
+          let config = Config::build(&args).unwrap_or_else(|err| {
+              println!("Problem parsing arguments: {err}");
+              process::exit(1);
+          });
+
+          if let Err(e) = run(config) {
+              println!("Application error: {e}");
+              process::exit(1);
+          }
+      }
+
+      pub struct Config {
+          pub query: String,
+          pub file_path: String,
+          pub ignore_case: bool,
+      }
+
+      impl Config {
+          fn build(args: &[String]) -> Result<Config, &'static str> {
+              if args.len() < 3 {
+                  return Err("not enough arguments");
+              }
+
+              let query = args[1].clone();
+              let file_path = args[2].clone();
+
+              let ignore_case = env::var("IGNORE_CASE").is_ok();
+
+              Ok(Config {
+                  query,
+                  file_path,
+                  ignore_case,
+              })
+          }
+      }
+
+      fn run(config: Config) -> Result<(), Box<dyn Error>> {
+          let contents = fs::read_to_string(config.file_path)?;
+
+          let results = if config.ignore_case {
+              search_case_insensitive(&config.query, &contents)
+          } else {
+              search(&config.query, &contents)
+          };
+
+          for line in results {
+              println!("{line}");
+          }
+
+          Ok(())
+      }
+  - path: src/lib.rs
+    code: |
+      pub fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
+          let mut results = Vec::new();
+
+          for line in contents.lines() {
+              if line.contains(query) {
+                  results.push(line);
+              }
+          }
+
+          results
+      }
+
+      pub fn search_case_insensitive<'a>(
+          query: &str,
+          contents: &'a str,
+      ) -> Vec<&'a str> {
+          let query = query.to_lowercase();
+          let mut results = Vec::new();
+
+          for line in contents.lines() {
+              if line.to_lowercase().contains(&query) {
+                  results.push(line);
+              }
+          }
+
+          results
+      }
+  - path: poem.txt
+    code: |
+      I'm nobody! Who are you?
+      Are you nobody, too?
+      Then there's a pair of us - don't tell!
+      They'd banish us, you know.
+
+      How dreary to be somebody!
+      How public, like a frog
+      To tell your name the livelong day
+      To an admiring bog!
+run:
+  args: []
+  redirect: output.txt
+expect:
+  stdout: |
+    Problem parsing arguments: not enough arguments
+  stderr: none
+  exit: 1
+explain:
+  ko: |-
+    | | 내용 |
+    |---|---|
+    | `output.txt` (stdout) | `Problem parsing arguments: not enough arguments` |
+    | 터미널 (stderr) | 없음 |
+    | exit code | 1 |
+
+    터미널에는 아무것도 나오지 않습니다. 프롬프트가 조용히 돌아옵니다. 에러 메시지는 `output.txt` 안에 들어 있습니다.
+
+    인자가 없으므로 `Config::build`가 `Err`을 돌려주고, 12번 줄의 `println!`이 메시지를 씁니다. `println!`은 stdout에 쓰고, `>`는 stdout을 파일로 보냅니다. 프로그램은 자기 출력이 어디로 가는지 모른 채 하던 대로 했습니다.
+
+    이 상황에서 사용자는 두 번 속습니다.
+
+    1. 화면에 아무것도 나오지 않았으므로 문제가 없었다고 생각한다.
+    2. `output.txt`를 열면 검색 결과가 있어야 할 자리에 에러 문장이 있다. 이 파일을 다른 프로그램이 읽는다면 그 문장을 검색 결과 한 줄로 처리한다.
+
+    exit code는 1이라서 script는 실패를 알 수 있습니다. 사람은 알기 어렵습니다. 고치는 방법은 12번 줄과 17번 줄의 `println!`을 `eprintln!`으로 바꾸는 것입니다. 그러면 메시지가 터미널에 나오고 `output.txt`는 비어 있게 됩니다.
+  en: |-
+    | | Content |
+    |---|---|
+    | `output.txt` (stdout) | `Problem parsing arguments: not enough arguments` |
+    | terminal (stderr) | nothing |
+    | exit code | 1 |
+
+    Nothing appears in the terminal. The prompt quietly comes back. The error message is inside `output.txt`.
+
+    There are no arguments, so `Config::build` returns an `Err`, and the `println!` on line 12 writes the message. `println!` writes to stdout, and `>` sends stdout to the file. The program did what it always does, without knowing where its output goes.
+
+    The user is misled twice here.
+
+    1. Nothing appeared on the screen, so it looks as if nothing went wrong.
+    2. Opening `output.txt` shows an error sentence where the search results should be. If another program reads this file, it handles that sentence as one line of search results.
+
+    The exit code is 1, so a script can tell it failed. A person hardly can. The fix is to change the `println!` on lines 12 and 17 into `eprintln!`. Then the message appears in the terminal and `output.txt` stays empty.

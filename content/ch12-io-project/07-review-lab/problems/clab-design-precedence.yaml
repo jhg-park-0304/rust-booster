@@ -1,0 +1,151 @@
+id: clab-design-precedence
+kind: design
+title:
+  ko: 인자와 환경 변수가 둘 다 있을 때
+  en: When an argument and an environment variable are both there
+prompt:
+  ko: |-
+    `minigrep`은 지금 환경 변수 `IGNORE_CASE`로만 대소문자 구별을 끕니다. 여기에 명령줄 옵션 `--ignore-case`와 `--case-sensitive`를 더하려고 합니다.
+
+    사용자들이 쓰는 방식은 다음과 같습니다.
+
+    - 여러 사용자가 shell 설정 파일에 `export IGNORE_CASE=1`을 넣어 두고, 평소에는 언제나 대소문자를 구별하지 않고 검색한다. 이 사용법은 계속 동작해야 한다.
+    - 그 사용자들도 가끔 **한 번만** 대소문자를 구별해서 검색해야 한다. 그때 설정 파일을 고치고 싶어 하지 않는다.
+    - 아무것도 설정하지 않은 사용자는 지금처럼 대소문자를 구별하는 검색을 얻는다.
+
+    옵션과 환경 변수가 둘 다 있을 때 어떻게 할지 고르고 이유를 쓰세요.
+  en: |-
+    Today `minigrep` turns off case sensitivity only through the environment variable `IGNORE_CASE`. The command-line options `--ignore-case` and `--case-sensitive` are to be added.
+
+    This is how users work:
+
+    - Several users keep `export IGNORE_CASE=1` in their shell profile, and normally always search without regard to case. This must keep working.
+    - Those users, too, sometimes need **one** case-sensitive search. They do not want to edit their profile for it.
+    - A user who has set nothing gets a case-sensitive search, as today.
+
+    Choose what to do when an option and the environment variable are both there, and say why.
+options:
+  - id: A
+    title:
+      ko: 환경 변수가 설정되어 있으면 환경 변수가 이긴다
+      en: The environment variable wins whenever it is set
+    code: |
+      let ignore_case = if env::var("IGNORE_CASE").is_ok() {
+          true
+      } else {
+          args.iter().any(|arg| arg == "--ignore-case")
+      };
+  - id: B
+    title:
+      ko: 옵션이 있으면 옵션이 이기고, 없으면 환경 변수를 본다
+      en: An option wins when given; without one, the environment variable decides
+    code: |
+      let ignore_case = if args.iter().any(|arg| arg == "--case-sensitive") {
+          false
+      } else if args.iter().any(|arg| arg == "--ignore-case") {
+          true
+      } else {
+          env::var("IGNORE_CASE").is_ok()
+      };
+  - id: C
+    title:
+      ko: 둘이 서로 다른 것을 말하면 에러로 끝낸다
+      en: End with an error when the two disagree
+    code: |
+      let from_env = env::var("IGNORE_CASE").is_ok();
+      let sensitive = args.iter().any(|arg| arg == "--case-sensitive");
+
+      if from_env && sensitive {
+          return Err("IGNORE_CASE is set but --case-sensitive was given");
+      }
+  - id: D
+    title:
+      ko: 환경 변수 지원을 없애고 옵션만 남긴다
+      en: Drop the environment variable and keep only the options
+    code: |
+      let ignore_case = args.iter().any(|arg| arg == "--ignore-case");
+best: B
+rubric:
+  - id: one-run-beats-the-session
+    point:
+      ko: |-
+        환경 변수는 한 번 설정하면 그 shell의 모든 실행에 적용되는 **기본값**이다. 옵션은 지금 이 실행을 위해 방금 입력한 것이다. 둘이 다를 때는 더 구체적이고 더 최근에 표현된 의도인 옵션을 따르는 것이 맞다. B가 그렇게 한다.
+      en: |-
+        An environment variable, once set, applies to every run in that shell. It is a **default.** An option was typed just now, for this one run. When they differ, the more specific and more recently expressed intent, the option, should be followed. B does that.
+  - id: override-without-editing-profile
+    point:
+      ko: |-
+        둘째 요구사항이 선택을 정한다. 설정 파일에 `IGNORE_CASE=1`이 있는 사용자가 한 번만 대소문자를 구별하려면 `--case-sensitive`가 환경 변수를 이겨야 한다. B에서는 옵션 하나를 붙이면 된다. A에서는 옵션이 무시되므로 `env -u IGNORE_CASE minigrep ...`처럼 변수를 지우고 실행해야 한다.
+      en: |-
+        The second requirement settles it. For a user with `IGNORE_CASE=1` in their profile to search case-sensitively once, `--case-sensitive` has to beat the variable. In B that is one option. In A the option is ignored, so the run has to remove the variable, as in `env -u IGNORE_CASE minigrep ...`.
+  - id: error-punishes-normal-use
+    point:
+      ko: |-
+        C는 요구사항이 말하는 평범한 사용법을 에러로 만든다. 기본값을 설정 파일에 두고 가끔 옵션으로 뒤집는 것은 충돌이 아니라 의도한 사용이다. C에서는 그 사용자가 `--case-sensitive`를 붙일 때마다 실패한다.
+      en: |-
+        C turns the ordinary use described in the requirements into an error. Keeping a default in the profile and flipping it now and then with an option is not a conflict. It is the intended use. Under C, that user fails every time they add `--case-sensitive`.
+  - id: dropping-env-breaks-users
+    point:
+      ko: |-
+        D는 첫째 요구사항을 깬다. 설정 파일의 `IGNORE_CASE=1`이 아무 일도 하지 않게 되고, 그 사용자들의 검색 결과가 에러 없이 조용히 달라진다. 매번 옵션을 입력하지 않고 기본값을 정해 두는 방법도 사라진다.
+      en: |-
+        D breaks the first requirement. `IGNORE_CASE=1` in a profile stops doing anything, and those users' search results change silently, with no error. The way to set a default without typing an option every time is gone too.
+  - id: needs-a-negative-flag
+    core: false
+    point:
+      ko: |-
+        환경 변수가 "켜기"만 할 수 있으므로, 옵션 쪽에는 "끄기"가 있어야 뒤집을 수 있다. `--ignore-case` 하나만 더하면 B의 순서를 써도 설정 파일의 기본값을 끌 방법이 없다. `--case-sensitive`가 필요한 이유다.
+      en: |-
+        The environment variable can only turn the feature on, so the options need a way to turn it off, or nothing can be flipped. With `--ignore-case` alone, even B's order leaves no way to turn off the default from a profile. That is why `--case-sensitive` is needed.
+  - id: common-order
+    core: false
+    point:
+      ko: |-
+        명령줄 옵션, 환경 변수, 설정 파일, 내장 기본값의 순서는 많은 도구가 따르는 관례다. cargo도 명령줄의 `--config`가 환경 변수보다, 환경 변수가 설정 파일보다 우선한다. 사용자가 예상하는 순서와 같으면 문서를 읽지 않아도 맞게 쓴다.
+      en: |-
+        Command-line options, then environment variables, then configuration files, then built-in defaults is an order many tools follow. In cargo too, `--config` on the command line beats environment variables, which beat configuration files. When the order matches what users expect, they use the tool correctly without reading the documentation.
+explain:
+  ko: |-
+    **B가 맞습니다.** 설정 파일에 `IGNORE_CASE=1`을 둔 사용자가 `minigrep --case-sensitive to poem.txt`를 실행했을 때를 보면 네 선택지가 갈립니다.
+
+    | 선택지 | 결과 | 요구사항 |
+    |---|---|---|
+    | A | 대소문자를 구별하지 않는다. 옵션이 무시된다 | 둘째를 어긴다 |
+    | B | 대소문자를 구별한다 | 모두 만족한다 |
+    | C | 에러로 끝난다 | 둘째를 어긴다 |
+    | D | 대소문자를 구별한다. 평소의 실행도 그렇게 된다 | 첫째를 어긴다 |
+
+    설정이 들어오는 곳이 여럿이면 **범위가 좁은 쪽이 이깁니다.**
+
+    | 범위 | 어디에 쓰는가 | 얼마나 오래 |
+    |---|---|---|
+    | 가장 좁다 | 명령줄 옵션 | 이번 실행 |
+    | | 환경 변수 | 이 shell, 이 세션 |
+    | | 설정 파일 | 이 사용자, 이 프로젝트 |
+    | 가장 넓다 | 프로그램의 기본값 | 언제나 |
+
+    Book의 12.5도 마지막 연습으로 이것을 권합니다. 명령줄 인자와 환경 변수로 둘 다 제어할 수 있게 하고, 둘이 다를 때 어느 쪽이 우선할지 정해 보라는 것입니다.
+
+    리뷰에서 볼 것은 두 가지입니다. 설정이 들어오는 곳이 둘 이상일 때 **우선순위가 코드의 한 곳에서 정해지는가**, 그리고 **기본값을 뒤집는 방법이 양쪽 방향으로 다 있는가**입니다. A처럼 `if`의 순서가 우선순위를 정하는 코드에서는 순서를 바꾼 것만으로 사용자의 설정이 무시됩니다.
+  en: |-
+    **B is right.** Look at a user with `IGNORE_CASE=1` in their profile who runs `minigrep --case-sensitive to poem.txt`, and the four options separate.
+
+    | Option | Result | Requirements |
+    |---|---|---|
+    | A | case is ignored. The option is ignored | breaks the second |
+    | B | case-sensitive | meets all |
+    | C | ends with an error | breaks the second |
+    | D | case-sensitive. So is every ordinary run | breaks the first |
+
+    When settings come in from several places, **the narrower scope wins.**
+
+    | Scope | Where it is written | How long it lasts |
+    |---|---|---|
+    | narrowest | a command-line option | this run |
+    | | an environment variable | this shell, this session |
+    | | a configuration file | this user, this project |
+    | widest | the program's default | always |
+
+    The Book suggests this too, as the closing exercise of 12.5: make the behaviour controllable through both a command-line argument and an environment variable, and decide which takes precedence when they differ.
+
+    A review looks at two things. With two or more places for a setting to come from, **is the precedence decided in one place in the code?** And **can a default be flipped in both directions?** In code like A, where the order of the `if`s decides precedence, reordering alone gets a user's setting ignored.

@@ -4,7 +4,7 @@
 
 import type { Answer, Grade, Locale, ProblemState } from '../../shared/types.ts';
 import type { Lesson } from '../content.ts';
-import { rubricOf, testCommand, testId } from '../problems.ts';
+import { rubricOf, runCommand, testCommand, testId } from '../problems.ts';
 import { readRepoFile, type Repo } from '../repos.ts';
 import { INPUT_SLOT, type ProblemDef, type ProblemFacts } from '../schema.ts';
 
@@ -38,6 +38,12 @@ function codeBlock(name: string, def: { code?: string; files?: { path: string; c
 
 type Repos = Map<string, Repo>;
 
+/** The run shown next to the code of a compare or review problem. */
+function sampleBlock(def: { run?: { args: string[]; env: Record<string, string> }; expect?: { stdout: string } }): string {
+  if (!def.run || !def.expect) return '';
+  return tag('shown_run', `$ ${runCommand(def.run)}\n${def.expect.stdout.trimEnd()}`);
+}
+
 /** The problem as the learner sees it. Contains no answers. */
 function problemBlock(def: ProblemDef, locale: Locale, repos?: Repos): string {
   const parts: (string | undefined)[] = [
@@ -51,7 +57,15 @@ function problemBlock(def: ProblemDef, locale: Locale, repos?: Repos): string {
       break;
     case 'compile':
       parts.push(codeBlock('code', def));
-      if (def.test) parts.push(tag('built_with', 'cargo test (the code is a library with tests, not a program with main)'));
+      if (def.test)
+        parts.push(
+          tag(
+            'built_with',
+            def.files?.some((f) => f.path === 'src/main.rs')
+              ? 'cargo (the files are one package)'
+              : 'cargo test (the code is a library with tests, not a program with main)',
+          ),
+        );
       break;
     case 'tests':
       parts.push(codeBlock('code', def));
@@ -63,9 +77,20 @@ function problemBlock(def: ProblemDef, locale: Locale, repos?: Repos): string {
         ),
       );
       break;
+    case 'cli':
+      parts.push(codeBlock('code', def));
+      parts.push(tag('command', runCommand(def.run)));
+      parts.push(
+        tag(
+          'asked',
+          `Predict three things about this run: what the program writes to standard output${def.run.redirect ? ` (which the command sends to ${def.run.redirect})` : ''}, whether standard error gets nothing, a panic report, or some other message, and the exit code.`,
+        ),
+      );
+      break;
     case 'review':
       parts.push(tag('code', numbered(def.code)));
       if (def.test) parts.push(tag('test_run', 'Every test in this code passes under `cargo test`.'));
+      parts.push(sampleBlock(def));
       break;
     case 'locate': {
       const repo = repos?.get(def.repo);
@@ -89,9 +114,23 @@ function problemBlock(def: ProblemDef, locale: Locale, repos?: Repos): string {
       parts.push(codeBlock('starter_code', def));
       if (def.edit) parts.push(tag('editable_file', def.edit));
       parts.push(
-        def.test
-          ? tag('goal', 'Every test passes under `cargo test`, and no test is removed or ignored.')
-          : tag('required_output', def.expect?.stdout),
+        def.runs
+          ? tag(
+              'goal',
+              `The program must behave like this on each command line:\n${def.runs
+                .map((r) =>
+                  join(
+                    `$ ${runCommand(r)}`,
+                    r.expect.stdout !== undefined && `standard output:\n${r.expect.stdout.trimEnd() || '(nothing)'}`,
+                    r.expect.stderr !== undefined && `standard error:\n${r.expect.stderr.trimEnd() || '(nothing)'}`,
+                    `exit code: ${r.expect.exit}`,
+                  ),
+                )
+                .join('\n\n---\n\n')}`,
+            )
+          : def.test
+            ? tag('goal', 'Every test passes under `cargo test`, and no test is removed or ignored.')
+            : tag('required_output', def.expect?.stdout),
       );
       parts.push(tag('constraints', [...def.require, ...def.forbid].map((r) => `- ${r.message[locale]}`).join('\n')));
       break;
@@ -102,6 +141,7 @@ function problemBlock(def: ProblemDef, locale: Locale, repos?: Repos): string {
     case 'compare':
       for (const v of def.variants) parts.push(tag('variant', numbered(v.code), `id="${v.id}"`));
       if (def.test) parts.push(tag('test_run', 'Every test of every variant passes under `cargo test`.'));
+      parts.push(sampleBlock(def));
       break;
     case 'design':
       for (const o of def.options)
@@ -136,6 +176,16 @@ function answerBlock(answer: Answer): string {
           `Predicted:\n${Object.entries(answer.outcomes)
             .map(([id, outcome]) => `- ${id}: ${{ pass: 'passes', fail: 'fails', skip: 'does not run' }[outcome]}`)
             .join('\n')}`,
+          answer.reason && `Reason given: ${answer.reason}`,
+        ),
+      );
+    case 'cli':
+      return tag(
+        'learner_answer',
+        join(
+          `Predicted standard output:\n${answer.stdout.trimEnd() || '(nothing)'}`,
+          `Predicted standard error: ${{ none: 'nothing', message: 'a message that is not a panic report', panic: 'a panic report' }[answer.stderr]}`,
+          `Predicted exit code: ${answer.exit}`,
           answer.reason && `Reason given: ${answer.reason}`,
         ),
       );
@@ -200,10 +250,17 @@ function answerKeyBlock(def: ProblemDef, facts: ProblemFacts, locale: Locale): s
       parts.push(tag('cargo_output', f.output));
       break;
     }
+    case 'cli': {
+      const f = facts as Extract<ProblemFacts, { kind: 'cli' }>;
+      parts.push(tag('actual_stdout', f.stdout || '(nothing)'));
+      parts.push(tag('actual_stderr', f.stderr || '(nothing)'));
+      parts.push(tag('actual_exit_code', String(f.exit)));
+      break;
+    }
     case 'fix':
       parts.push(
         tag(
-          def.starter.fails ? 'starter_test_output' : 'starter_error',
+          def.starter.fails ? 'starter_test_output' : def.starter.error ? 'starter_error' : 'starter_runs_that_are_wrong',
           (facts as Extract<ProblemFacts, { kind: 'fix' }>).starterRendered,
         ),
       );
@@ -280,7 +337,7 @@ export function tutorSystem(ctx: TutorContext): string {
     ? 'The learner is reading the concept card of this lesson. Answer questions about it.'
     : submitted
       ? 'The learner has already submitted an answer to the problem on screen. Their answer and the verified answer key are below, so you can discuss all of it openly. Start from what they answered: if they were wrong, find the step in their reasoning that went wrong rather than restating the explanation.'
-      : `The learner has NOT submitted an answer to the problem on screen yet. Predicting first is the point of the exercise, so do not give the answer away: do not say whether the code compiles, what it prints, which line fails, which file or line a name is defined or declared in, which inputs panic, which tests pass, fail or do not run, which option is best, or what a review should find. Explain concepts and syntax, point at what to look at, and ask a guiding question. If they ask for the answer outright, tell them to submit their best guess first and that you will go through it together afterwards.${problem.probe ? ' This problem is a warm-up shown before the concept card; a wrong guess costs nothing, so encourage them to guess.' : ''}`;
+      : `The learner has NOT submitted an answer to the problem on screen yet. Predicting first is the point of the exercise, so do not give the answer away: do not say whether the code compiles, what it prints, which line fails, which file or line a name is defined or declared in, which inputs panic, which tests pass, fail or do not run, what a command writes to standard output or standard error or which exit code it ends with, which option is best, or what a review should find. Explain concepts and syntax, point at what to look at, and ask a guiding question. If they ask for the answer outright, tell them to submit their best guess first and that you will go through it together afterwards.${problem.probe ? ' This problem is a warm-up shown before the concept card; a wrong guess costs nothing, so encourage them to guess.' : ''}`;
 
   return join(
     `You are the tutor inside Rust Booster, a local app that teaches Rust to working developers by having them read, predict and review code instead of memorising syntax. The goal is the judgement needed to review Rust that someone else, often an AI, wrote.${contrastLang ? ` The learner mostly writes ${CONTRAST_NAME[contrastLang] ?? contrastLang}; compare with it when that makes a point clearer.` : ''}`,

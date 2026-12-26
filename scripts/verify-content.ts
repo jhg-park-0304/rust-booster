@@ -7,10 +7,11 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { FACTS_PATH, hashProblem, loadContent } from '../server/content.ts';
-import { fixPackage, fixSource, packageOf, sourceOf } from '../server/problems.ts';
+import { fixPackage, fixSource, packageOf, runCommand, runMatches, sourceOf, stderrKindOf } from '../server/problems.ts';
 import { declarationOf, definitionOf, entryOf, lineText, RepoError, routeTo, symbolAt, type Repo } from '../server/repos.ts';
 import {
   cargoCheck,
+  cargoRun,
   cargoTest,
   compileAndRun,
   compileOnly,
@@ -22,7 +23,7 @@ import {
   type CompileResult,
   type TestRun,
 } from '../server/rust.ts';
-import { FactsFile, INPUT_SLOT, LIB_FILE, type ProblemDef, type ProblemFacts } from '../server/schema.ts';
+import { ENTRY_FILE, FactsFile, INPUT_SLOT, LIB_FILE, type ProblemDef, type ProblemFacts } from '../server/schema.ts';
 
 class Mismatch extends Error {}
 
@@ -166,10 +167,47 @@ async function verify(def: ProblemDef, repos: Map<string, Repo>): Promise<Proble
       };
     }
 
+    case 'cli': {
+      const built = await cargoRun(packageOf(def, ENTRY_FILE), [def.run]);
+      mustBeClean(built.compile, 'code');
+      const run = built.runs![0];
+      if (run.timedOut) fail('code timed out');
+      const kind = stderrKindOf(run);
+      const said = (text: string) => (text.trim() ? `\n${indent(text.trimEnd())}` : ' nothing');
+      if (normalizeOutput(run.stdout) !== normalizeOutput(def.expect.stdout))
+        fail(`\`${runCommand(def.run)}\` printed something else.\n    expected:${said(def.expect.stdout)}\n    actual:${said(run.stdout)}`);
+      if (kind !== def.expect.stderr)
+        fail(`\`${runCommand(def.run)}\` wrote ${kind} to standard error, not ${def.expect.stderr}:${said(run.stderr)}`);
+      if (run.exitCode !== def.expect.exit)
+        fail(`\`${runCommand(def.run)}\` exited with ${run.exitCode}, not ${def.expect.exit}:${said(run.stderr)}`);
+      return { kind: 'cli', stdout: run.stdout.trimEnd(), stderr: run.stderr.trimEnd(), stderrKind: kind, exit: run.exitCode };
+    }
+
     case 'fix': {
       let starterRendered: string;
       let tests: { file: string; name: string }[] | undefined;
-      if (def.test) {
+      if (def.runs) {
+        const { runs } = def;
+        const report = (r: { stdout: string; stderr: string; exitCode: number | null }): string =>
+          indent(`stdout: ${r.stdout.trimEnd()}\nstderr: ${r.stderr.trimEnd()}\nexit: ${r.exitCode}`);
+        const starter = await cargoRun(packageOf(def, ENTRY_FILE), runs);
+        if (def.starter.error) {
+          starterRendered = mustFailWith(starter.compile, def.starter.error, 'starter').rendered;
+        } else {
+          mustBeClean(starter.compile, 'starter');
+          const wrong = starter.runs!.flatMap((run, i) => (runMatches(run, runs[i].expect) ? [] : [{ run, command: runCommand(runs[i]) }]));
+          if (wrong.length === 0) fail('starter already does what every run requires');
+          starterRendered = wrong
+            .map(({ run, command }) => `$ ${command}\n${(run.stdout + run.stderr).trimEnd()}\n(exit code ${run.exitCode})`)
+            .join('\n\n');
+        }
+        const solution = await cargoRun(fixPackage(def, def.solution), runs);
+        mustBeClean(solution.compile, 'solution');
+        solution.runs!.forEach((run, i) => {
+          if (!runMatches(run, runs[i].expect))
+            fail(`solution does not do what \`${runCommand(runs[i])}\` requires:\n${report(run)}`);
+        });
+      } else if (def.test) {
         if (def.starter.error) {
           starterRendered = mustFailWith(await cargoCheck(packageOf(def)), def.starter.error, 'starter').rendered;
         } else {
@@ -239,7 +277,7 @@ async function verify(def: ProblemDef, repos: Map<string, Repo>): Promise<Proble
           mustPassTests(await cargoTest(packageOf({ code: v.code })), `variant ${v.id}`);
           continue;
         }
-        const r = await compileAndRun(v.code);
+        const r = await compileAndRun(v.code, def.run);
         if (def.expect) mustPrint(r, def.expect.stdout, `variant ${v.id}`);
         else {
           mustBeClean(r.compile, `variant ${v.id}`);
@@ -254,10 +292,15 @@ async function verify(def: ProblemDef, repos: Map<string, Repo>): Promise<Proble
         mustPassTests(await cargoTest(packageOf({ code: def.code })), 'code');
         if (def.improved) mustPassTests(await cargoTest(packageOf({ code: def.improved.code })), 'improved');
       } else {
-        mustPrint(await compileAndRun(`${def.code}\n${def.harness}`), def.expect!.stdout, 'code + harness');
+        // Files the program reads go next to it, where it is started.
+        const program = (code: string) =>
+          def.data
+            ? { files: [{ path: 'main.rs', code }, ...def.data.map((d) => ({ path: d.path, code: d.text }))], entry: 'main.rs' }
+            : code;
+        mustPrint(await compileAndRun(program(`${def.code}\n${def.harness ?? ''}`), def.run), def.expect!.stdout, 'code + harness');
         if (def.improved)
           mustPrint(
-            await compileAndRun(`${def.improved.code}\n${def.improved.harness ?? def.harness}`),
+            await compileAndRun(program(`${def.improved.code}\n${def.improved.harness ?? def.harness ?? ''}`), def.run),
             def.improved.expect?.stdout ?? def.expect!.stdout,
             'improved + harness',
           );

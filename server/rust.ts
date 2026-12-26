@@ -46,9 +46,16 @@ export interface CompileResult {
   rendered: string;
 }
 
+/** What a program is started with: the words after its name, and its environment. */
+export interface Command {
+  args: string[];
+  env: Record<string, string>;
+}
+
 export interface RunResult {
   stdout: string;
   stderr: string;
+  /** `null` when the program was killed instead of exiting. */
   exitCode: number | null;
   timedOut: boolean;
   panicked: boolean;
@@ -64,18 +71,27 @@ interface ProcResult {
   spawnError?: string;
 }
 
+interface ExecOptions {
+  /** Start from an empty environment instead of the server's own. */
+  cleanEnv?: boolean;
+  /** What the program sees as its own name, `args[0]`. */
+  argv0?: string;
+}
+
 function exec(
   cmd: string,
   args: string[],
   cwd: string,
   timeoutMs: number,
   env: Record<string, string> = {},
+  options: ExecOptions = {},
 ): Promise<ProcResult> {
   return new Promise((resolve) => {
     const child = spawn(cmd, args, {
       cwd,
-      env: { ...process.env, RUST_BACKTRACE: '0', NO_COLOR: '1', ...env },
+      env: { ...(options.cleanEnv ? {} : process.env), RUST_BACKTRACE: '0', NO_COLOR: '1', ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
+      argv0: options.argv0,
     });
     let stdout = '';
     let stderr = '';
@@ -252,24 +268,37 @@ export function compileOnly(source: Source): Promise<CompileResult> {
   return withTempDir((dir) => compileIn(dir, source));
 }
 
-export function compileAndRun(source: Source): Promise<BuildAndRun> {
+/** The thread id in a panic report differs from run to run. */
+function hideThreadId(text: string): string {
+  return text.replace(/^(thread '.*?') \(\d+\) panicked/gm, '$1 panicked');
+}
+
+/**
+ * Starts a built program. Given a command line, it sees only the environment
+ * that command sets, so a variable of the learner's own shell cannot change
+ * what a problem's program does.
+ */
+async function runProgram(bin: string, cwd: string, command?: Command, argv0?: string): Promise<RunResult> {
+  const proc = command
+    ? await exec(bin, command.args, cwd, RUN_TIMEOUT_MS, command.env, { cleanEnv: true, argv0 })
+    : await exec(bin, [], cwd, RUN_TIMEOUT_MS);
+  if (proc.spawnError) throw new Error(`could not run the compiled program: ${proc.spawnError}`);
+  const panicMessage = parsePanic(proc.stderr);
+  return {
+    stdout: proc.stdout,
+    stderr: hideThreadId(hideToolchainPath(proc.stderr)),
+    exitCode: proc.exitCode,
+    timedOut: proc.timedOut,
+    panicked: panicMessage !== undefined,
+    panicMessage,
+  };
+}
+
+export function compileAndRun(source: Source, command?: Command): Promise<BuildAndRun> {
   return withTempDir(async (dir) => {
     const compile = await compileIn(dir, source);
     if (!compile.ok) return { compile };
-    const proc = await exec(path.join(dir, binName), [], dir, RUN_TIMEOUT_MS);
-    if (proc.spawnError) throw new Error(`could not run the compiled program: ${proc.spawnError}`);
-    const panicMessage = parsePanic(proc.stderr);
-    return {
-      compile,
-      run: {
-        stdout: proc.stdout,
-        stderr: hideToolchainPath(proc.stderr),
-        exitCode: proc.exitCode,
-        timedOut: proc.timedOut,
-        panicked: panicMessage !== undefined,
-        panicMessage,
-      },
-    };
+    return { compile, run: await runProgram(path.join(dir, binName), dir, command) };
   });
 }
 
@@ -371,7 +400,7 @@ function parseTestOutput(output: string, line: RegExp): { file: string; name: st
  * output is committed in content/facts.json and compared across machines.
  */
 function evenOut(output: string, dirs: string[], packageName: string): string {
-  let text = hideToolchainPath(output.replace(/\r\n/g, '\n'));
+  let text = hideThreadId(hideToolchainPath(output.replace(/\r\n/g, '\n')));
   // cargo prints build products relative to the package, as in `target/debug/deps/...`.
   for (const dir of dirs) text = text.split(`${dir}/target/`).join('target/');
   for (const dir of dirs) text = text.split(dir).join(`/projects/${packageName}`);
@@ -381,7 +410,6 @@ function evenOut(output: string, dirs: string[], packageName: string): string {
     .join('\n')
     .replace(/-[0-9a-f]{16}\)/g, '-<hash>)')
     .replace(/\bin \d+\.\d+s\b/g, 'in 0.00s')
-    .replace(/^(thread '.*?') \(\d+\) panicked/gm, '$1 panicked')
     .trimEnd();
 }
 
@@ -413,8 +441,15 @@ async function cargoIn<T>(pkg: Package, fn: (dir: string, env: Record<string, st
   });
 }
 
-async function cargoBuild(dir: string, env: Record<string, string>, pkg: Package): Promise<CompileResult> {
-  const proc = await exec('cargo', ['test', '--offline', '--no-run', '--message-format=json'], dir, COMPILE_TIMEOUT_MS, env);
+/** Builds the package for `cargo test`, or with `what: 'build'` for `cargo run`. */
+async function cargoBuild(
+  dir: string,
+  env: Record<string, string>,
+  pkg: Package,
+  what: 'test' | 'build' = 'test',
+): Promise<CompileResult> {
+  const build = what === 'test' ? ['test', '--no-run'] : ['build'];
+  const proc = await exec('cargo', [...build, '--offline', '--message-format=json'], dir, COMPILE_TIMEOUT_MS, env);
   if (proc.spawnError) throw new Error(`could not run cargo: ${proc.spawnError}`);
   if (proc.timedOut) throw new Error('cargo timed out');
   const diagnostics = parseDiagnostics(proc.stdout, new Set(pkg.files.map((f) => f.path)), true);
@@ -466,6 +501,32 @@ export function cargoTest(pkg: Package, args: string[] = []): Promise<BuildAndTe
         timedOut: ran.timedOut,
       },
     };
+  });
+}
+
+// ------------------------------------------------------------ command line
+
+export interface BuildAndRuns {
+  compile: CompileResult;
+  /** One result per command, in order. Present only when the build succeeded. */
+  runs?: RunResult[];
+}
+
+/**
+ * Builds a package and runs its program once per command, as `cargo run -- <args>`
+ * would from the package directory. Files of the package that are not source,
+ * such as a text file the program reads, are there for it to open.
+ */
+export function cargoRun(pkg: Package, commands: Command[]): Promise<BuildAndRuns> {
+  return cargoIn(pkg, async (dir, env) => {
+    const compile = await cargoBuild(dir, env, pkg, 'build');
+    if (!compile.ok) return { compile };
+    // cargo starts the program by this relative path, which is what it sees as `args[0]`.
+    const name = `target/debug/${packageName(pkg)}`;
+    const bin = path.join(dir, process.platform === 'win32' ? `${name}.exe` : name);
+    const runs: RunResult[] = [];
+    for (const command of commands) runs.push(await runProgram(bin, dir, command, name));
+    return { compile, runs };
   });
 }
 

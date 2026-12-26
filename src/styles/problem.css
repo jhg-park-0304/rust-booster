@@ -495,6 +495,107 @@
   word-break: break-word;
 }
 
+/* Run? — the two smaller parts of the answer sit in the same rows as cases. */
+.case-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.field > .case-actual {
+  grid-column: auto;
+}
+
+.exit-input {
+  width: 92px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: 14px;
+}
+
+.exit-input[readonly] {
+  background: var(--surface-2);
+  border-color: var(--border);
+}
+
+/* One start of a program: a row per stream, then how it ended. */
+.run dl {
+  display: grid;
+  margin: 0;
+}
+
+.run-row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 14px;
+}
+
+.run-row + .run-row {
+  border-top: 1px solid var(--border);
+}
+
+.run-row dt {
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.run-row dd {
+  margin: 0;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.run .run-row pre {
+  padding: 0;
+  max-height: 260px;
+}
+
+.run-none {
+  color: var(--text-3);
+}
+
+.run-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.constraints > p + .run-list {
+  margin-top: 8px;
+}
+
+.sandbox-args {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sandbox-args code {
+  flex: none;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.sandbox-args input {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
 .icon-ok {
   color: var(--ok);
 }

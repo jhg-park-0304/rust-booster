@@ -1,0 +1,14 @@
+id: ch12-environment
+title:
+  ko: 환경 변수로 동작 바꾸기
+  en: Changing behaviour with an environment variable
+book:
+  section: "12.5"
+  url: https://doc.rust-lang.org/book/ch12-05-working-with-environment-variables.html
+probes:
+  - env-probe-zero
+problems:
+  - env-tests-insensitive
+  - env-compile-contains-string
+  - env-cli-unwrap
+  - env-fix-flag

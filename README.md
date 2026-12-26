@@ -8,7 +8,7 @@ When AI writes most of the code, the skill that matters is reviewing it: predict
 
 It is a web app you run on your own machine. Explanations are available in Korean (with Rust terms kept in English) and in English.
 
-> Status: prototype. Chapter 3 (variables, types, functions, control flow), chapter 4 (ownership, borrowing, slices), chapter 5 (structs, derive, methods) and chapter 6 (enums, `Option`, `match`, `if let`) are complete. Chapter 7 (packages, crates, modules) is complete as well, and is read inside real repositories. Chapter 8 (`Vec`, `String`, `HashMap`), chapter 9 (`panic!`, `Result`, `?`) chapter 10 (generics, traits, lifetimes) and chapter 11 (tests, run with a real `cargo test`) are complete too. 300 problems in all. The other chapters are not written yet.
+> Status: prototype. Chapter 3 (variables, types, functions, control flow), chapter 4 (ownership, borrowing, slices), chapter 5 (structs, derive, methods) and chapter 6 (enums, `Option`, `match`, `if let`) are complete. Chapter 7 (packages, crates, modules) is complete as well, and is read inside real repositories. Chapter 8 (`Vec`, `String`, `HashMap`), chapter 9 (`panic!`, `Result`, `?`), chapter 10 (generics, traits, lifetimes), chapter 11 (tests, run with a real `cargo test`) and chapter 12 (a command line program: arguments, environment variables, stdout, stderr, exit code) are complete too. 337 problems in all. The other chapters are not written yet.
 
 ## How a lesson works
 
@@ -20,7 +20,7 @@ It is a web app you run on your own machine. Explanations are available in Korea
 | --- | --- | --- |
 | 1 Trace / Locate | Predict the output, or find where a name is defined in a real repository | rustc / rust-analyzer index |
 | 2 Compile? / Fix | Say whether it compiles and where it fails, or make it compile | rustc |
-| 3 Panic? / Tests? | Pick the inputs that panic, or say what `cargo test` reports for each test: passes, fails, or does not run | rustc / cargo |
+| 3 Panic? / Tests? / Run? | Pick the inputs that panic, say what `cargo test` reports for each test, or predict one run of a command line program: its stdout, what it writes to stderr, and its exit code | rustc / cargo |
 | 4 Compare | Choose between two working versions and say why | rustc + LLM |
 | 5 Review | Write review comments on working code | LLM against a rubric |
 | 6 Design | Choose a signature for given requirements and say why | LLM against a rubric |
@@ -28,6 +28,8 @@ It is a web app you run on your own machine. Explanations are available in Korea
 From chapter 7 on, problems can span several files, and Locate problems open a read-only snapshot of a real repository in an explorer. Go to definition is switched off until you submit, because predicting where it lands is the exercise. Afterwards the app shows the route: each `mod` declaration and the file it loads, each `Cargo.toml` line that names another crate, and each `pub use` the path goes through.
 
 From chapter 11 on, a problem can be a library with its tests. Compile? and Fix problems are then built and judged by `cargo test`, and the result panel shows cargo's real output. Fixing means that every test passes without deleting or switching off a test.
+
+From chapter 12 on, a problem can be one run of a command line program. Run? problems show the command (`IGNORE_CASE=1 cargo run -- to poem.txt > output.txt`) and ask for stdout, what goes to stderr (nothing, a message, or a panic) and the exit code. The program is built by cargo and started with exactly those arguments and environment variables, and nothing else in its environment. A Fix problem can state its goal as several such runs, and Compare and Review problems can show the one run their code was tried with.
 
 A tutor panel beside the lesson knows which screen you are on. Before you submit it gives hints only; afterwards it can discuss the answer.
 
@@ -62,7 +64,7 @@ Content lives in `content/<chapter>/<lesson>/`:
 - `lesson.yaml`: title, Book section, and the order of problems
 - `card.ko.md`, `card.en.md`: the concept card
 - `python.ko.md`, `python.en.md`: the "coming from Python" note (optional)
-- `problems/<id>.yaml`: one problem each, with the answer the author expects. A problem holds either one snippet (`code`) or a small crate (`files`, rooted at `src/main.rs`). In test mode (`kind: tests`, or `test: true`) the snippet is a library and `files` is a cargo package with `src/lib.rs` and `tests/`
+- `problems/<id>.yaml`: one problem each, with the answer the author expects. A problem holds either one snippet (`code`) or a small crate (`files`, rooted at `src/main.rs`). In test mode (`kind: tests`, or `test: true`) the snippet is a library and `files` is a cargo package with `src/lib.rs` and `tests/`. A `kind: cli` problem states one run (`run: {args, env, redirect}`) and what it leaves (`expect: {stdout, stderr, exit}`); its `files` may hold a `Cargo.toml`, `src/lib.rs` and the data files the program reads. A fix problem can list `runs` in place of one expected output, and compare and review problems take a `run` (review also `data` files)
 
 After any change run:
 
@@ -70,7 +72,7 @@ After any change run:
 pnpm verify
 ```
 
-This compiles and runs every snippet, checks each stated answer against what rustc and `cargo test` really do, and writes `content/facts.json`. The server refuses to start if a problem has changed since it was last verified.
+This compiles and runs every snippet, checks each stated answer against what rustc, `cargo test` and the built program really do, and writes `content/facts.json`. The server refuses to start if a problem has changed since it was last verified.
 
 It also stops on `**bold**` that would show as asterisks. Markdown does not close bold text when the closing `**` follows punctuation and a letter comes right after, which is what a Korean particle does: write `**"..."를**`, not `**"..."**를`.
 

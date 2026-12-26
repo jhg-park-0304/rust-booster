@@ -1,0 +1,47 @@
+id: arg-compile-collect
+kind: compile
+title:
+  ko: 타입을 적지 않은 collect
+  en: collect without a type
+prompt:
+  ko: |-
+    인자의 개수를 출력하려는 프로그램입니다. `args`의 타입을 적지 않았습니다. 컴파일되는지, 안 된다면 rustc가 어느 줄을 가리키는지 고르세요.
+  en: |-
+    This program is meant to print how many arguments it got. The type of `args` is not written. Decide whether it compiles, and if not, which line rustc points at.
+code: |
+  use std::env;
+
+  fn main() {
+      let args = env::args().collect();
+
+      println!("{}", args.len());
+  }
+expect:
+  compiles: false
+  error: E0282
+  line: 4
+explain:
+  ko: |-
+    컴파일되지 않습니다. rustc는 4번 줄의 `args`를 가리키며 타입을 알 수 없다고 합니다.
+
+    `collect`는 iterator가 내주는 값을 collection 하나로 모으는 메서드인데, 어떤 collection인지는 정해져 있지 않습니다. `Vec<String>`으로도, `HashSet<String>`으로도, `VecDeque<String>`으로도 모을 수 있습니다. 어느 것인지는 부르는 쪽이 정합니다.
+
+    보통은 변수의 타입이 그 답입니다. 여기서는 `let args =`에 타입이 없고, 뒤에서 `args.len()`을 부르지만 `len`이 있는 collection은 많습니다. 컴파일러는 추측하지 않고 멈춥니다.
+
+    ```rust
+    let args: Vec<String> = env::args().collect();
+    ```
+
+    Rust에서 타입을 적는 일이 드문데 `collect` 앞에서는 자주 적게 되는 이유가 이것입니다. 대부분의 함수는 돌려주는 타입이 하나로 정해져 있습니다. `collect`는 돌려줄 타입을 부르는 쪽에서 받습니다.
+  en: |-
+    It does not compile. rustc points at `args` on line 4 and says it cannot tell the type.
+
+    `collect` gathers what an iterator hands out into one collection, and which collection is left open. It can build a `Vec<String>`, a `HashSet<String>` or a `VecDeque<String>`. The caller chooses.
+
+    Usually the type of the variable is the answer. Here `let args =` has no type, and although `args.len()` is called later, many collections have a `len`. The compiler does not guess. It stops.
+
+    ```rust
+    let args: Vec<String> = env::args().collect();
+    ```
+
+    This is why type annotations, rare elsewhere in Rust, show up so often in front of `collect`. Most functions have one fixed return type. `collect` takes the type to return from its caller.

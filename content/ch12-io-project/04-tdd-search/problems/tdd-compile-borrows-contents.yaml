@@ -1,0 +1,87 @@
+id: tdd-compile-borrows-contents
+kind: compile
+title:
+  ko: 먼저 사라지는 query
+  en: A query that goes away first
+prompt:
+  ko: |-
+    `search`를 부르는 쪽입니다. `query`는 안쪽 블록에서 만들어져 9번 줄 뒤에 사라지고, `results`는 그 뒤 11번 줄에서 쓰입니다. 컴파일되는지, 안 된다면 rustc가 어느 줄을 가리키는지 고르세요.
+  en: |-
+    This is a caller of `search`. `query` is made in the inner block and is gone after line 9, and `results` is used after that, on line 11. Decide whether it compiles, and if not, which line rustc points at.
+code: |
+  fn main() {
+      let contents = String::from("Rust:\nsafe, fast, productive.\nPick three.");
+      let results;
+
+      {
+          let query = String::from("duct");
+          results = search(&query, &contents);
+          println!("searched for {query}");
+      }
+
+      println!("{results:?}");
+  }
+
+  fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
+      let mut results = Vec::new();
+
+      for line in contents.lines() {
+          if line.contains(query) {
+              results.push(line);
+          }
+      }
+
+      results
+  }
+expect:
+  compiles: true
+  stdout: |
+    searched for duct
+    ["safe, fast, productive."]
+explain:
+  ko: |-
+    컴파일되고, 이렇게 출력합니다.
+
+    ```text
+    searched for duct
+    ["safe, fast, productive."]
+    ```
+
+    `query`가 9번 줄에서 사라진 뒤에 `results`를 써도 됩니다. `search`의 signature가 그렇게 말하기 때문입니다.
+
+    ```rust
+    fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str>
+    ```
+
+    반환 타입의 `'a`는 `contents`에만 묶여 있습니다. 컴파일러는 7번 줄을 "`results`는 `contents`를 빌린다"로 읽습니다. `query`를 빌린 것은 호출이 끝나면서 함께 끝납니다. `contents`는 `main`이 끝날 때까지 살아 있으므로 11번 줄은 문제가 없습니다.
+
+    컴파일러는 이 판단을 하면서 `search`의 본문을 보지 않았습니다. signature만 봤습니다. signature를 이렇게 바꾸면 본문은 한 글자도 바뀌지 않았는데 이 `main`이 컴파일되지 않습니다.
+
+    ```rust
+    fn search<'a>(query: &'a str, contents: &'a str) -> Vec<&'a str>
+    ```
+
+    이제 signature는 "결과가 `query`도 빌릴 수 있다"고 말하고, 컴파일러는 9번 줄에서 `query`가 사라질 때 `results`가 아직 그것을 빌리고 있다고 봅니다(`E0597`). lifetime을 필요한 인자에만 붙이는 것은 부르는 쪽이 할 수 있는 일을 넓혀 줍니다.
+  en: |-
+    It compiles and prints this.
+
+    ```text
+    searched for duct
+    ["safe, fast, productive."]
+    ```
+
+    Using `results` after `query` is gone on line 9 is fine, because the signature of `search` says so.
+
+    ```rust
+    fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str>
+    ```
+
+    The `'a` of the return type is tied to `contents` only. The compiler reads line 7 as "`results` borrows from `contents`". The borrow of `query` ends when the call ends. `contents` lives until `main` ends, so line 11 is fine.
+
+    The compiler made this decision without looking at the body of `search`. It looked at the signature only. With the signature changed like this, and not one character of the body changed, this `main` does not compile.
+
+    ```rust
+    fn search<'a>(query: &'a str, contents: &'a str) -> Vec<&'a str>
+    ```
+
+    Now the signature says "the result may borrow from `query` too", and the compiler sees `results` still borrowing `query` when it goes away on line 9 (`E0597`). Putting a lifetime only on the parameters that need it widens what callers can do.

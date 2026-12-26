@@ -1,0 +1,92 @@
+id: tdd-tests-edge
+kind: tests
+title:
+  ko: 경계의 입력 네 가지
+  en: Four inputs at the edges
+prompt:
+  ko: |-
+    `search`는 Book의 구현 그대로입니다. 리뷰어가 경계의 입력을 확인하는 테스트를 더했습니다. `cargo test`를 실행하면 각 테스트가 통과하는지 실패하는지 고르세요.
+  en: |-
+    `search` is exactly the Book's implementation. A reviewer added tests for inputs at the edges. Decide whether each test passes or fails under `cargo test`.
+code: |
+  pub fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
+      let mut results = Vec::new();
+
+      for line in contents.lines() {
+          if line.contains(query) {
+              results.push(line);
+          }
+      }
+
+      results
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      const CONTENTS: &str = "\
+  Rust:
+  safe, fast, productive.
+  Pick three.";
+
+      #[test]
+      fn one_result() {
+          assert_eq!(vec!["safe, fast, productive."], search("duct", CONTENTS));
+      }
+
+      #[test]
+      fn empty_query_finds_nothing() {
+          assert!(search("", CONTENTS).is_empty());
+      }
+
+      #[test]
+      fn query_across_two_lines() {
+          assert!(search("Rust:\nsafe", CONTENTS).is_empty());
+      }
+
+      #[test]
+      fn last_line_with_line_break() {
+          assert_eq!(vec!["Pick three."], search("three.", "Rust:\nPick three.\n"));
+      }
+  }
+expect:
+  - test: tests::one_result
+    outcome: pass
+  - test: tests::empty_query_finds_nothing
+    outcome: fail
+  - test: tests::query_across_two_lines
+    outcome: pass
+  - test: tests::last_line_with_line_break
+    outcome: pass
+explain:
+  ko: |-
+    | 테스트 | 결과 | 이유 |
+    |---|---|---|
+    | `one_result` | 통과 | `productive` 안에 `duct`가 있다 |
+    | `empty_query_finds_nothing` | **실패** | 빈 문자열은 모든 문자열에 들어 있다 |
+    | `query_across_two_lines` | 통과 | 어느 줄에도 줄바꿈이 들어 있지 않다 |
+    | `last_line_with_line_break` | 통과 | `lines()`는 줄 끝의 `\n`을 빼고 준다 |
+
+    **빈 검색어.** `"abc".contains("")`는 `true`입니다. 빈 문자열은 어떤 문자열에도 "들어 있습니다". 그래서 `search("", CONTENTS)`는 세 줄을 모두 돌려줍니다. 테스트는 아무것도 찾지 않기를 기대했습니다.
+
+    이 실패에서 어느 쪽이 틀렸는지는 코드가 정해 주지 않습니다. 빈 검색어가 모든 줄과 일치하는 것은 진짜 `grep ''`의 동작이기도 합니다. `minigrep ""`가 파일 전체를 출력하는 것이 맞는지, 에러로 거절해야 하는지는 **요구사항**이 정합니다. 테스트를 쓰면서 그 질문이 처음으로 드러났습니다. 이것이 경계의 입력에 테스트를 쓰는 이유입니다. 구현을 고치든 테스트의 기대를 고치든, 결정이 코드에 남습니다.
+
+    **여러 줄에 걸친 검색어.** `lines()`가 내주는 줄에는 `\n`이 없습니다. 그래서 `\n`이 들어 있는 검색어는 어느 줄과도 일치하지 않습니다. 이 도구는 한 줄 안에서만 찾습니다.
+
+    **마지막 줄.** `"Rust:\nPick three.\n"`을 `lines()`로 나누면 `Rust:`와 `Pick three.` 둘입니다. 끝의 `\n` 뒤에 빈 줄이 하나 더 생기지 않고, `Pick three.`에 `\n`이 붙어 나오지도 않습니다. 결과는 `"Pick three."`와 정확히 같습니다.
+  en: |-
+    | Test | Result | Why |
+    |---|---|---|
+    | `one_result` | passes | `duct` is inside `productive` |
+    | `empty_query_finds_nothing` | **fails** | the empty string is inside every string |
+    | `query_across_two_lines` | passes | no line contains a line break |
+    | `last_line_with_line_break` | passes | `lines()` gives each line without its `\n` |
+
+    **The empty search word.** `"abc".contains("")` is `true`. The empty string is "inside" any string. So `search("", CONTENTS)` returns all three lines. The test expected it to find nothing.
+
+    The code does not settle which side of this failure is wrong. An empty pattern matching every line is also what the real `grep ''` does. Whether `minigrep ""` should print the whole file or be refused with an error is decided by **the requirements**. Writing the test is what brought the question up for the first time. That is the reason to write tests for edge inputs: whether the implementation or the expectation gets changed, the decision ends up recorded in code.
+
+    **A search word across lines.** The lines `lines()` hands out have no `\n`. So a search word with a `\n` in it matches no line. This tool searches within one line only.
+
+    **The last line.** Splitting `"Rust:\nPick three.\n"` with `lines()` gives two lines, `Rust:` and `Pick three.`. No extra empty line appears after the final `\n`, and `Pick three.` does not come with a `\n` attached. The result equals `"Pick three."` exactly.

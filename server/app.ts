@@ -24,6 +24,7 @@ import {
   check,
   packageOf,
   rubricOf,
+  runProgram,
   runRust,
   runTests,
   statusFromGrade,
@@ -51,6 +52,13 @@ const AnswerSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('tests'),
     outcomes: z.record(z.string().max(400), z.enum(['pass', 'fail', 'skip'])),
+    reason: z.string().max(4_000).optional(),
+  }),
+  z.object({
+    kind: z.literal('cli'),
+    stdout: z.string().max(10_000),
+    stderr: z.enum(['none', 'message', 'panic']),
+    exit: z.number().int().min(0).max(255),
     reason: z.string().max(4_000).optional(),
   }),
   z.object({
@@ -310,7 +318,10 @@ export function createApp({ content, facts, ports }: AppDeps): Hono {
     const { locale } = await body(c.req, z.object({ locale: LocaleSchema }));
     const state = requireState(def.id);
     const { answer } = state;
-    if ((answer.kind !== 'compile' && answer.kind !== 'panic' && answer.kind !== 'tests') || !answer.reason?.trim())
+    if (
+      (answer.kind !== 'compile' && answer.kind !== 'panic' && answer.kind !== 'tests' && answer.kind !== 'cli') ||
+      !answer.reason?.trim()
+    )
       throw new HttpError(400, 'this answer has no written reason');
     const feedback = await reasonFeedback(def, problemFacts, answer, locale, facts.rustc);
     const next: ProblemState = { ...state, reasonFeedback: feedback };
@@ -325,10 +336,21 @@ export function createApp({ content, facts, ports }: AppDeps): Hono {
   });
 
   api.post('/run', async (c) => {
-    const { code, test } = await body(
+    const { code, test, command } = await body(
       c.req,
-      z.object({ code: z.string().min(1).max(20_000), test: z.boolean().optional() }),
+      z.object({
+        code: z.string().min(1).max(20_000),
+        test: z.boolean().optional(),
+        // The learner's own program, started without a shell: the words are passed as they are.
+        command: z
+          .object({
+            args: z.array(z.string().max(200)).max(16),
+            env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().max(200)),
+          })
+          .optional(),
+      }),
     );
+    if (command) return c.json(await runProgram(code, command));
     if (!test) return c.json(await runRust(code));
     const { results: _results, ...run } = await runTests(packageOf({ code }));
     return c.json(run);

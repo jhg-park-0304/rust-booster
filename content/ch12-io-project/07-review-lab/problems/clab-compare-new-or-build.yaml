@@ -1,0 +1,168 @@
+id: clab-compare-new-or-build
+kind: compare
+title:
+  ko: 인자가 모자랄 때
+  en: When arguments are missing
+prompt:
+  ko: |-
+    두 프로그램은 인자가 맞게 주어지면 똑같이 출력합니다. 아래의 실행이 그 예입니다. 다른 것은 인자가 모자랄 때입니다.
+
+    요구사항은 다음과 같습니다.
+
+    - 이 도구는 Rust를 모르는 사람들이 터미널과 shell script에서 씁니다. 인자를 빠뜨리는 것은 흔한 **사용자의 실수**입니다.
+    - 팀의 script는 exit code를 봅니다. 1은 "사용법이 틀렸다, 고쳐서 다시 실행하라"이고, 101은 "도구가 죽었다"로 보고 자동으로 버그 신고를 엽니다.
+    - 인자를 해석하는 코드에는 unit test를 붙일 예정입니다. 인자가 모자란 경우도 테스트합니다.
+
+    이 요구사항에 맞는 쪽을 고르고 이유를 쓰세요.
+  en: |-
+    The two programs print exactly the same when the arguments are right. The run below is an example. They differ when arguments are missing.
+
+    The requirements are:
+
+    - This tool is used from the terminal and from shell scripts by people who do not know Rust. Leaving out an argument is a common **mistake by the user.**
+    - The team's scripts look at the exit code. 1 means "wrong usage, fix it and run again". 101 is read as "the tool crashed" and opens a bug report automatically.
+    - The code that interprets the arguments is going to get unit tests, including one for missing arguments.
+
+    Pick the one that fits these requirements and say why.
+variants:
+  - id: A
+    code: |
+      use std::env;
+
+      fn main() {
+          let args: Vec<String> = env::args().collect();
+
+          let config = Config::new(&args);
+
+          println!("Searching for {}", config.query);
+          println!("In file {}", config.file_path);
+      }
+
+      struct Config {
+          query: String,
+          file_path: String,
+      }
+
+      impl Config {
+          fn new(args: &[String]) -> Config {
+              if args.len() < 3 {
+                  panic!("not enough arguments");
+              }
+
+              let query = args[1].clone();
+              let file_path = args[2].clone();
+
+              Config { query, file_path }
+          }
+      }
+  - id: B
+    code: |
+      use std::env;
+      use std::process;
+
+      fn main() {
+          let args: Vec<String> = env::args().collect();
+
+          let config = Config::build(&args).unwrap_or_else(|err| {
+              eprintln!("Problem parsing arguments: {err}");
+              process::exit(1);
+          });
+
+          println!("Searching for {}", config.query);
+          println!("In file {}", config.file_path);
+      }
+
+      struct Config {
+          query: String,
+          file_path: String,
+      }
+
+      impl Config {
+          fn build(args: &[String]) -> Result<Config, &'static str> {
+              if args.len() < 3 {
+                  return Err("not enough arguments");
+              }
+
+              let query = args[1].clone();
+              let file_path = args[2].clone();
+
+              Ok(Config { query, file_path })
+          }
+      }
+run:
+  args: [needle, haystack.txt]
+expect:
+  stdout: |
+    Searching for needle
+    In file haystack.txt
+best: B
+rubric:
+  - id: user-mistake-is-not-a-bug
+    point:
+      ko: |-
+        panic은 "프로그램에 버그가 있다"는 신호다. 인자를 빠뜨린 것은 프로그램의 버그가 아니라 사용자의 실수이고, 요구사항도 그렇게 말한다. A는 사용자의 실수에 panic으로 답한다. B는 실패를 `Result`라는 값으로 돌려주고 `main`이 그것을 평범한 에러로 처리한다.
+      en: |-
+        A panic signals "there is a bug in the program". A missing argument is not a bug in the program but a mistake by the user, and the requirements say so. A answers a user's mistake with a panic. B returns the failure as a value, a `Result`, and `main` treats it as an ordinary error.
+  - id: exit-code-101-versus-1
+    point:
+      ko: |-
+        A는 인자 없이 실행하면 exit code 101로 끝난다. 팀의 script는 101을 "도구가 죽었다"로 읽고 버그 신고를 연다. 사용자가 인자를 빠뜨릴 때마다 가짜 신고가 생긴다. B는 `process::exit(1)`로 끝나서 script가 "사용법이 틀렸다"로 읽는다.
+      en: |-
+        Run with no arguments, A ends with exit code 101. The team's scripts read 101 as "the tool crashed" and open a bug report. Every forgotten argument makes a false report. B ends through `process::exit(1)`, which the scripts read as "wrong usage".
+  - id: panic-message-is-for-programmers
+    point:
+      ko: |-
+        A가 내는 출력은 `thread 'main' panicked at src/main.rs:20:13:`으로 시작하고 `note: run with RUST_BACKTRACE=1 ...`으로 끝난다. Rust를 모르는 사용자에게 필요한 것은 가운데 한 줄뿐이고, 나머지는 소스 파일의 위치와 디버깅 안내다. B는 `Problem parsing arguments: not enough arguments` 한 줄만 낸다.
+      en: |-
+        A's output begins with `thread 'main' panicked at src/main.rs:20:13:` and ends with `note: run with RUST_BACKTRACE=1 ...`. A user who does not know Rust needs only the one line in the middle. The rest is a position in a source file and debugging advice. B prints one line, `Problem parsing arguments: not enough arguments`.
+  - id: result-can-be-tested
+    point:
+      ko: |-
+        B의 `build`는 `Err`을 돌려주므로 테스트가 `assert!(Config::build(&args).is_err())`처럼 값을 확인하면 된다. A의 `new`를 테스트하려면 `#[should_panic]`이 필요하고, 그 테스트는 다른 이유로 panic해도 통과한다. `Result`는 호출한 쪽이 무엇을 할지 고르게 해 준다. 테스트는 확인하고, `main`은 메시지를 내고 끝낸다.
+      en: |-
+        B's `build` returns an `Err`, so a test just checks the value, as in `assert!(Config::build(&args).is_err())`. Testing A's `new` needs `#[should_panic]`, and such a test also passes when the panic has another cause. A `Result` lets the caller choose what to do: the test checks it, `main` prints a message and ends.
+  - id: name-new-promises-success
+    core: false
+    point:
+      ko: |-
+        이름도 다르다. Rust에서 `new`는 실패하지 않는 생성자에 쓰는 관례다. 실패할 수 있는 생성자를 `new`라고 부르면 호출하는 사람이 실패를 예상하지 못한다. `build`와 `Result`라는 return type은 실패할 수 있다는 것을 signature에서 말한다.
+      en: |-
+        The name differs as well. In Rust, `new` is by convention a constructor that does not fail. Calling a fallible constructor `new` leaves callers not expecting failure. The name `build` and the `Result` return type say in the signature that it can fail.
+  - id: stderr-for-the-message
+    core: false
+    point:
+      ko: |-
+        두 쪽 모두 메시지는 stderr로 간다. panic 메시지도 stderr에 쓰이기 때문이다. 그래서 통로는 둘을 가르는 이유가 아니다. 갈리는 것은 exit code와 메시지의 모양이다.
+      en: |-
+        In both, the message goes to stderr, because a panic message is written to stderr too. So the channel is not what separates the two. The exit code and the shape of the message are.
+explain:
+  ko: |-
+    **B가 맞습니다.** 인자 없이 실행했을 때 두 프로그램이 남기는 것을 나란히 놓으면 차이가 보입니다.
+
+    | | A (`new`, panic) | B (`build`, `Result`) |
+    |---|---|---|
+    | stdout | 없음 | 없음 |
+    | stderr | `thread 'main' panicked at src/main.rs:20:13:`, `not enough arguments`, `note: run with ...` | `Problem parsing arguments: not enough arguments` |
+    | exit code | 101 | 1 |
+    | 테스트하는 방법 | `#[should_panic]` | `assert!(... .is_err())` |
+
+    요구사항 셋이 각각 한 줄씩 가릅니다. Rust를 모르는 사용자에게는 stderr의 모양이, 팀의 script에는 exit code가, unit test에는 return type이 중요합니다.
+
+    판단의 기준은 9장에서 본 것과 같습니다. **호출한 쪽이 고칠 수 있는 실패는 `Result`, 프로그램의 버그는 panic.** 인자를 빠뜨린 것은 사용자가 다시 실행하면 고쳐지는 실패입니다.
+
+    A가 언제나 틀린 것은 아닙니다. 혼자 쓰는 일회용 script나 예제 코드라면 panic으로 충분합니다. Book도 12.3의 첫 단계에서 A처럼 쓰고, 메시지를 다듬는 다음 단계에서 B로 바꿉니다. 이 문제에서 B를 고르게 하는 것은 요구사항입니다.
+  en: |-
+    **B is right.** Put side by side what the two programs leave after a run with no arguments, and the difference shows.
+
+    | | A (`new`, panic) | B (`build`, `Result`) |
+    |---|---|---|
+    | stdout | nothing | nothing |
+    | stderr | `thread 'main' panicked at src/main.rs:20:13:`, `not enough arguments`, `note: run with ...` | `Problem parsing arguments: not enough arguments` |
+    | exit code | 101 | 1 |
+    | How to test it | `#[should_panic]` | `assert!(... .is_err())` |
+
+    Each of the three requirements decides one row. To a user who does not know Rust the shape of stderr matters, to the team's scripts the exit code, to a unit test the return type.
+
+    The test is the one from chapter 9. **A failure the caller can fix is a `Result`; a bug in the program is a panic.** A missing argument is a failure the user fixes by running again.
+
+    A is not always wrong. For a throwaway script used by one person, or for example code, a panic is enough. The Book also writes it like A in the first step of 12.3, and changes to B in the next step, which improves the message. What makes B the choice here is the requirements.

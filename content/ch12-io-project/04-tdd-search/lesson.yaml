@@ -1,0 +1,14 @@
+id: ch12-tdd-search
+title:
+  ko: 실패하는 테스트부터 쓰는 search
+  en: "search, starting from a failing test"
+book:
+  section: "12.4"
+  url: https://doc.rust-lang.org/book/ch12-04-testing-the-librarys-functionality.html
+probes:
+  - tdd-probe-lifetime
+problems:
+  - tdd-tests-first-attempt
+  - tdd-compile-borrows-contents
+  - tdd-tests-edge
+  - tdd-fix-all-matches

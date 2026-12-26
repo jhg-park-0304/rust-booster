@@ -1,0 +1,91 @@
+id: tdd-probe-lifetime
+kind: compile
+test: true
+title:
+  ko: 줄을 돌려주는 search
+  en: A search that returns lines
+prompt:
+  ko: |-
+    `src/lib.rs`에 `search`와 그 테스트를 썼습니다. `search`는 `contents`에서 `query`가 들어 있는 줄을 모아 돌려줍니다. `cargo test`로 빌드했을 때 컴파일되는지, 안 된다면 rustc가 어느 줄을 가리키는지 고르세요.
+  en: |-
+    `search` and its test are in `src/lib.rs`. `search` collects the lines of `contents` that contain `query` and returns them. Decide whether it compiles when built by `cargo test`, and if not, which line rustc points at.
+notes:
+  ko: |-
+    - `contents.lines()`는 문자열을 한 줄씩 `&str`로 내줍니다.
+    - 테스트 안의 `"\`는 여는 따옴표 바로 뒤의 줄바꿈을 문자열에 넣지 않습니다. `contents`는 `Rust:`로 시작하는 세 줄입니다.
+  en: |-
+    - `contents.lines()` hands out the string one line at a time, as `&str`s.
+    - The `"\` in the test keeps the line break right after the opening quote out of the string. `contents` is three lines, starting with `Rust:`.
+code: |
+  pub fn search(query: &str, contents: &str) -> Vec<&str> {
+      let mut results = Vec::new();
+
+      for line in contents.lines() {
+          if line.contains(query) {
+              results.push(line);
+          }
+      }
+
+      results
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      #[test]
+      fn one_result() {
+          let query = "duct";
+          let contents = "\
+  Rust:
+  safe, fast, productive.
+  Pick three.";
+
+          assert_eq!(vec!["safe, fast, productive."], search(query, contents));
+      }
+  }
+expect:
+  compiles: false
+  error: E0106
+  line: 1
+explain:
+  ko: |-
+    컴파일되지 않습니다. rustc는 1번 줄의 반환 타입 `Vec<&str>` 안의 `&`를 가리키며 lifetime이 빠졌다고 합니다.
+
+    본문에는 잘못이 없습니다. 문제는 signature입니다. 이 함수는 참조를 돌려주는데, 참조 인자가 `query`와 `contents` 둘입니다. 컴파일러는 돌려주는 참조가 둘 중 어느 것을 빌린 것인지 signature만 보고 알아야 합니다. 본문을 읽고 추측하지 않습니다.
+
+    ```rust
+    pub fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
+    ```
+
+    `'a`를 `contents`와 반환 타입에 붙입니다. "돌려주는 줄들은 `contents`를 빌린 것"이라는 뜻입니다. 본문이 실제로 하는 일과 맞습니다. `results`에 들어가는 `line`은 `contents.lines()`가 준 것입니다.
+
+    rustc가 이 에러와 함께 제안하는 수정은 조금 다릅니다.
+
+    ```text
+    pub fn search<'a>(query: &'a str, contents: &'a str) -> Vec<&'a str> {
+    ```
+
+    둘 다에 `'a`를 붙이는 것입니다. 이렇게 해도 컴파일은 됩니다. 하지만 "결과는 `query`도 빌린다"고 말하게 되고, 부르는 쪽은 결과를 쓰는 동안 `query`도 살려 둬야 합니다. 사실과 다른 제약입니다. 컴파일러는 본문을 보지 않고 제안했습니다. 어느 인자에 붙일지는 함수가 무엇을 하는지 아는 사람이 정합니다.
+
+    테스트는 한 번도 실행되지 않았습니다. 컴파일 에러는 TDD의 "실패하는 테스트"가 아닙니다.
+  en: |-
+    It does not compile. rustc points at the `&` inside the return type `Vec<&str>` on line 1 and says a lifetime is missing.
+
+    Nothing is wrong with the body. The problem is the signature. This function returns references, and it has two reference parameters, `query` and `contents`. The compiler has to know from the signature alone which of them a returned reference borrows from. It does not read the body and guess.
+
+    ```rust
+    pub fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
+    ```
+
+    `'a` goes on `contents` and on the return type. It says "the lines returned are borrowed from `contents`", which matches what the body does: the `line` pushed into `results` came from `contents.lines()`.
+
+    The fix rustc suggests with this error is slightly different.
+
+    ```text
+    pub fn search<'a>(query: &'a str, contents: &'a str) -> Vec<&'a str> {
+    ```
+
+    It puts `'a` on both. That compiles too. But it says "the result borrows from `query` as well", and the caller then has to keep `query` alive for as long as the result is used. That is a constraint that is not true. The compiler made the suggestion without looking at the body. Which parameter gets the lifetime is decided by someone who knows what the function does.
+
+    The test never ran. A compile error is not the "failing test" of TDD.

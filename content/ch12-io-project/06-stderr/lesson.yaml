@@ -1,0 +1,14 @@
+id: ch12-stderr
+title:
+  ko: 결과는 stdout, 에러는 stderr
+  en: Results to stdout, errors to stderr
+book:
+  section: "12.6"
+  url: https://doc.rust-lang.org/book/ch12-06-writing-to-stderr-instead-of-stdout.html
+probes:
+  - err-probe-redirect
+problems:
+  - err-cli-chatter
+  - err-cli-main-result
+  - err-cli-exit-zero
+  - err-fix-streams

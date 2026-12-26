@@ -1,0 +1,67 @@
+id: arg-cli-quoted
+kind: cli
+title:
+  ko: 따옴표와 남는 인자
+  en: Quotes and a spare argument
+prompt:
+  ko: |-
+    받은 인자의 개수를 출력하고, 사용자가 준 인자를 하나씩 대괄호에 넣어 출력하는 프로그램입니다. 아래 명령의 결과 세 가지를 예측하세요.
+  en: |-
+    This program prints how many arguments it got, then prints each argument the user gave inside square brackets. Predict the three results of the command below.
+notes:
+  ko: |-
+    - `&args[1..]`은 두 번째 칸부터 끝까지를 가리키는 slice입니다.
+  en: |-
+    - `&args[1..]` is a slice from the second slot to the end.
+code: |
+  use std::env;
+
+  fn main() {
+      let args: Vec<String> = env::args().collect();
+
+      println!("{} arguments", args.len());
+      for arg in &args[1..] {
+          println!("[{arg}]");
+      }
+  }
+run:
+  args: ["safe, fast", poem.txt, extra]
+expect:
+  stdout: |
+    4 arguments
+    [safe, fast]
+    [poem.txt]
+    [extra]
+  stderr: none
+  exit: 0
+explain:
+  ko: |-
+    ```text
+    4 arguments
+    [safe, fast]
+    [poem.txt]
+    [extra]
+    ```
+
+    stderr에는 아무것도 없고 exit code는 0입니다.
+
+    **개수는 4입니다.** 사용자가 준 것은 셋이지만 `args[0]`에 프로그램 경로가 있습니다. `args.len()`으로 인자가 충분한지 확인할 때는 이 한 칸을 더해서 세야 합니다. 사용자 인자 둘이 필요하면 `args.len() < 3`이 "부족하다"입니다.
+
+    **`"safe, fast"`는 한 칸입니다.** 명령을 단어로 나누는 것은 프로그램이 아니라 shell입니다. Shell은 공백에서 나누되, 따옴표로 묶인 부분은 나누지 않고 따옴표를 떼어 낸 뒤 넘겨줍니다. 프로그램이 받은 값에는 따옴표가 없습니다.
+
+    **`extra`는 에러가 아닙니다.** 인자가 많다고 해서 저절로 실패하지 않습니다. `args[1]`과 `args[2]`만 읽는 프로그램은 세 번째 인자를 조용히 무시합니다. 따옴표를 빼먹어 `safe,`와 `fast`가 두 칸으로 나뉘었을 때도 마찬가지입니다. 프로그램은 `safe,`를 검색어로, `fast`를 파일 경로로 읽고 계속 갑니다.
+  en: |-
+    ```text
+    4 arguments
+    [safe, fast]
+    [poem.txt]
+    [extra]
+    ```
+
+    Nothing on stderr, exit code 0.
+
+    **The count is 4.** The user gave three, and `args[0]` holds the program path. When `args.len()` is used to check that there are enough arguments, that extra slot has to be counted. If two user arguments are needed, "not enough" is `args.len() < 3`.
+
+    **`"safe, fast"` is one slot.** The shell, not the program, splits the command into words. It splits at spaces, leaves a quoted part whole, and removes the quotes before handing it over. The value the program gets has no quotes in it.
+
+    **`extra` is not an error.** Too many arguments do not fail by themselves. A program that reads only `args[1]` and `args[2]` silently ignores a third. The same happens when the quotes are forgotten and `safe,` and `fast` become two slots: the program takes `safe,` as the search word and `fast` as the file path, and carries on.

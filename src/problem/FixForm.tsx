@@ -7,6 +7,7 @@ import { Terminal } from '../components/Terminal.tsx';
 import { useApp } from '../state.tsx';
 import { CrateBrowser } from './CrateBrowser.tsx';
 import type { FormProps } from './ProblemView.tsx';
+import { RunView } from './RunView.tsx';
 
 export function FixForm({ problem, step, busy, onSubmit }: FormProps<FixProblem>) {
   const { t } = useApp();
@@ -22,13 +23,14 @@ export function FixForm({ problem, step, busy, onSubmit }: FormProps<FixProblem>
     if (!run.compiled) message = t('fixCompileFailed');
     else if (run.timedOut) message = t('timedOut');
     else if (run.panicked) message = t('fixPanicked');
-    else if (!detail.stdoutMatches) message = t(problem.test ? 'fixTestsFailed' : 'fixWrongOutput');
+    else if (!detail.stdoutMatches)
+      message = t(problem.test ? 'fixTestsFailed' : problem.runs ? 'fixRunsWrong' : 'fixWrongOutput');
     else message = t(problem.test ? 'fixTestViolations' : 'fixViolations');
   }
 
   return (
     <>
-      <div className="fix-grid" data-crate={problem.files ? '' : undefined}>
+      <div className="fix-grid" data-crate={problem.files || problem.runs ? '' : undefined}>
         <div>
           {problem.files && problem.edit ? (
             <CrateBrowser
@@ -42,7 +44,17 @@ export function FixForm({ problem, step, busy, onSubmit }: FormProps<FixProblem>
           )}
         </div>
         <div className="fix-side">
-          {problem.test ? (
+          {problem.runs ? (
+            <div className="constraints">
+              <h3>{t('goal')}</h3>
+              <p>{t('fixRunsGoal')}</p>
+              <div className="run-list">
+                {problem.runs.map((run) => (
+                  <RunView key={run.command} {...run} />
+                ))}
+              </div>
+            </div>
+          ) : problem.test ? (
             <div className="constraints">
               <h3>{t('goal')}</h3>
               <p>
@@ -106,6 +118,21 @@ export function FixForm({ problem, step, busy, onSubmit }: FormProps<FixProblem>
             <Terminal label={t('compileError')} tone="error">
               {detail.run.rendered}
             </Terminal>
+          ) : detail.runs ? (
+            <div className="run-list">
+              {detail.runs
+                .filter((run) => !run.ok)
+                .map((run) => (
+                  <RunView
+                    key={run.command}
+                    command={run.command}
+                    stdout={run.timedOut ? t('timedOut') : run.stdout}
+                    stderr={run.stderr}
+                    exit={run.exit}
+                    tone="error"
+                  />
+                ))}
+            </div>
           ) : detail.run.tests ? (
             <Terminal label="$ cargo test" tone={detail.stdoutMatches ? 'ok' : 'error'}>
               {detail.run.timedOut ? t('testsTimedOut') : detail.run.stdout || t('noOutput')}

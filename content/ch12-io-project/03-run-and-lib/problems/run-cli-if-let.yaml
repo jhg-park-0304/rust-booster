@@ -1,0 +1,119 @@
+id: run-cli-if-let
+kind: cli
+title:
+  ko: run이 돌려준 에러
+  en: The error that run returned
+prompt:
+  ko: |-
+    `main`이 `run`의 결과를 `if let`으로 받습니다. `run`은 파일이 비어 있으면 에러를 돌려줍니다. `empty.txt`는 내용이 없는 파일입니다. 이 실행의 결과 세 가지를 예측하세요.
+  en: |-
+    `main` receives the result of `run` with `if let`. `run` returns an error when the file is empty. `empty.txt` is a file with nothing in it. Predict the three results of this run.
+notes:
+  ko: |-
+    - `"...".into()`는 문자열을 `Box<dyn Error>`로 바꿉니다. `{e}`로 출력하면 그 문자열이 그대로 나옵니다.
+  en: |-
+    - `"...".into()` turns the string into a `Box<dyn Error>`. Printed with `{e}`, it comes out as that same string.
+files:
+  - path: src/main.rs
+    code: |
+      use std::env;
+      use std::error::Error;
+      use std::fs;
+      use std::process;
+
+      fn main() {
+          let args: Vec<String> = env::args().collect();
+
+          let config = Config::build(&args).unwrap_or_else(|err| {
+              println!("Problem parsing arguments: {err}");
+              process::exit(1);
+          });
+
+          println!("Searching for {}", config.query);
+
+          if let Err(e) = run(config) {
+              println!("Application error: {e}");
+              process::exit(1);
+          }
+
+          println!("Done");
+      }
+
+      fn run(config: Config) -> Result<(), Box<dyn Error>> {
+          let contents = fs::read_to_string(config.file_path)?;
+
+          if contents.is_empty() {
+              return Err("the file is empty".into());
+          }
+
+          println!("With text:\n{contents}");
+
+          Ok(())
+      }
+
+      struct Config {
+          query: String,
+          file_path: String,
+      }
+
+      impl Config {
+          fn build(args: &[String]) -> Result<Config, &'static str> {
+              if args.len() < 3 {
+                  return Err("not enough arguments");
+              }
+
+              let query = args[1].clone();
+              let file_path = args[2].clone();
+
+              Ok(Config { query, file_path })
+          }
+      }
+  - path: empty.txt
+    code: ""
+run:
+  args: [the, empty.txt]
+expect:
+  stdout: |
+    Searching for the
+    Application error: the file is empty
+  stderr: none
+  exit: 1
+explain:
+  ko: |-
+    ```text
+    Searching for the
+    Application error: the file is empty
+    ```
+
+    stderr에는 아무것도 없고 exit code는 1입니다.
+
+    | 줄 | 일어나는 일 |
+    |---|---|
+    | 14 | `Searching for the`를 출력한다 |
+    | 25 | `empty.txt`는 있는 파일이다. `read_to_string`이 `Ok("")`를 돌려주고 `?`는 그냥 지나간다 |
+    | 27~28 | 내용이 비어 있으므로 `Err`을 돌려주며 `run`이 끝난다. 31번 줄은 실행되지 않는다 |
+    | 16 | `if let Err(e)`가 그 에러를 받는다 |
+    | 17~18 | 메시지를 출력하고 `process::exit(1)`로 끝낸다 |
+
+    `Done`은 출력되지 않습니다. `process::exit(1)`은 `if` 블록만 끝내는 것이 아니라 프로그램을 끝냅니다. 21번 줄은 `run`이 `Ok`를 돌려준 경우에만 실행됩니다.
+
+    `run` 안에서 실패가 생기는 자리는 둘입니다. 25번 줄의 `?`는 `io::Error`를, 28번 줄은 문자열로 만든 에러를 돌려줍니다. 종류가 다른 두 에러가 같은 반환 타입 `Box<dyn Error>`로 나가고, `main`은 둘을 구별하지 않고 같은 방식으로 처리합니다. 에러를 알리는 코드가 `main`의 한 곳에 모였습니다.
+  en: |-
+    ```text
+    Searching for the
+    Application error: the file is empty
+    ```
+
+    Nothing on stderr, exit code 1.
+
+    | Line | What happens |
+    |---|---|
+    | 14 | prints `Searching for the` |
+    | 25 | `empty.txt` exists. `read_to_string` returns `Ok("")` and `?` lets it through |
+    | 27–28 | the content is empty, so `run` ends by returning an `Err`. Line 31 does not run |
+    | 16 | `if let Err(e)` receives that error |
+    | 17–18 | prints the message and ends with `process::exit(1)` |
+
+    `Done` is not printed. `process::exit(1)` does not end only the `if` block. It ends the program. Line 21 runs only when `run` returned `Ok`.
+
+    Failure can arise in two places inside `run`. The `?` on line 25 returns an `io::Error`, and line 28 returns an error made from a string. Two errors of different kinds leave through the same return type, `Box<dyn Error>`, and `main` handles both the same way without telling them apart. The code that reports errors is now in one place, in `main`.

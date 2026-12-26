@@ -1,0 +1,250 @@
+id: err-fix-streams
+kind: fix
+title:
+  ko: 통로와 exit code 바로잡기
+  en: Fix the channels and the exit code
+prompt:
+  ko: |-
+    이 `minigrep`은 에러 메시지를 stdout에 쓰고, 파일을 읽지 못했을 때는 exit code 0으로 끝납니다.
+
+    `src/main.rs`를 고쳐서 아래 세 실행이 모두 목표대로 동작하게 하세요. 검색 결과는 stdout에만, 에러 메시지는 stderr에만 나와야 하고, 실패한 실행은 exit code 1로 끝나야 합니다.
+  en: |-
+    This `minigrep` writes its error messages to stdout, and ends with exit code 0 when it cannot read the file.
+
+    Change `src/main.rs` so that all three runs below behave as required. Search results must go to stdout only, error messages to stderr only, and a failed run must end with exit code 1.
+files:
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "minigrep"
+      version = "0.1.0"
+      edition = "2024"
+  - path: src/main.rs
+    code: |
+      use std::env;
+      use std::error::Error;
+      use std::fs;
+      use std::process;
+
+      use minigrep::{search, search_case_insensitive};
+
+      fn main() {
+          let args: Vec<String> = env::args().collect();
+
+          let config = Config::build(&args).unwrap_or_else(|err| {
+              println!("Problem parsing arguments: {err}");
+              process::exit(1);
+          });
+
+          if let Err(e) = run(config) {
+              println!("Application error: {e}");
+          }
+      }
+
+      pub struct Config {
+          pub query: String,
+          pub file_path: String,
+          pub ignore_case: bool,
+      }
+
+      impl Config {
+          fn build(args: &[String]) -> Result<Config, &'static str> {
+              if args.len() < 3 {
+                  return Err("not enough arguments");
+              }
+
+              let query = args[1].clone();
+              let file_path = args[2].clone();
+
+              let ignore_case = env::var("IGNORE_CASE").is_ok();
+
+              Ok(Config {
+                  query,
+                  file_path,
+                  ignore_case,
+              })
+          }
+      }
+
+      fn run(config: Config) -> Result<(), Box<dyn Error>> {
+          let contents = fs::read_to_string(config.file_path)?;
+
+          let results = if config.ignore_case {
+              search_case_insensitive(&config.query, &contents)
+          } else {
+              search(&config.query, &contents)
+          };
+
+          for line in results {
+              println!("{line}");
+          }
+
+          Ok(())
+      }
+  - path: src/lib.rs
+    code: |
+      pub fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
+          let mut results = Vec::new();
+
+          for line in contents.lines() {
+              if line.contains(query) {
+                  results.push(line);
+              }
+          }
+
+          results
+      }
+
+      pub fn search_case_insensitive<'a>(
+          query: &str,
+          contents: &'a str,
+      ) -> Vec<&'a str> {
+          let query = query.to_lowercase();
+          let mut results = Vec::new();
+
+          for line in contents.lines() {
+              if line.to_lowercase().contains(&query) {
+                  results.push(line);
+              }
+          }
+
+          results
+      }
+  - path: poem.txt
+    code: |
+      I'm nobody! Who are you?
+      Are you nobody, too?
+      Then there's a pair of us - don't tell!
+      They'd banish us, you know.
+
+      How dreary to be somebody!
+      How public, like a frog
+      To tell your name the livelong day
+      To an admiring bog!
+edit: src/main.rs
+starter: {}
+runs:
+  - args: [to, poem.txt]
+    expect:
+      stdout: |
+        Are you nobody, too?
+        How dreary to be somebody!
+      stderr: ""
+      exit: 0
+  - args: []
+    expect:
+      stdout: ""
+      stderr: |
+        Problem parsing arguments: not enough arguments
+      exit: 1
+  - args: [to, nofile.txt]
+    expect:
+      stdout: ""
+      exit: 1
+solution: |
+  use std::env;
+  use std::error::Error;
+  use std::fs;
+  use std::process;
+
+  use minigrep::{search, search_case_insensitive};
+
+  fn main() {
+      let args: Vec<String> = env::args().collect();
+
+      let config = Config::build(&args).unwrap_or_else(|err| {
+          eprintln!("Problem parsing arguments: {err}");
+          process::exit(1);
+      });
+
+      if let Err(e) = run(config) {
+          eprintln!("Application error: {e}");
+          process::exit(1);
+      }
+  }
+
+  pub struct Config {
+      pub query: String,
+      pub file_path: String,
+      pub ignore_case: bool,
+  }
+
+  impl Config {
+      fn build(args: &[String]) -> Result<Config, &'static str> {
+          if args.len() < 3 {
+              return Err("not enough arguments");
+          }
+
+          let query = args[1].clone();
+          let file_path = args[2].clone();
+
+          let ignore_case = env::var("IGNORE_CASE").is_ok();
+
+          Ok(Config {
+              query,
+              file_path,
+              ignore_case,
+          })
+      }
+  }
+
+  fn run(config: Config) -> Result<(), Box<dyn Error>> {
+      let contents = fs::read_to_string(config.file_path)?;
+
+      let results = if config.ignore_case {
+          search_case_insensitive(&config.query, &contents)
+      } else {
+          search(&config.query, &contents)
+      };
+
+      for line in results {
+          println!("{line}");
+      }
+
+      Ok(())
+  }
+explain:
+  ko: |-
+    고칠 곳은 `main` 안의 세 군데입니다.
+
+    | 줄 | 전 | 후 |
+    |---|---|---|
+    | 12 | `println!("Problem parsing arguments: {err}");` | `eprintln!(...)` |
+    | 17 | `println!("Application error: {e}");` | `eprintln!(...)` |
+    | 18 | (없음) | `process::exit(1);` |
+
+    세 실행이 각각 다른 것을 확인합니다.
+
+    | 실행 | 확인하는 것 |
+    |---|---|
+    | `cargo run -- to poem.txt` | 결과는 여전히 stdout으로 간다. stderr는 비어 있다 |
+    | `cargo run` | 인자 에러가 stderr로 가고 stdout은 비어 있다 |
+    | `cargo run -- to nofile.txt` | 파일 에러에서 stdout이 비어 있고 exit code가 1이다 |
+
+    **고치면 안 되는 `println!`이 하나 있습니다.** `run` 안에서 일치한 줄을 출력하는 `println!("{line}")`입니다. 이것까지 `eprintln!`으로 바꾸면 첫째 실행이 틀립니다. 결과가 stderr로 가서 `> output.txt`로 받은 파일이 비게 됩니다. "모든 `println!`을 `eprintln!`으로"가 아니라, 줄마다 결과인지 아닌지를 보고 정합니다.
+
+    **셋째 실행의 목표에 stderr가 없는 이유.** 없는 파일을 열 때의 문장은 운영체제가 만들고 시스템마다 다릅니다. 그래서 문장은 확인하지 않고, stdout이 비어 있다는 것과 exit code만 확인합니다.
+
+    고친 곳이 모두 `main`에 있다는 점을 보세요. `lib.rs`의 `search`는 값을 돌려줄 뿐 아무것도 출력하지 않고, `run`은 실패를 값으로 돌려줄 뿐 알리지 않습니다. 무엇을 어느 통로에 쓰고 어떻게 끝낼지를 정하는 코드가 한 곳에 모여 있어서, 그 정책을 바꾸는 일이 세 줄로 끝납니다.
+  en: |-
+    Three places inside `main` change.
+
+    | Line | Before | After |
+    |---|---|---|
+    | 12 | `println!("Problem parsing arguments: {err}");` | `eprintln!(...)` |
+    | 17 | `println!("Application error: {e}");` | `eprintln!(...)` |
+    | 18 | (nothing) | `process::exit(1);` |
+
+    Each of the three runs checks something different.
+
+    | Run | What it checks |
+    |---|---|
+    | `cargo run -- to poem.txt` | results still go to stdout, and stderr is empty |
+    | `cargo run` | the argument error goes to stderr, and stdout is empty |
+    | `cargo run -- to nofile.txt` | on the file error stdout is empty and the exit code is 1 |
+
+    **One `println!` must not be changed.** It is `println!("{line}")` in `run`, which prints the matching lines. Changing that one to `eprintln!` too gets the first run wrong: the results go to stderr, and a file filled with `> output.txt` comes out empty. The rule is not "every `println!` becomes `eprintln!`". Each line is decided by whether it is a result.
+
+    **Why the goal of the third run has no stderr.** The sentence for a missing file is made by the operating system and differs between systems. So the sentence is not checked. Only that stdout is empty, and the exit code, are.
+
+    Notice that every change is in `main`. `search` in `lib.rs` returns a value and prints nothing, and `run` returns its failure as a value and reports nothing. The code that decides what goes to which channel and how to end sits in one place, so changing that policy takes three lines.
