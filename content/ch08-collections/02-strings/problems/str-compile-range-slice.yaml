@@ -1,0 +1,63 @@
+id: str-compile-range-slice
+kind: compile
+title:
+  ko: 범위로 자르기
+  en: Slicing with a range
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  fn main() {
+      let word = String::from("한글");
+      let first = &word[0..3];
+      println!("{first} {}", first.len());
+  }
+expect:
+  compiles: true
+  stdout: |
+    한 3
+explain:
+  ko: |-
+    컴파일되고 `한 3`을 출력합니다.
+
+    워밍업에서 `s[0]`은 컴파일되지 않았습니다. **숫자 하나**로 읽는 index는 없지만 **범위**로 자르는 slice는 있습니다. 4장에서 본 `&s[0..5]`와 같은 것입니다.
+
+    | 코드 | 결과 |
+    |---|---|
+    | `word[0]` | 컴파일 에러 |
+    | `&word[0..3]` | 컴파일된다. byte 0부터 3 앞까지 |
+
+    범위의 숫자는 **byte 위치**입니다. `한`은 3 byte이므로 `0..3`은 정확히 한 글자이고, `first.len()`도 3입니다.
+
+    컴파일된다는 것이 안전하다는 뜻은 아닙니다. 3번째 줄을 `&word[0..2]`로 바꿔도 컴파일됩니다. 실행하면 "end byte index 2 is not a char boundary"라는 메시지와 함께 panic합니다. 글자 중간에서 자르면 UTF-8이 아닌 byte열이 되므로 Rust는 그런 `&str`을 만들지 않고 프로그램을 멈춥니다.
+
+    즉 문자열 slice의 검사는 둘로 나뉩니다.
+
+    | 검사 | 언제 | 무엇을 |
+    |---|---|---|
+    | 범위를 썼는가 | 컴파일할 때 | `s[0]`을 막는다 |
+    | 글자 경계인가 | 실행할 때 | 경계가 아니면 panic |
+
+    3이라는 숫자가 안전한 것은 이 문자열이 `한`으로 시작하기 때문입니다. 내용이 달라지면 같은 숫자가 panic을 일으킵니다. 리뷰할 때는 범위에 적힌 숫자가 **어디서 왔는지**를 봅니다. `find`가 돌려준 위치는 언제나 글자 경계이고, 사람이 적은 상수는 그렇지 않습니다.
+  en: |-
+    It compiles and prints `한 3`.
+
+    In the warm-up `s[0]` did not compile. There is no indexing by **a single number**, but there is slicing by **a range**. It is the same `&s[0..5]` seen in chapter 4.
+
+    | Code | Result |
+    |---|---|
+    | `word[0]` | compile error |
+    | `&word[0..3]` | compiles; from byte 0 up to 3 |
+
+    The numbers in the range are **byte positions**. `한` takes 3 bytes, so `0..3` is exactly one character, and `first.len()` is 3 as well.
+
+    That it compiles does not mean it is safe. Change line 3 to `&word[0..2]` and it still compiles. Run it and it panics with the message "end byte index 2 is not a char boundary". Cutting inside a character would leave bytes that are not UTF-8, so Rust stops the program sooner than make such a `&str`.
+
+    So the checks on a string slice come in two parts.
+
+    | Check | When | What |
+    |---|---|---|
+    | was a range used? | at compile time | rejects `s[0]` |
+    | is it a character boundary? | at run time | panics if not |
+
+    The number 3 is safe because this string starts with `한`. With different contents the same number panics. In a review, look at **where the numbers in a range come from**. A position returned by `find` is always a character boundary, and a constant written by a person is not.

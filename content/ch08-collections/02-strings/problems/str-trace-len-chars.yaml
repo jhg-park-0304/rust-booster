@@ -1,0 +1,82 @@
+id: str-trace-len-chars
+kind: trace
+title:
+  ko: 길이와 글자 수
+  en: Length and number of characters
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+notes:
+  ko: |-
+    - 한글 한 글자는 UTF-8에서 3 byte이고, 영문자와 빈칸은 1 byte입니다.
+    - `word.chars()`는 문자열의 `char`를 하나씩 내줍니다. `.count()`는 그 개수입니다.
+    - `c.len_utf8()`은 `char` 하나가 UTF-8에서 차지하는 byte 수입니다.
+  en: |-
+    - A Hangul character takes 3 bytes in UTF-8, and an English letter or a space takes 1.
+    - `word.chars()` yields the `char`s of the string one by one. `.count()` is how many there are.
+    - `c.len_utf8()` is the number of bytes one `char` takes in UTF-8.
+code: |
+  fn main() {
+      let word = "rust 러스트";
+      println!("{}", word.len());
+      println!("{}", word.chars().count());
+      let mut wide = 0;
+      for c in word.chars() {
+          if c.len_utf8() > 1 {
+              wide += 1;
+          }
+      }
+      println!("{wide}");
+  }
+expect:
+  stdout: |
+    14
+    8
+    3
+explain:
+  ko: |-
+    | 부분 | `char` 수 | byte 수 |
+    |---|---|---|
+    | `rust` | 4 | 4 |
+    | 빈칸 | 1 | 1 |
+    | `러스트` | 3 | 9 |
+    | 합 | 8 | 14 |
+
+    `len()`은 **byte 수**이므로 14이고, `chars().count()`는 8입니다. 1 byte를 넘는 `char`는 한글 세 글자입니다.
+
+    두 숫자가 같은 것은 문자열이 전부 ASCII일 때뿐입니다. 그래서 `len()`을 글자 수로 쓴 코드는 영문 테스트를 전부 통과하고, 한글 이름이 처음 들어오는 날 틀립니다.
+
+    | `len()`을 이렇게 쓰면 | 한글에서 일어나는 일 |
+    |---|---|
+    | "이름은 10자 이하" 검증 | 네 글자 이름이 12로 계산되어 거부된다 |
+    | 표의 칸 너비 맞추기 | 칸이 어긋난다 |
+    | `&s[..n]`으로 자르기 | 글자 중간에서 잘려 panic한다 |
+
+    `len()`이 맞는 답인 경우도 있습니다. buffer 크기, 파일에 쓸 byte 수, 네트워크로 보낼 크기를 셀 때입니다. 리뷰할 때는 `.len()`을 볼 때마다 "여기서 세려는 것이 byte인가 글자인가"를 묻습니다.
+
+    `chars().count()`는 문자열 전체를 한 번 읽습니다. `len()`은 저장된 숫자를 돌려줄 뿐이라 비용이 다릅니다.
+
+    Python의 `len("rust 러스트")`는 8입니다. Python의 `len`은 Rust의 `chars().count()`에 해당합니다.
+  en: |-
+    | Part | `char`s | Bytes |
+    |---|---|---|
+    | `rust` | 4 | 4 |
+    | the space | 1 | 1 |
+    | `러스트` | 3 | 9 |
+    | total | 8 | 14 |
+
+    `len()` is the **number of bytes**, so it is 14, and `chars().count()` is 8. The `char`s longer than 1 byte are the three Hangul characters.
+
+    The two numbers agree only when the string is all ASCII. That is why code using `len()` as a character count passes every English test and goes wrong the day the first Korean name arrives.
+
+    | `len()` used for | What happens with Hangul |
+    |---|---|
+    | validating "a name is at most 10 characters" | a four-character name counts as 12 and is rejected |
+    | lining up the columns of a table | the columns drift |
+    | cutting with `&s[..n]` | the cut lands inside a character and panics |
+
+    There are cases where `len()` is the right answer: the size of a buffer, the number of bytes to write to a file, the size to send over the network. In a review, every `.len()` prompts the question "is this meant to count bytes or characters?"
+
+    `chars().count()` reads the whole string once. `len()` just returns a stored number, so the costs differ.
+
+    Python's `len("rust 러스트")` is 8. Python's `len` corresponds to Rust's `chars().count()`.

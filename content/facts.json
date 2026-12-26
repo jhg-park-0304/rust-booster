@@ -131,6 +131,30 @@
         "stdout": "9 [3, 4, 5]"
       }
     },
+    "colls-lab-compare-remove": {
+      "hash": "6f1866e5336f8438",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "colls-lab-compare-shorten": {
+      "hash": "e5476966ed1afc2f",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "colls-lab-design-tags": {
+      "hash": "5c7adba3b529a33d",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "colls-lab-review-leader": {
+      "hash": "8ac07c2174253a24",
+      "facts": {
+        "kind": "review"
+      }
+    },
     "crate-locate-main-bat": {
       "hash": "676003236040d66b",
       "facts": {
@@ -678,6 +702,130 @@
       "hash": "44ceecd5b6d60d42",
       "facts": {
         "kind": "review"
+      }
+    },
+    "map-compile-get-mut": {
+      "hash": "422e4b82d5fe0f60",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "Some(2) None 1"
+      }
+    },
+    "map-compile-get-then-insert": {
+      "hash": "4a1f3dd655c8ac00",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0502",
+        "primaryLine": 7,
+        "relatedLines": [
+          {
+            "line": 6,
+            "label": "immutable borrow occurs here"
+          },
+          {
+            "line": 8,
+            "label": "immutable borrow later used here"
+          }
+        ],
+        "rendered": "error[E0502]: cannot borrow `cache` as mutable because it is also borrowed as immutable\n --> main.rs:7:5\n  |\n6 |     let one = cache.get(&1);\n  |               ----- immutable borrow occurs here\n7 |     cache.insert(2, String::from(\"two\"));\n  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ mutable borrow occurs here\n8 |     println!(\"{one:?}\");\n  |                --- immutable borrow later used here"
+      }
+    },
+    "map-compile-struct-key": {
+      "hash": "8a26d47e6d7c608c",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 11,
+        "relatedLines": [],
+        "rendered": "error[E0277]: the trait bound `Point: Hash` is not satisfied\n    --> main.rs:11:11\n     |\n  11 |     names.insert(Point { x: 1, y: 2 }, \"home\");\n     |           ^^^^^^ the trait `Hash` is not implemented for `Point`\n     |\nnote: required by a bound in `HashMap::<K, V, S, A>::insert`\n    --> <rust-src>/library/std/src/collections/hash/map.rs:887:13\n     |\n 887 |     K: Eq + Hash,\n     |             ^^^^ required by this bound in `HashMap::<K, V, S, A>::insert`\n...\n1328 |     pub fn insert(&mut self, k: K, v: V) -> Option<V> {\n     |            ------ required by a bound in this associated function\nhelp: consider annotating `Point` with `#[derive(Hash)]`\n     |\n   4 + #[derive(Hash)]\n   5 | struct Point {\n     |"
+      }
+    },
+    "map-fix-count": {
+      "hash": "1f3442b6ddb65cdd",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0594]: cannot assign to data in an index of `HashMap<&str, u32>`\n --> main.rs:6:9\n  |\n6 |         counts[word] += 1;\n  |         ^^^^^^^^^^^^^^^^^ cannot assign\n  |\n  = help: trait `IndexMut` is required to modify indexed content, but it is not implemented for `HashMap<&str, u32>`\n  = help: to modify a `HashMap<&str, u32>`, use `.get_mut()`, `.insert()` or the entry API"
+      }
+    },
+    "map-panic-index": {
+      "hash": "2cf1941240f3f78e",
+      "facts": {
+        "kind": "panic",
+        "cases": {
+          "present": {
+            "panics": false,
+            "stdout": "300"
+          },
+          "missing": {
+            "panics": true,
+            "stdout": "",
+            "message": "no entry found for key"
+          },
+          "zero": {
+            "panics": false,
+            "stdout": "0"
+          },
+          "capital": {
+            "panics": true,
+            "stdout": "",
+            "message": "no entry found for key"
+          },
+          "trailing-space": {
+            "panics": true,
+            "stdout": "",
+            "message": "no entry found for key"
+          },
+          "empty": {
+            "panics": true,
+            "stdout": "",
+            "message": "no entry found for key"
+          }
+        }
+      }
+    },
+    "map-probe-insert-move": {
+      "hash": "e21aa11374c5c847",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 7,
+        "relatedLines": [
+          {
+            "line": 6,
+            "label": "value moved here"
+          },
+          {
+            "line": 4,
+            "label": "move occurs because `name` has type `String`, which does not implement the `Copy` trait"
+          }
+        ],
+        "rendered": "error[E0382]: borrow of moved value: `name`\n --> main.rs:7:16\n  |\n4 |     let name = String::from(\"blue\");\n  |         ---- move occurs because `name` has type `String`, which does not implement the `Copy` trait\n5 |     let mut scores = HashMap::new();\n6 |     scores.insert(name, 10);\n  |                   ---- value moved here\n7 |     println!(\"{name} {}\", scores.len());\n  |                ^^^^ value borrowed here after move\n  |\nhelp: consider cloning the value if the performance cost is acceptable\n  |\n6 |     scores.insert(name.clone(), 10);\n  |                       ++++++++"
+      }
+    },
+    "map-trace-duplicate-keys": {
+      "hash": "cd799fe65b164e34",
+      "facts": {
+        "kind": "trace",
+        "stdout": "Some(1) Some(3) Some(4)"
+      }
+    },
+    "map-trace-get": {
+      "hash": "28c31fbebd86f5a8",
+      "facts": {
+        "kind": "trace",
+        "stdout": "Some(5) None\nSome(3) 2\n0"
+      }
+    },
+    "map-trace-sorted-keys": {
+      "hash": "267a3f87376c4f1d",
+      "facts": {
+        "kind": "trace",
+        "stdout": "[\"ann\", \"bo\"]"
       }
     },
     "match-trace-catch-all": {
@@ -1636,6 +1784,124 @@
         "stdout": "[hello] [big world] 3"
       }
     },
+    "str-compile-for-string": {
+      "hash": "d262e70a78b1ea77",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 4,
+        "relatedLines": [],
+        "rendered": "error[E0277]: `String` is not an iterator\n --> main.rs:4:14\n  |\n4 |     for c in word {\n  |              ^^^^ `String` is not an iterator; try calling `.chars()` or `.bytes()`\n  |\n  = help: the trait `Iterator` is not implemented for `String`\n  = note: required for `String` to implement `IntoIterator`"
+      }
+    },
+    "str-compile-plus-moved": {
+      "hash": "8c1ffb37359b5991",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 6,
+        "relatedLines": [
+          {
+            "line": 4,
+            "label": "`hello` moved due to usage in operator"
+          },
+          {
+            "line": 2,
+            "label": "move occurs because `hello` has type `String`, which does not implement the `Copy` trait"
+          }
+        ],
+        "rendered": "error[E0382]: borrow of moved value: `hello`\n  --> main.rs:6:16\n   |\n 2 |     let hello = String::from(\"hello\");\n   |         ----- move occurs because `hello` has type `String`, which does not implement the `Copy` trait\n 3 |     let world = String::from(\"world\");\n 4 |     let both = hello + \" \" + &world;\n   |                ----------- `hello` moved due to usage in operator\n 5 |     println!(\"{both} {world}\");\n 6 |     println!(\"{hello}\");\n   |                ^^^^^ value borrowed here after move\n   |\nnote: calling this operator moves the left-hand side\n  --> <rust-src>/library/core/src/ops/arith.rs:91:12\n   |\n91 |     fn add(self, rhs: Rhs) -> Self::Output;\n   |            ^^^^\nhelp: consider cloning the value if the performance cost is acceptable\n   |\n 4 |     let both = hello.clone() + \" \" + &world;\n   |                     ++++++++"
+      }
+    },
+    "str-compile-range-slice": {
+      "hash": "48b661101e592a76",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "한 3"
+      }
+    },
+    "str-fix-initial": {
+      "hash": "04c82ecf0b217d88",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0277]: the type `str` cannot be indexed by `{integer}`\n   --> main.rs:2:10\n    |\n  2 |     name[0]\n    |          ^ string indices are ranges of `usize`\n    |\n    = help: the trait `SliceIndex<str>` is not implemented for `{integer}`\n    = note: you can use `.chars().nth()` or `.bytes().nth()`\n            for more information, see chapter 8 in The Book: <https://doc.rust-lang.org/book/ch08-02-strings.html#indexing-into-strings>\nhelp: `usize` implements trait `SliceIndex<T>`\n   --> <rust-src>/library/core/src/slice/index.rs:214:1\n    |\n214 | unsafe impl<T> const SliceIndex<[T]> for usize {\n    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `SliceIndex<[T]>`\n    |\n   ::: <rust-src>/library/core/src/bstr/traits.rs:197:1\n    |\n197 | unsafe impl SliceIndex<ByteStr> for usize {\n    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `SliceIndex<ByteStr>`\n    = note: required for `str` to implement `Index<{integer}>`"
+      }
+    },
+    "str-panic-last4": {
+      "hash": "41785e9d1f7b89e8",
+      "facts": {
+        "kind": "panic",
+        "cases": {
+          "digits": {
+            "panics": false,
+            "stdout": "[5678]"
+          },
+          "short": {
+            "panics": true,
+            "stdout": "",
+            "message": "attempt to subtract with overflow"
+          },
+          "exact": {
+            "panics": false,
+            "stdout": "[1234]"
+          },
+          "empty": {
+            "panics": true,
+            "stdout": "",
+            "message": "attempt to subtract with overflow"
+          },
+          "hangul": {
+            "panics": true,
+            "stdout": "",
+            "message": "start byte index 8 is not a char boundary; it is inside '다' (bytes 6..9 of string)"
+          },
+          "mixed": {
+            "panics": false,
+            "stdout": "[b한]"
+          },
+          "hangul-then-digits": {
+            "panics": false,
+            "stdout": "[1234]"
+          }
+        }
+      }
+    },
+    "str-probe-index": {
+      "hash": "9eb1b5a4d92ff672",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 3,
+        "relatedLines": [],
+        "rendered": "error[E0277]: the type `str` cannot be indexed by `{integer}`\n   --> main.rs:3:15\n    |\n  3 |     let h = s[0];\n    |               ^ string indices are ranges of `usize`\n    |\n    = help: the trait `SliceIndex<str>` is not implemented for `{integer}`\n    = note: you can use `.chars().nth()` or `.bytes().nth()`\n            for more information, see chapter 8 in The Book: <https://doc.rust-lang.org/book/ch08-02-strings.html#indexing-into-strings>\nhelp: `usize` implements trait `SliceIndex<T>`\n   --> <rust-src>/library/core/src/slice/index.rs:214:1\n    |\n214 | unsafe impl<T> const SliceIndex<[T]> for usize {\n    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `SliceIndex<[T]>`\n    |\n   ::: <rust-src>/library/core/src/bstr/traits.rs:197:1\n    |\n197 | unsafe impl SliceIndex<ByteStr> for usize {\n    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `SliceIndex<ByteStr>`\n    = note: required for `String` to implement `Index<{integer}>`"
+      }
+    },
+    "str-trace-in-place": {
+      "hash": "8d2cbc34ba113c7e",
+      "facts": {
+        "kind": "trace",
+        "stdout": "[Ferris] [  FERRIS !] [  Ferris ]"
+      }
+    },
+    "str-trace-len-chars": {
+      "hash": "d35ec8eafce6e123",
+      "facts": {
+        "kind": "trace",
+        "stdout": "14\n8\n3"
+      }
+    },
+    "str-trace-same-looking": {
+      "hash": "b7be100f4a951a44",
+      "facts": {
+        "kind": "trace",
+        "stdout": "1 3\n3 9\nfalse"
+      }
+    },
     "struct-compile-missing-field": {
       "hash": "023aa8c1f522e5d8",
       "facts": {
@@ -2128,6 +2394,113 @@
       "facts": {
         "kind": "trace",
         "stdout": "3 6"
+      }
+    },
+    "vec-compile-copy-out": {
+      "hash": "acb7c611043c944f",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "70 4"
+      }
+    },
+    "vec-compile-ref-then-sort": {
+      "hash": "52754d5f55d3a816",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0502",
+        "primaryLine": 4,
+        "relatedLines": [
+          {
+            "line": 3,
+            "label": "immutable borrow occurs here"
+          },
+          {
+            "line": 5,
+            "label": "immutable borrow later used here"
+          }
+        ],
+        "rendered": "error[E0502]: cannot borrow `scores` as mutable because it is also borrowed as immutable\n --> main.rs:4:5\n  |\n3 |     let first = &scores[0];\n  |                  ------ immutable borrow occurs here\n4 |     scores.sort();\n  |     ^^^^^^ mutable borrow occurs here\n5 |     println!(\"{first} {scores:?}\");\n  |                ----- immutable borrow later used here"
+      }
+    },
+    "vec-fix-loop-push": {
+      "hash": "fcf0931ff8c4ec30",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0502]: cannot borrow `tags` as mutable because it is also borrowed as immutable\n --> main.rs:4:9\n  |\n3 |     for tag in &tags {\n  |                -----\n  |                |\n  |                immutable borrow occurs here\n  |                immutable borrow later used here\n4 |         tags.push(tag.clone());\n  |         ^^^^^^^^^^^^^^^^^^^^^^ mutable borrow occurs here"
+      }
+    },
+    "vec-panic-off-by-one": {
+      "hash": "c70a97a97411c671",
+      "facts": {
+        "kind": "panic",
+        "cases": {
+          "up": {
+            "panics": false,
+            "stdout": "true"
+          },
+          "down": {
+            "panics": true,
+            "stdout": "",
+            "message": "index out of bounds: the len is 2 but the index is 2"
+          },
+          "empty": {
+            "panics": false,
+            "stdout": "false"
+          },
+          "single": {
+            "panics": true,
+            "stdout": "",
+            "message": "index out of bounds: the len is 1 but the index is 1"
+          },
+          "up-then-down": {
+            "panics": false,
+            "stdout": "true"
+          },
+          "flat-then-up": {
+            "panics": false,
+            "stdout": "true"
+          },
+          "all-down": {
+            "panics": true,
+            "stdout": "",
+            "message": "index out of bounds: the len is 3 but the index is 3"
+          }
+        }
+      }
+    },
+    "vec-probe-index-move": {
+      "hash": "d1c7a07fc86ff8c1",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0507",
+        "primaryLine": 3,
+        "relatedLines": [],
+        "rendered": "error[E0507]: cannot move out of index of `Vec<String>`\n --> main.rs:3:17\n  |\n3 |     let first = names[0];\n  |                 ^^^^^^^^ move occurs because value has type `String`, which does not implement the `Copy` trait\n  |\nhelp: consider borrowing here\n  |\n3 |     let first = &names[0];\n  |                 +\nhelp: consider cloning the value if the performance cost is acceptable\n  |\n3 |     let first = names[0].clone();\n  |                         ++++++++"
+      }
+    },
+    "vec-trace-enum-cells": {
+      "hash": "597f015839e2b46d",
+      "facts": {
+        "kind": "trace",
+        "stdout": "7 3 4"
+      }
+    },
+    "vec-trace-get-pop": {
+      "hash": "2f0bcc81f35d87e9",
+      "facts": {
+        "kind": "trace",
+        "stdout": "Some(20) None\nSome(40) 3"
+      }
+    },
+    "vec-trace-loop-forms": {
+      "hash": "c9a7e0dd7f3f4cfc",
+      "facts": {
+        "kind": "trace",
+        "stdout": "[150, 250, 350] 750"
       }
     },
     "vis-compile-child-sees-parent": {

@@ -1,0 +1,93 @@
+id: str-trace-in-place
+kind: trace
+title:
+  ko: 이름 다듬기
+  en: Tidying a name
+prompt:
+  ko: |-
+    이 프로그램이 출력하는 내용을 그대로 적으세요. 빈칸의 수도 맞아야 합니다.
+  en: |-
+    Write exactly what this program prints, including the number of spaces.
+notes:
+  ko: |-
+    - `trim`은 앞뒤의 빈칸을 뗀 문자열을, `to_uppercase`는 대문자로 바꾼 문자열을 다룹니다.
+    - `push('!')`는 문자열 끝에 `char` 하나를 덧붙입니다.
+    - `name`은 빈칸 둘, `Ferris`, 빈칸 하나입니다.
+  en: |-
+    - `trim` deals with the string without its leading and trailing spaces, and `to_uppercase` with the string in upper case.
+    - `push('!')` appends one `char` to the end of the string.
+    - `name` is two spaces, `Ferris`, and one space.
+code: |
+  fn main() {
+      let name = String::from("  Ferris ");
+      let trimmed = name.trim();
+      let mut shout = name.to_uppercase();
+      shout.push('!');
+      println!("[{trimmed}] [{shout}] [{name}]");
+  }
+expect:
+  stdout: |
+    [Ferris] [  FERRIS !] [  Ferris ]
+explain:
+  ko: |-
+    | 변수 | 값 | 이유 |
+    |---|---|---|
+    | `trimmed` | `Ferris` | `name`에서 빈칸을 뺀 부분을 가리키는 `&str` |
+    | `shout` | 빈칸 둘, `FERRIS`, 빈칸 하나, `!` | **`name`을** 대문자로 바꾼 새 `String`에 `!`를 붙였다 |
+    | `name` | 처음 그대로 | 아무도 바꾸지 않았다 |
+
+    `trim`과 `to_uppercase`는 `name`을 **바꾸지 않고 새 값을 돌려줍니다.** `name`에는 `mut`도 없습니다. 제자리에서 바꾸는 것은 5번째 줄의 `push`뿐이고, 그 대상은 `shout`입니다.
+
+    | method | 받는 것 | 하는 일 |
+    |---|---|---|
+    | `trim()` | `&self` | 앞뒤 빈칸을 뺀 부분을 가리키는 `&str`을 돌려준다 |
+    | `to_uppercase()` | `&self` | 대문자로 된 새 `String`을 돌려준다 |
+    | `push(c)` | `&mut self` | 제자리에서 덧붙인다 |
+
+    4번째 줄은 `trimmed.to_uppercase()`를 쓰려던 것으로 보입니다. `name.to_uppercase()`라고 쓰는 바람에 빈칸이 그대로 따라왔습니다. 3번째 줄에서 `trim`을 불렀으니 그 뒤의 `name`도 다듬어졌으리라고 생각하면 이 실수를 하게 됩니다.
+
+    어느 method가 제자리에서 바꾸는지는 시그니처가 알려 줍니다. `&mut self`를 받으면 바꾸고, `&self`를 받으면 바꿀 수 없습니다. 이름으로 추측하지 말고 문서의 첫 줄을 봅니다.
+
+    돌려준 값을 아예 받지 않으면 rustc가 알려 줍니다.
+
+    ```rust
+    name.trim();
+    name.to_uppercase();
+    ```
+
+    두 줄 모두 "unused return value ... that must be used"라는 warning이 나오고, 각각 "this returns the trimmed string as a slice, without modifying the original", "this returns the uppercase string as a new String, without modifying the original"이라는 설명이 붙습니다. warning은 빌드를 막지 않아서 지나치기 쉽습니다. 리뷰할 때는 컴파일되는지만 보지 말고 warning이 남아 있지 않은지도 확인합니다.
+
+    이 문제의 코드에는 warning이 없습니다. 값을 받기는 했고 **다른 변수에 대고 불렀을 뿐**이기 때문입니다. 이런 실수는 사람이 읽어서 찾아야 합니다.
+
+    Python의 `str`은 수정할 수 없어서 `name.strip()`도 `name.upper()`도 새 값을 돌려줍니다. 같은 실수가 Python에서도 일어나고, 반환값을 버려도 Python은 알려 주지 않습니다.
+  en: |-
+    | Variable | Value | Why |
+    |---|---|---|
+    | `trimmed` | `Ferris` | a `&str` pointing at the part of `name` without the spaces |
+    | `shout` | two spaces, `FERRIS`, one space, `!` | a new `String` with **`name`** in upper case, plus a `!` |
+    | `name` | as it started | nobody changed it |
+
+    `trim` and `to_uppercase` **return a new value and leave `name` alone.** `name` is not even `mut`. The only thing that changes anything in place is the `push` on line 5, and its target is `shout`.
+
+    | Method | Takes | Does |
+    |---|---|---|
+    | `trim()` | `&self` | returns a `&str` pointing at the part without the surrounding spaces |
+    | `to_uppercase()` | `&self` | returns a new `String` in upper case |
+    | `push(c)` | `&mut self` | appends in place |
+
+    Line 4 looks as if it was meant to be `trimmed.to_uppercase()`. Writing `name.to_uppercase()` brought the spaces along. Thinking that `name` is tidy from line 3 on, because `trim` was called there, leads to this mistake.
+
+    The signature tells which methods change in place. One taking `&mut self` changes the value, and one taking `&self` cannot. Do not guess from the name; read the first line of the documentation.
+
+    When the returned value is not kept at all, rustc says so.
+
+    ```rust
+    name.trim();
+    name.to_uppercase();
+    ```
+
+    Both lines get the warning "unused return value ... that must be used", with the notes "this returns the trimmed string as a slice, without modifying the original" and "this returns the uppercase string as a new String, without modifying the original". Warnings do not stop the build and are easy to miss. In a review, check not only that the code compiles but also that no warnings are left.
+
+    The code in this problem has no warning. The values were kept; the method was simply **called on the wrong variable**. A mistake like that has to be found by a person reading the code.
+
+    A Python `str` cannot be changed, so `name.strip()` and `name.upper()` both return new values. The same mistake happens in Python, and Python says nothing when a return value is discarded.

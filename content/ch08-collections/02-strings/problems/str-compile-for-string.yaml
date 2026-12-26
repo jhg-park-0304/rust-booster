@@ -1,0 +1,58 @@
+id: str-compile-for-string
+kind: compile
+title:
+  ko: 글자마다 반복하기
+  en: Looping over the characters
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  fn main() {
+      let word = String::from("rust");
+      let mut count = 0;
+      for c in word {
+          if c == 't' {
+              count += 1;
+          }
+      }
+      println!("{count}");
+  }
+expect:
+  compiles: false
+  error: E0277
+  line: 4
+explain:
+  ko: |-
+    4번째 줄이 에러입니다. rustc의 메시지는 "`String` is not an iterator; try calling `.chars()` or `.bytes()`"입니다.
+
+    `Vec`은 `for x in v`로 바로 순회할 수 있었습니다. 요소가 무엇인지 분명하기 때문입니다. `String`은 그렇지 않습니다. 하나씩 꺼낼 단위가 byte인지 `char`인지를 Rust가 대신 정하지 않습니다.
+
+    | 코드 | `c`의 타입 | `"한"`에서 도는 횟수 |
+    |---|---|---|
+    | `for c in word.chars()` | `char` | 1 |
+    | `for b in word.bytes()` | `u8` | 3 |
+
+    4번째 줄을 `for c in word.chars()`로 바꾸면 컴파일되고 `1`을 출력합니다. 5번째 줄의 `'t'`가 `char`이므로 여기서는 `.chars()`가 맞습니다. `.bytes()`를 쓰면 `u8`과 `char`를 비교하게 되어 5번째 줄이 타입 에러가 됩니다.
+
+    워밍업의 `s[0]`과 같은 이유로 생긴 에러입니다. Rust는 문자열에 대해 "글자 하나"가 필요한 문법을 기본으로 제공하지 않고, 어느 단위를 쓸지 **코드에 적게** 합니다. 리뷰어에게는 이 점이 도움이 됩니다. `.chars()`와 `.bytes()` 중 무엇이 적혀 있는지를 보면 작성자가 어떤 단위를 생각했는지 알 수 있습니다.
+
+    `.chars()`는 문자열을 빌려서 읽으므로 loop 뒤에도 `word`를 쓸 수 있습니다.
+
+    Python에서는 `for c in word:`가 code point를 하나씩 내줍니다. Rust의 `.chars()`와 같은 동작이 기본값인 셈입니다.
+  en: |-
+    Line 4 is the error. rustc says "`String` is not an iterator; try calling `.chars()` or `.bytes()`".
+
+    A `Vec` could be looped over directly with `for x in v`, because what its elements are is clear. A `String` is different. Rust does not decide for you whether the unit to take out one at a time is a byte or a `char`.
+
+    | Code | Type of `c` | Times it runs on `"한"` |
+    |---|---|---|
+    | `for c in word.chars()` | `char` | 1 |
+    | `for b in word.bytes()` | `u8` | 3 |
+
+    Change line 4 to `for c in word.chars()` and it compiles and prints `1`. The `'t'` on line 5 is a `char`, so `.chars()` is the right one here. With `.bytes()` line 5 would compare a `u8` with a `char` and become a type error.
+
+    The error has the same cause as `s[0]` in the warm-up. Rust offers no built-in syntax on strings that needs "one character", and makes the code **say** which unit is used. That helps a reviewer: whether `.chars()` or `.bytes()` is written shows which unit the author had in mind.
+
+    `.chars()` borrows the string to read it, so `word` can still be used after the loop.
+
+    In Python `for c in word:` yields the code points one by one. What `.chars()` does in Rust is the default there.

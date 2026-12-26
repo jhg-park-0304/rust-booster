@@ -1,0 +1,105 @@
+id: vec-fix-loop-push
+kind: fix
+title:
+  ko: 모든 tag를 한 번씩 더 넣기
+  en: Adding every tag once more
+prompt:
+  ko: |-
+    `tags`에 들어 있는 tag를 하나씩 복사해 끝에 덧붙이려 합니다. 이 코드는 컴파일되지 않습니다. 고쳐서 아래 내용이 출력되게 하세요.
+  en: |-
+    Each tag in `tags` should be copied and added at the end. This code does not compile. Fix it so that it prints the output below.
+code: |
+  fn main() {
+      let mut tags = vec![String::from("a"), String::from("b")];
+      for tag in &tags {
+          tags.push(tag.clone());
+      }
+      println!("{tags:?}");
+  }
+starter:
+  error: E0502
+expect:
+  stdout: |
+    ["a", "b", "a", "b"]
+solution: |
+  fn main() {
+      let mut tags = vec![String::from("a"), String::from("b")];
+      let copies = tags.clone();
+      for tag in copies {
+          tags.push(tag);
+      }
+      println!("{tags:?}");
+  }
+explain:
+  ko: |-
+    3번째 줄의 `for tag in &tags`는 loop가 도는 동안 `tags`를 빌립니다. 4번째 줄의 `push`는 같은 `tags`를 `&mut`로 빌리려 하므로 에러입니다.
+
+    순회하는 대상과 수정하는 대상을 **분리**하면 됩니다. 한 가지 방법은 먼저 복사본을 만들어 그것을 순회하는 것입니다.
+
+    ```rust
+    let copies = tags.clone();
+    for tag in copies {
+        tags.push(tag);
+    }
+    ```
+
+    `copies`는 `tags`와 별개의 `Vec`이므로 loop 안에서 `tags`를 수정해도 됩니다. `for tag in copies`는 복사본의 문자열을 하나씩 가져오므로 `push`할 때 다시 `clone`할 필요가 없습니다.
+
+    처음 길이만큼만 index로 도는 방법도 있습니다.
+
+    ```rust
+    let n = tags.len();
+    for i in 0..n {
+        tags.push(tags[i].clone());
+    }
+    ```
+
+    `0..n`은 숫자만 세고 `tags`를 빌리지 않습니다.
+
+    컴파일러가 이 코드를 막는 이유는 Python에서 같은 코드를 돌려 보면 알 수 있습니다.
+
+    ```python
+    tags = ["a", "b"]
+    for tag in tags:
+        tags.append(tag)    # 끝나지 않는다
+    ```
+
+    loop가 list의 끝을 향해 가는 동안 list가 계속 길어져서 영원히 끝나지 않습니다. Rust에서는 여기에 더해, `push`가 buffer를 옮기면 `tag`가 가리키던 자리가 사라지는 문제가 있습니다. 두 문제 모두 "순회하는 동안에는 수정할 수 없다"는 한 가지 규칙으로 막힙니다.
+
+    위의 두 고친 코드는 "처음에 있던 tag만 복사한다"는 의도를 `copies`와 `n`으로 드러냅니다. 원래 코드에서는 그 의도가 보이지 않았습니다.
+  en: |-
+    `for tag in &tags` on line 3 borrows `tags` for as long as the loop runs. The `push` on line 4 tries to borrow the same `tags` as `&mut`, which is the error.
+
+    **Separate** what is looped over from what is changed. One way is to make a copy first and loop over that.
+
+    ```rust
+    let copies = tags.clone();
+    for tag in copies {
+        tags.push(tag);
+    }
+    ```
+
+    `copies` is a `Vec` of its own, so `tags` may be changed inside the loop. `for tag in copies` takes the strings of the copy one by one, so there is no need to `clone` again when pushing.
+
+    Another way is to loop by index over the original length only.
+
+    ```rust
+    let n = tags.len();
+    for i in 0..n {
+        tags.push(tags[i].clone());
+    }
+    ```
+
+    `0..n` only counts numbers and does not borrow `tags`.
+
+    Running the same code in Python shows why the compiler rejects it.
+
+    ```python
+    tags = ["a", "b"]
+    for tag in tags:
+        tags.append(tag)    # never ends
+    ```
+
+    The list keeps growing while the loop heads for its end, so it never finishes. In Rust there is a further problem: when `push` moves the block of memory, the place `tag` pointed to is gone. Both are stopped by the one rule that nothing may be changed while it is being looped over.
+
+    Both fixed versions state the intent, "copy only the tags that were there at the start", through `copies` and `n`. The original code did not show it.

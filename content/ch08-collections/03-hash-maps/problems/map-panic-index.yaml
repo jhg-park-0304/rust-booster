@@ -1,0 +1,106 @@
+id: map-panic-index
+kind: panic
+title:
+  ko: 상품 가격 찾기
+  en: Looking up a price
+prompt:
+  ko: |-
+    `price`는 상품 이름으로 가격을 찾습니다. `INPUT` 자리에 아래 값을 넣었을 때 **panic하는 입력을 모두** 고르세요.
+  en: |-
+    `price` looks up a price by product name. Select **every input that panics** when substituted for `INPUT`.
+notes:
+  ko: |-
+    - `prices[item]`은 key `item`의 value를 읽습니다.
+  en: |-
+    - `prices[item]` reads the value for the key `item`.
+code: |
+  use std::collections::HashMap;
+
+  fn price(prices: &HashMap<&str, u32>, item: &str) -> u32 {
+      prices[item]
+  }
+
+  fn main() {
+      let mut prices = HashMap::new();
+      prices.insert("apple", 300);
+      prices.insert("pear", 0);
+      println!("{}", price(&prices, {{INPUT}}));
+  }
+cases:
+  - id: present
+    input: '"apple"'
+    panics: false
+  - id: missing
+    input: '"kiwi"'
+    panics: true
+  - id: zero
+    input: '"pear"'
+    panics: false
+  - id: capital
+    input: '"Apple"'
+    panics: true
+  - id: trailing-space
+    input: '"apple "'
+    panics: true
+  - id: empty
+    input: '""'
+    panics: true
+explain:
+  ko: |-
+    | 입력 | map에 있는가 | 결과 |
+    |---|---|---|
+    | `"apple"` | 있다 | 300 |
+    | `"kiwi"` | 없다 | panic |
+    | `"pear"` | 있다. 값이 0 | 0 |
+    | `"Apple"` | 없다. 대문자 `A` | panic |
+    | `"apple "` | 없다. 끝에 빈칸 | panic |
+    | `""` | 없다 | panic |
+
+    `prices[item]`은 key가 없으면 "no entry found for key"라는 메시지와 함께 panic합니다. `Vec`의 `v[i]`가 범위를 벗어났을 때와 같습니다.
+
+    `"pear"`는 panic하지 않습니다. 값이 0인 것과 key가 없는 것은 다릅니다.
+
+    `"Apple"`과 `"apple "`은 사람 눈에는 같은 상품이지만 map에게는 다른 key입니다. key는 byte가 완전히 같아야 같습니다. 상품 이름이 사용자 입력이나 파일에서 온다면 대소문자, 앞뒤 빈칸, 앞 단원에서 본 Unicode 표기 차이가 모두 "없는 key"를 만듭니다.
+
+    4번째 줄의 `[]`는 "이 상품은 반드시 등록되어 있다"는 가정입니다. 그 가정이 성립하는 경우도 있습니다. key가 코드에 적힌 상수이고 map을 바로 위에서 만들었다면 괜찮습니다. `item`이 함수 밖에서 들어오는 이 코드에서는 가정을 뒷받침하는 것이 없습니다.
+
+    없는 경우를 호출한 쪽이 다루게 하려면 반환 타입을 바꿉니다.
+
+    ```rust
+    fn price(prices: &HashMap<&str, u32>, item: &str) -> Option<u32> {
+        prices.get(item).copied()
+    }
+    ```
+
+    `unwrap_or(0)`으로 0을 돌려주는 것은 여기서 좋지 않습니다. 등록되지 않은 상품이 **무료**가 됩니다.
+
+    Python의 `prices[item]`은 `KeyError`를 냅니다. 동작은 같고, 차이는 Rust에 `get`이라는 다른 선택이 타입과 함께 있다는 것입니다.
+  en: |-
+    | Input | In the map? | Result |
+    |---|---|---|
+    | `"apple"` | yes | 300 |
+    | `"kiwi"` | no | panic |
+    | `"pear"` | yes, with value 0 | 0 |
+    | `"Apple"` | no: capital `A` | panic |
+    | `"apple "` | no: space at the end | panic |
+    | `""` | no | panic |
+
+    `prices[item]` panics with the message "no entry found for key" when the key is missing, just as `v[i]` on a `Vec` does when out of range.
+
+    `"pear"` does not panic. A value of 0 and a missing key are different things.
+
+    `"Apple"` and `"apple "` are the same product to a person and different keys to the map. Keys are equal only when their bytes are exactly equal. If product names come from user input or a file, letter case, surrounding spaces, and the Unicode spelling differences from the previous lesson all produce "missing keys".
+
+    The `[]` on line 4 is an assumption: "this product is always registered". Sometimes that holds. If the key is a constant written in the code and the map was built just above, it is fine. In this code, where `item` comes from outside the function, nothing backs the assumption.
+
+    To let the caller deal with the missing case, change the return type.
+
+    ```rust
+    fn price(prices: &HashMap<&str, u32>, item: &str) -> Option<u32> {
+        prices.get(item).copied()
+    }
+    ```
+
+    Returning 0 through `unwrap_or(0)` is a poor choice here: an unregistered product would be **free**.
+
+    Python's `prices[item]` raises `KeyError`. The behaviour is the same; the difference is that Rust has the other choice, `get`, and its type says so.

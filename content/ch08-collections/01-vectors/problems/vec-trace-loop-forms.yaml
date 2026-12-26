@@ -1,0 +1,83 @@
+id: vec-trace-loop-forms
+kind: trace
+title:
+  ko: 가격 올리기
+  en: Raising the prices
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+notes:
+  ko: |-
+    - `for p in &mut prices`에서 `p`는 요소를 가리키는 `&mut i32`입니다. `*p`는 그 reference가 가리키는 자리입니다.
+    - `for p in &prices`에서 `p`는 `&i32`입니다.
+    - `{prices:?}`는 `Vec`을 `[1, 2, 3]` 형식으로 출력합니다.
+  en: |-
+    - In `for p in &mut prices`, `p` is a `&mut i32` pointing at an element. `*p` is the place that reference points to.
+    - In `for p in &prices`, `p` is a `&i32`.
+    - `{prices:?}` prints a `Vec` in the form `[1, 2, 3]`.
+code: |
+  fn main() {
+      let mut prices = vec![100, 200, 300];
+      for p in &mut prices {
+          *p += 50;
+      }
+      let mut total = 0;
+      for p in &prices {
+          total += p;
+      }
+      println!("{prices:?} {total}");
+  }
+expect:
+  stdout: |
+    [150, 250, 350] 750
+explain:
+  ko: |-
+    첫 번째 loop는 `&mut prices`를 순회합니다. `p`는 `Vec` 안의 자리를 가리키는 `&mut i32`이고, `*p += 50`은 **그 자리의 값**을 바꿉니다. loop가 끝나면 `prices`는 `[150, 250, 350]`입니다.
+
+    두 번째 loop는 `&prices`를 순회하며 읽기만 합니다. 합은 750입니다.
+
+    `for` 뒤에 무엇을 적느냐가 loop가 할 수 있는 일을 정합니다.
+
+    | 코드 | `p`의 타입 | 할 수 있는 일 |
+    |---|---|---|
+    | `for p in &prices` | `&i32` | 읽기 |
+    | `for p in &mut prices` | `&mut i32` | 읽기, `*p`로 바꾸기 |
+    | `for p in prices` | `i32` | 값을 가져간다. loop 뒤에는 `prices`를 쓸 수 없다 |
+
+    첫 번째 loop를 `for p in &prices`로 바꾸면 4번째 줄이 컴파일 에러가 됩니다. `&` reference 뒤의 값은 바꿀 수 없기 때문입니다. 리뷰할 때는 `for` 줄만 보고도 "이 loop는 `Vec`을 바꾸는가"를 알 수 있습니다.
+
+    Python으로 같은 모양을 쓰면 다른 일이 일어납니다.
+
+    ```python
+    prices = [100, 200, 300]
+    for p in prices:
+        p += 50
+    print(prices)       # [100, 200, 300]
+    ```
+
+    `p += 50`은 이름 `p`를 새 숫자에 묶을 뿐이고 list는 그대로입니다. 에러도 없습니다. Rust는 "요소의 복사본을 바꾼다"와 "list 안의 자리를 바꾼다"를 `*p`와 `&mut`로 구분해서 적게 합니다.
+  en: |-
+    The first loop goes over `&mut prices`. `p` is a `&mut i32` pointing at a slot inside the `Vec`, and `*p += 50` changes **the value in that slot**. After the loop `prices` is `[150, 250, 350]`.
+
+    The second loop goes over `&prices` and only reads. The sum is 750.
+
+    What follows `for ... in` decides what the loop is able to do.
+
+    | Code | Type of `p` | What it can do |
+    |---|---|---|
+    | `for p in &prices` | `&i32` | read |
+    | `for p in &mut prices` | `&mut i32` | read, and change through `*p` |
+    | `for p in prices` | `i32` | takes the values; `prices` cannot be used after the loop |
+
+    Change the first loop to `for p in &prices` and line 4 becomes a compile error, because a value behind a `&` reference cannot be changed. In a review, the `for` line alone tells you whether the loop changes the `Vec`.
+
+    The same shape in Python does something else.
+
+    ```python
+    prices = [100, 200, 300]
+    for p in prices:
+        p += 50
+    print(prices)       # [100, 200, 300]
+    ```
+
+    `p += 50` only rebinds the name `p` to a new number, and the list is unchanged, with no error. Rust makes you write the difference between "change a copy of the element" and "change the slot in the list", through `*p` and `&mut`.

@@ -1,0 +1,102 @@
+id: str-fix-initial
+kind: fix
+title:
+  ko: 이름의 첫 글자
+  en: The first character of a name
+prompt:
+  ko: |-
+    `initial`은 이름의 첫 글자를 돌려줍니다. 이름이 비어 있으면 `?`를 돌려줘야 합니다. 이 코드는 컴파일되지 않습니다. 고쳐서 아래 내용이 출력되게 하세요.
+  en: |-
+    `initial` returns the first character of a name. When the name is empty it should return `?`. This code does not compile. Fix it so that it prints the output below.
+notes:
+  ko: |-
+    - `name.chars().next()`는 첫 `char`를 `Option<char>`로 돌려줍니다.
+  en: |-
+    - `name.chars().next()` returns the first `char` as an `Option<char>`.
+code: |
+  fn initial(name: &str) -> char {
+      name[0]
+  }
+
+  fn main() {
+      println!("{}", initial("ferris"));
+      println!("{}", initial("한글"));
+      println!("{}", initial(""));
+  }
+starter:
+  error: E0277
+expect:
+  stdout: |
+    f
+    한
+    ?
+solution: |
+  fn initial(name: &str) -> char {
+      name.chars().next().unwrap_or('?')
+  }
+
+  fn main() {
+      println!("{}", initial("ferris"));
+      println!("{}", initial("한글"));
+      println!("{}", initial(""));
+  }
+require:
+  - pattern: 'fn initial\(name: &str\) -> char'
+    message:
+      ko: "`initial`의 시그니처는 그대로 두어야 합니다."
+      en: "The signature of `initial` has to stay as it is."
+explain:
+  ko: |-
+    2번째 줄을 다음과 같이 바꿉니다.
+
+    ```rust
+    name.chars().next().unwrap_or('?')
+    ```
+
+    | 부분 | 타입 | 뜻 |
+    |---|---|---|
+    | `name.chars()` | `char`를 하나씩 내주는 것 | |
+    | `.next()` | `Option<char>` | 첫 `char`. 빈 문자열이면 `None` |
+    | `.unwrap_or('?')` | `char` | `None`이면 `?` |
+
+    `name[0]`이 컴파일되지 않아서 `chars()`로 바꾸면, 이번에는 타입이 **빈 문자열을 처리하라고** 요구합니다. `.next()`가 `Option<char>`를 돌려주는데 함수는 `char`를 돌려줘야 하기 때문입니다. `match`로 써도 됩니다.
+
+    ```rust
+    match name.chars().next() {
+        Some(c) => c,
+        None => '?',
+    }
+    ```
+
+    `.unwrap()`으로도 컴파일은 되지만 세 번째 호출에서 panic합니다. 요구사항이 빈 이름에 `?`를 돌려주라고 했으므로 틀린 답입니다.
+
+    byte로 접근하는 `name.as_bytes()[0] as char`도 컴파일됩니다. `"ferris"`에서는 `f`가 나오지만 `"한글"`에서는 첫 byte인 237을 글자로 바꿔 `í`를 출력하고, 빈 문자열에서는 panic합니다. ASCII 테스트만 있으면 통과하는 코드입니다.
+
+    Python의 `name[0]`은 `"한글"`에서 `"한"`을 주고 빈 문자열에서 `IndexError`를 냅니다. 빈 경우를 잊어도 실행하기 전에는 알 수 없습니다. Rust에서는 `Option`이 그 경우를 컴파일할 때 드러냅니다.
+  en: |-
+    Change line 2 to this.
+
+    ```rust
+    name.chars().next().unwrap_or('?')
+    ```
+
+    | Part | Type | Meaning |
+    |---|---|---|
+    | `name.chars()` | something that yields `char`s one by one | |
+    | `.next()` | `Option<char>` | the first `char`; `None` for an empty string |
+    | `.unwrap_or('?')` | `char` | `?` when it is `None` |
+
+    `name[0]` does not compile, and once it is replaced with `chars()` the types **demand that the empty string be handled**: `.next()` returns an `Option<char>` and the function has to return a `char`. A `match` works as well.
+
+    ```rust
+    match name.chars().next() {
+        Some(c) => c,
+        None => '?',
+    }
+    ```
+
+    `.unwrap()` compiles too, and panics on the third call. The requirements said to return `?` for an empty name, so that is a wrong answer.
+
+    Going through bytes with `name.as_bytes()[0] as char` also compiles. On `"ferris"` it gives `f`, but on `"한글"` it turns the first byte, 237, into a character and prints `í`, and on the empty string it panics. It is code that passes when the tests are ASCII only.
+
+    Python's `name[0]` gives `"한"` for `"한글"` and raises `IndexError` for an empty string. Forgetting the empty case goes unnoticed until the code runs. In Rust the `Option` brings that case out at compile time.

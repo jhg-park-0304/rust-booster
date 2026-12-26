@@ -1,0 +1,78 @@
+id: vec-trace-enum-cells
+kind: trace
+title:
+  ko: 여러 종류가 섞인 한 줄
+  en: A row of mixed kinds
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+notes:
+  ko: |-
+    - `text.len()`은 문자열의 byte 수입니다. `"n/a"`는 3입니다.
+    - arm의 `()`는 "아무것도 하지 않는다"입니다.
+  en: |-
+    - `text.len()` is the number of bytes in the string. For `"n/a"` it is 3.
+    - `()` in an arm means "do nothing".
+code: |
+  enum Cell {
+      Int(i32),
+      Text(String),
+      Empty,
+  }
+
+  fn main() {
+      let row = vec![
+          Cell::Int(3),
+          Cell::Text(String::from("n/a")),
+          Cell::Empty,
+          Cell::Int(4),
+      ];
+      let mut total = 0;
+      let mut letters = 0;
+      for cell in &row {
+          match cell {
+              Cell::Int(n) => total += n,
+              Cell::Text(text) => letters += text.len(),
+              Cell::Empty => (),
+          }
+      }
+      println!("{total} {letters} {}", row.len());
+  }
+expect:
+  stdout: |
+    7 3 4
+explain:
+  ko: |-
+    `row`에는 요소가 네 개 있습니다. 숫자 둘의 합은 7이고, 문자열 하나의 길이는 3이고, `Empty`는 아무것도 더하지 않습니다.
+
+    `Vec`은 한 타입만 담습니다. `vec![3, "n/a", 4]`는 컴파일되지 않고, rustc는 `"n/a"` 자리에서 "expected integer, found `&str`"라고 알립니다. 여기서 `row`의 타입은 `Vec<Cell>`이고, 숫자와 문자열과 빈 칸은 모두 **`Cell`이라는 한 타입의 variant**입니다.
+
+    이렇게 하면 6장에서 본 검사를 그대로 받습니다. `match`가 세 variant를 전부 다루지 않으면 컴파일되지 않고, 나중에 `Cell::Float(f64)`를 추가하면 이 loop가 에러가 되어 고칠 곳을 알려 줍니다.
+
+    Python의 list는 아무 값이나 섞어 담습니다.
+
+    ```python
+    row = [3, "n/a", 4]
+    sum(row)        # 실행 중에 TypeError
+    ```
+
+    섞여 있다는 사실은 값을 꺼내 쓸 때 드러나고, 어떤 종류가 들어 있을 수 있는지는 코드에 적혀 있지 않습니다. Rust에서는 그 목록이 enum 정의에 있습니다.
+
+    16번째 줄이 `for cell in row`가 아니라 `for cell in &row`인 것도 확인합니다. `&`가 없으면 loop가 `row`를 가져가서 23번째 줄의 `row.len()`이 에러가 됩니다.
+  en: |-
+    `row` has four elements. The two numbers add up to 7, the one string has length 3, and `Empty` adds nothing.
+
+    A `Vec` holds one type. `vec![3, "n/a", 4]` does not compile, and rustc reports "expected integer, found `&str`" at `"n/a"`. Here the type of `row` is `Vec<Cell>`, and the numbers, the string and the blank are all **variants of the one type `Cell`**.
+
+    That brings the check from chapter 6 along. The `match` does not compile unless it handles all three variants, and if `Cell::Float(f64)` is added later this loop becomes an error that points to the place to update.
+
+    A Python list holds any mix of values.
+
+    ```python
+    row = [3, "n/a", 4]
+    sum(row)        # TypeError at run time
+    ```
+
+    That the values are mixed shows up when they are taken out and used, and nothing in the code lists which kinds may be there. In Rust that list is the enum definition.
+
+    Also note that line 16 says `for cell in &row`, not `for cell in row`. Without the `&` the loop would take `row`, and `row.len()` on line 23 would be an error.

@@ -1,0 +1,240 @@
+id: colls-lab-review-leader
+kind: review
+title:
+  ko: 1등 찾기
+  en: Finding the leader
+prompt:
+  ko: |-
+    AI가 작성한 코드입니다. 컴파일되고, 경기 결과 세 개로 만든 기존 테스트도 통과합니다. 요구사항은 다음과 같습니다.
+
+    - `results`는 `(선수 이름, 그 경기에서 얻은 점수)`의 목록이다. 한 선수가 여러 번 나올 수 있고, 선수별로 점수를 모두 더한다.
+    - 합계가 가장 높은 선수가 1등이다. **합계가 같으면 `results`에 먼저 나온 선수가 1등이다.**
+    - 시즌이 시작되기 전에는 `results`가 비어 있다. 호출하는 쪽은 "아직 1등이 없다"를 구분할 수 있어야 한다.
+    - 점수는 한 경기에 최대 100점이고, 경기는 최대 1,000개다.
+    - 기존 테스트에는 합계가 같은 선수가 없다.
+
+    리뷰 코멘트를 작성하세요. 문제마다 어느 줄인지, 왜 문제인지, 어떻게 고칠지를 씁니다.
+  en: |-
+    An AI wrote this code. It compiles and passes the existing test, which uses three game results. The requirements are:
+
+    - `results` is a list of `(player name, points earned in that game)`. A player may appear many times, and the points are added up per player.
+    - The player with the highest total is the leader. **On equal totals, the player who appears first in `results` is the leader.**
+    - Before the season starts, `results` is empty. The caller must be able to tell that there is no leader yet.
+    - A game gives at most 100 points, and there are at most 1,000 games.
+    - The existing test has no two players with the same total.
+
+    Write your review comments. For each problem say which line, why it is a problem, and how to fix it.
+notes:
+  ko: |-
+    - `for (name, points) in results`는 tuple을 하나씩 빌려 와서 `name`은 `&String`, `points`는 `&u32`가 됩니다.
+    - `u32`의 최댓값은 4,294,967,295입니다.
+  en: |-
+    - `for (name, points) in results` borrows the tuples one by one, so `name` is a `&String` and `points` is a `&u32`.
+    - The largest `u32` is 4,294,967,295.
+code: |
+  use std::collections::HashMap;
+
+  /// Adds up the points of each player and returns the name of the leader.
+  fn leader(results: &Vec<(String, u32)>) -> String {
+      let mut totals: HashMap<String, u32> = HashMap::new();
+      for (name, points) in results {
+          if totals.contains_key(name) {
+              let old = totals[name];
+              totals.insert(name.clone(), old + points);
+          } else {
+              totals.insert(name.clone(), *points);
+          }
+      }
+      let mut best = String::new();
+      let mut best_points = 0;
+      for (name, points) in &totals {
+          if *points >= best_points {
+              best = name.clone();
+              best_points = *points;
+          }
+      }
+      best
+  }
+harness: |
+  fn main() {
+      let results = vec![
+          (String::from("ann"), 30),
+          (String::from("bo"), 50),
+          (String::from("ann"), 40),
+      ];
+      println!("{}", leader(&results));
+  }
+expect:
+  stdout: |
+    ann
+issues:
+  - id: tie-follows-map-order
+    severity: major
+    lines: [16, 17]
+    title:
+      ko: 합계가 같으면 1등이 실행할 때마다 달라진다
+      en: On equal totals the leader changes from run to run
+    detail:
+      ko: "16번째 줄은 `HashMap`을 순회하는데, `HashMap`의 순회 순서는 넣은 순서가 아니고 프로그램을 실행할 때마다 달라질 수 있다. 17번째 줄의 `>=`는 합계가 같을 때 나중에 순회한 선수로 덮어쓰므로, 동점이면 순회 순서에서 마지막인 선수가 1등이 된다. `cy` 30점, `bo` 30점을 넣으면 어떤 실행에서는 `cy`, 어떤 실행에서는 `bo`가 나온다. `>`로 바꿔도 순회 순서에 따라 달라지는 것은 같다. 요구사항은 `results`에 먼저 나온 선수이므로, 합계를 다 구한 뒤에 `totals`가 아니라 `results`를 순서대로 돌면서 합계가 더 클 때만 바꾼다."
+      en: "Line 16 iterates over a `HashMap`, and a `HashMap` does not iterate in insertion order; the order can differ on every run of the program. The `>=` on line 17 overwrites on an equal total, so in a tie the player visited last becomes the leader. Given `cy` with 30 and `bo` with 30, some runs print `cy` and some print `bo`. Changing it to `>` still leaves the answer to the iteration order. The requirement is the player who appears first in `results`, so once the totals are known, walk `results` in order, not `totals`, and replace the leader only on a strictly higher total."
+  - id: empty-returns-empty-string
+    severity: major
+    lines: [4, 14, 22]
+    title:
+      ko: 1등이 없을 때 빈 문자열을 돌려준다
+      en: Returns an empty string when there is no leader
+    detail:
+      ko: "`results`가 비어 있으면 14번째 줄의 `String::new()`가 그대로 22번째 줄에서 나간다. 빈 문자열은 `String`이라서 호출하는 쪽이 확인하지 않고 화면에 출력하거나 저장해도 컴파일된다. 요구사항은 호출하는 쪽이 \"아직 1등이 없다\"를 구분할 수 있어야 한다는 것이다. 반환 타입을 `Option<String>`이나 `Option<&str>`로 바꾸고 비어 있으면 `None`을 돌려준다."
+      en: "When `results` is empty, the `String::new()` from line 14 goes out unchanged on line 22. An empty string is a `String`, so a caller that prints or stores it without checking still compiles. The requirement is that the caller can tell there is no leader yet. Change the return type to `Option<String>` or `Option<&str>` and return `None` for an empty list."
+  - id: three-lookups-per-game
+    severity: minor
+    lines: [7, 8, 9, 11]
+    title:
+      ko: 같은 key를 세 번 찾는다
+      en: The same key is looked up three times
+    detail:
+      ko: "이미 있는 선수의 경기마다 `contains_key`, `totals[name]`, `insert`가 같은 key를 한 번씩 찾고, 9번째 줄은 key가 이미 있는데도 이름을 `clone`한다. 결과는 맞지만 \"없으면 0을 넣고, 그 값에 더한다\"는 `*totals.entry(name.clone()).or_insert(0) += points;` 한 줄로 쓸 수 있다. 분기가 사라지므로 두 갈래 중 한쪽만 고치는 실수도 없어진다."
+      en: "For every game of a player already in the map, `contains_key`, `totals[name]` and `insert` each look the same key up, and line 9 clones the name though the key is already there. The result is right, but \"insert 0 if missing, then add to the value\" is one line: `*totals.entry(name.clone()).or_insert(0) += points;`. With the branch gone, the mistake of fixing only one of the two arms goes too."
+  - id: vec-parameter
+    severity: nit
+    lines: [4]
+    title:
+      ko: "parameter가 `&Vec`이다"
+      en: "The parameter is a `&Vec`"
+    detail:
+      ko: "이 함수는 목록을 읽기만 하므로 `&[(String, u32)]`로 받으면 된다. `&Vec<...>`를 넘기는 호출은 그대로 컴파일되고, 배열이나 `Vec`의 일부도 받을 수 있게 된다."
+      en: "The function only reads the list, so it can take `&[(String, u32)]`. Calls that pass a `&Vec<...>` compile unchanged, and an array or part of a `Vec` can be passed too."
+decoys:
+  - id: index-panics
+    severity: major
+    lines: [8]
+    title:
+      ko: "totals[name]이 없는 key에서 panic한다는 지적"
+      en: "The claim that totals[name] panics on a missing key"
+    detail:
+      ko: "여기서는 일어나지 않는다. `map[key]`가 없는 key에서 panic하는 것은 맞지만, 8번째 줄은 7번째 줄의 `contains_key(name)`가 `true`인 갈래 안에 있다. 그 사이에 map을 바꾸는 코드도 없다. 다만 확인과 조회를 따로 하는 이 모양이 불필요하다는 지적은 맞고, `entry`로 고치는 이유가 된다."
+      en: "It does not happen here. `map[key]` does panic on a missing key, but line 8 sits inside the branch where `contains_key(name)` on line 7 was `true`, and nothing changes the map in between. Saying that checking and then looking up separately is unnecessary is correct, though, and is the reason to move to `entry`."
+  - id: total-overflows
+    severity: major
+    lines: [9]
+    title:
+      ko: "점수 합계가 u32를 넘쳐서 panic한다는 지적"
+      en: "The claim that the total overflows a u32 and panics"
+    detail:
+      ko: "요구사항 안에서는 일어나지 않는다. 한 경기에 최대 100점, 경기는 최대 1,000개이므로 한 선수의 합계는 최대 100,000이고 `u32`의 최댓값은 약 42억이다. 이 함수가 그 상한에 기대고 있다는 점을 짚는 것은 좋은 코멘트다."
+      en: "Within the requirements it does not happen. At most 100 points a game and at most 1,000 games put one player's total at 100,000 at most, and the largest `u32` is about 4.2 billion. Pointing out that the function relies on those limits is a good comment."
+  - id: loop-moves-results
+    severity: major
+    lines: [6]
+    title:
+      ko: "for가 results를 move해서 호출한 쪽이 다시 쓸 수 없다는 지적"
+      en: "The claim that the for loop moves results, so the caller cannot use it again"
+    detail:
+      ko: "사실이 아니다. `results`의 타입은 `&Vec<(String, u32)>`이고, 참조를 `for`에 넘기면 원소를 빌려 오기만 한다. `Vec`을 가져가는 것은 `for x in v`처럼 `Vec` 자체를 넘길 때다. 호출한 쪽의 `results`는 그대로 남는다."
+      en: "Not true. `results` is a `&Vec<(String, u32)>`, and a `for` loop over a reference only borrows the elements. A `Vec` is taken when the `Vec` itself is handed over, as in `for x in v`. The caller's `results` is untouched."
+improved:
+  code: |
+    use std::collections::HashMap;
+
+    /// Adds up the points of each player and returns the name of the leader.
+    /// On equal totals the player who appears first in `results` leads.
+    fn leader(results: &[(String, u32)]) -> Option<&str> {
+        let mut totals: HashMap<&str, u32> = HashMap::new();
+        for (name, points) in results {
+            *totals.entry(name.as_str()).or_insert(0) += points;
+        }
+        let mut best = None;
+        let mut best_points = 0;
+        for (name, _) in results {
+            let total = totals[name.as_str()];
+            if best.is_none() || total > best_points {
+                best = Some(name.as_str());
+                best_points = total;
+            }
+        }
+        best
+    }
+  harness: |
+    fn main() {
+        let results = vec![
+            (String::from("ann"), 30),
+            (String::from("bo"), 50),
+            (String::from("ann"), 40),
+        ];
+        println!("{:?}", leader(&results));
+        let tie = vec![
+            (String::from("cy"), 30),
+            (String::from("bo"), 30),
+        ];
+        println!("{:?}", leader(&tie));
+        println!("{:?}", leader(&[]));
+    }
+  expect:
+    stdout: |
+      Some("ann")
+      Some("cy")
+      None
+  note:
+    ko: |-
+      네 가지가 바뀌었습니다.
+
+      - 1등을 고르는 loop가 `totals`가 아니라 `results`를 돕니다. `results`는 `Vec`이라 순서가 정해져 있고, `total > best_points`는 합계가 같을 때 바꾸지 않으므로 먼저 나온 선수가 남습니다. `best.is_none()`은 첫 선수의 합계가 0점이어도 1등으로 잡기 위한 것입니다.
+      - 반환 타입이 `Option<&str>`입니다. `results`가 비어 있으면 loop가 한 번도 돌지 않고 `None`이 나갑니다.
+      - 합계는 `entry(...).or_insert(0)` 한 줄로 구합니다.
+      - parameter가 `&[(String, u32)]`이고, map의 key는 `results` 안의 이름을 빌린 `&str`입니다. 이름을 `clone`하지 않습니다. 돌려주는 `&str`도 `results`에서 빌린 것입니다.
+
+      `totals[name.as_str()]`은 `[]`로 조회하지만 panic하지 않습니다. 첫 loop가 `results`의 모든 이름을 넣었고, 둘째 loop는 같은 `results`의 이름만 찾습니다.
+
+      기존 테스트가 통과한 이유는 **합계가 같은 선수도, 빈 목록도 없었기** 때문입니다. 합계가 다르면 어느 순서로 순회해도 가장 큰 값이 남으므로 `HashMap`의 순서가 결과에 드러나지 않습니다. 더 곤란한 점은 동점 테스트를 하나 추가해도 원래 코드가 **어떤 실행에서는 통과한다**는 것입니다.
+    en: |-
+      Four things changed.
+
+      - The loop that picks the leader walks `results`, not `totals`. `results` is a `Vec`, so its order is fixed, and `total > best_points` does not replace on an equal total, so the earlier player stays. `best.is_none()` is there so that the first player is taken even with a total of 0.
+      - The return type is `Option<&str>`. With an empty `results` the loop never runs and `None` goes out.
+      - The totals are built with one line of `entry(...).or_insert(0)`.
+      - The parameter is `&[(String, u32)]`, and the map's keys are `&str`s borrowed from the names inside `results`. No name is cloned. The returned `&str` is borrowed from `results` as well.
+
+      `totals[name.as_str()]` looks up with `[]` and does not panic: the first loop inserted every name in `results`, and the second loop looks up only names from the same `results`.
+
+      The existing test passed because it had **neither equal totals nor an empty list**. With different totals the largest one survives in any iteration order, so the order of the `HashMap` never shows in the result. What is worse, add one tie test and the original code **passes it on some runs**.
+explain:
+  ko: |-
+    major 두 개는 모두 **테스트에 없던 입력**에서 드러납니다.
+
+    | 입력 | 원래 코드 | 요구사항 |
+    |---|---|---|
+    | `ann` 30, `bo` 50, `ann` 40 | `ann` | `ann` |
+    | `cy` 30, `bo` 30 | 실행마다 `cy` 또는 `bo` | `cy` |
+    | 빈 목록 | 빈 문자열 `""` | 1등이 없다는 것을 알 수 있어야 한다 |
+
+    동점의 원인은 `HashMap`의 순회 순서입니다. `HashMap`은 key로 값을 빨리 찾기 위한 구조이고, 넣은 순서를 기억하지 않습니다. 순서는 프로그램을 실행할 때마다 달라질 수 있습니다. 그래서 **`HashMap`을 순회한 결과가 순서에 따라 달라지는 코드**는 실행할 때마다 다른 답을 냅니다. 합계나 개수처럼 순서와 상관없는 계산은 괜찮고, "첫 번째", "마지막", "동점이면 먼저 본 쪽"처럼 순서가 들어가는 계산은 틀립니다.
+
+    이런 버그는 테스트로 잡기도 어렵습니다. 동점 테스트를 추가해도 절반쯤은 통과하고, 실패한 실행을 다시 돌리면 통과할 수 있습니다. 리뷰에서 `for ... in &map`을 보면 loop 본문이 순서에 기대는지를 읽어서 확인하는 편이 빠릅니다.
+
+    빈 목록에서 나가는 빈 문자열은 6장의 sentinel과 같은 문제입니다. `""`는 이름과 타입이 같아서, 확인하지 않은 호출이 컴파일됩니다.
+
+    틀리기 쉬운 지적 세 개는 모두 앞에서 배운 규칙이지만 여기서는 **조건이 맞지 않습니다**.
+
+    - `map[key]`는 없는 key에서 panic하지만, 여기서는 바로 윗줄이 key가 있는지 확인했습니다.
+    - 덧셈은 overflow할 수 있지만, 요구사항의 상한으로는 100,000을 넘지 않습니다.
+    - `for x in v`는 `Vec`을 가져가지만, `results`는 참조입니다.
+  en: |-
+    Both majors show up on **inputs the test did not have**.
+
+    | Input | Original code | Requirement |
+    |---|---|---|
+    | `ann` 30, `bo` 50, `ann` 40 | `ann` | `ann` |
+    | `cy` 30, `bo` 30 | `cy` or `bo`, depending on the run | `cy` |
+    | empty list | the empty string `""` | the caller can tell there is no leader |
+
+    The tie comes down to the iteration order of a `HashMap`. A `HashMap` is built to find a value by its key quickly and does not remember insertion order. The order can differ on every run of the program. So **code whose result depends on the order of iterating a `HashMap`** gives a different answer from run to run. Order-free work such as a sum or a count is fine; anything with order in it, such as "the first", "the last" or "on a tie, whichever was seen first", is wrong.
+
+    Bugs like this are hard to catch with tests as well. Add a tie test and it passes about half the time, and a failed run may pass when run again. In a review, on seeing `for ... in &map`, reading the loop body to see whether it leans on the order is quicker.
+
+    The empty string that goes out for an empty list is the sentinel problem from chapter 6. `""` has the same type as a name, so a call that does not check compiles.
+
+    The three findings that are easy to get wrong are all rules learned so far whose **condition does not hold here**.
+
+    - `map[key]` panics on a missing key, but here the line above just checked that the key is there.
+    - An addition can overflow, but under the limits in the requirements it never passes 100,000.
+    - `for x in v` takes the `Vec`, but `results` is a reference.

@@ -1,0 +1,61 @@
+id: map-compile-get-then-insert
+kind: compile
+title:
+  ko: 찾은 값을 든 채로 넣기
+  en: Inserting while holding a looked-up value
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  use std::collections::HashMap;
+
+  fn main() {
+      let mut cache = HashMap::new();
+      cache.insert(1, String::from("one"));
+      let one = cache.get(&1);
+      cache.insert(2, String::from("two"));
+      println!("{one:?}");
+  }
+expect:
+  compiles: false
+  error: E0502
+  line: 7
+explain:
+  ko: |-
+    7번째 줄이 에러입니다. `Vec`에서 본 것과 같은 에러입니다.
+
+    `cache.get(&1)`이 돌려주는 것은 `Option<&String>`입니다. 그 안의 reference는 **map 안에 있는 문자열**을 가리킵니다. `one`이 8번째 줄에서 쓰이므로 그때까지 `cache`는 빌려져 있고, 그 사이에 `insert`가 `&mut`를 요구합니다.
+
+    이유도 `Vec`과 같습니다. `HashMap`도 내부에 buffer를 가지고 있고, 요소가 늘어나면 더 큰 buffer로 전부 옮깁니다. key 2를 넣는 일이 key 1의 값이 있는 자리를 옮길 수 있습니다.
+
+    "다른 key를 건드리는데 왜 안 되는가"라는 의문이 들 수 있습니다. 컴파일러는 key 단위로 따지지 않습니다. `get`은 `&self`를, `insert`는 `&mut self`를 받고, 빌리는 단위는 **map 전체**입니다.
+
+    고치는 방법은 `Vec` 때와 같습니다.
+
+    | 방법 | 코드 |
+    |---|---|
+    | 다 쓴 뒤에 넣는다 | 8번째 줄을 7번째 줄 앞으로 옮긴다 |
+    | 복사본을 갖는다 | `let one = cache.get(&1).cloned();` |
+
+    `.cloned()`는 `Option<&String>`을 `Option<String>`으로 바꿉니다. 문자열을 한 번 복사하고, 그 뒤로는 map과 관계가 없습니다. 값이 숫자였다면 `.copied()`로 충분합니다.
+
+    cache를 쓰는 코드에서 이 에러를 자주 만납니다. "있으면 그것을 쓰고, 없으면 계산해서 넣는다"를 `get`과 `insert`로 나눠 쓰면 `get`이 빌린 것이 `insert`를 막습니다. 이 모양을 위해 만든 것이 `entry`입니다. `cache.entry(k).or_insert(v)`는 찾기와 넣기를 한 번의 `&mut` borrow로 합니다.
+  en: |-
+    Line 7 is the error. It is the same error seen with `Vec`.
+
+    What `cache.get(&1)` returns is an `Option<&String>`. The reference inside it points at **the string held in the map**. `one` is used on line 8, so `cache` stays borrowed until then, and in between `insert` asks for a `&mut`.
+
+    The reason is the same as for a `Vec` too. A `HashMap` also keeps a block of memory inside, and when it grows it moves everything to a larger one. Inserting key 2 can move the place where the value of key 1 lives.
+
+    One may wonder why this is refused when it touches a different key. The compiler does not reason per key. `get` takes `&self`, `insert` takes `&mut self`, and the unit that is borrowed is **the whole map**.
+
+    The fixes are the same as with a `Vec`.
+
+    | Way | Code |
+    |---|---|
+    | insert after the last use | move line 8 above line 7 |
+    | have a copy | `let one = cache.get(&1).cloned();` |
+
+    `.cloned()` turns an `Option<&String>` into an `Option<String>`. It copies the string once, and after that there is no tie to the map. Had the value been a number, `.copied()` would do.
+
+    Code that uses a cache runs into this error often. Writing "use it if it is there, otherwise compute it and put it in" as a separate `get` and `insert` leaves the borrow from `get` blocking the `insert`. `entry` was made for this shape: `cache.entry(k).or_insert(v)` does the lookup and the insert under a single `&mut` borrow.

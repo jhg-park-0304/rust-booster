@@ -1,0 +1,17 @@
+id: ch08-vectors
+title:
+  ko: Vec에 값 담기
+  en: Storing values in a Vec
+book:
+  section: "8.1"
+  url: https://doc.rust-lang.org/book/ch08-01-vectors.html
+probes:
+  - vec-probe-index-move
+problems:
+  - vec-trace-get-pop
+  - vec-trace-loop-forms
+  - vec-trace-enum-cells
+  - vec-compile-copy-out
+  - vec-compile-ref-then-sort
+  - vec-panic-off-by-one
+  - vec-fix-loop-push

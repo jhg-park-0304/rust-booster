@@ -1,0 +1,59 @@
+id: vec-compile-ref-then-sort
+kind: compile
+title:
+  ko: 길이를 바꾸지 않는 sort
+  en: A sort that does not change the length
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+notes:
+  ko: |-
+    - `scores.sort()`는 요소를 작은 것부터 순서대로 다시 놓습니다. 요소의 수는 바뀌지 않습니다.
+  en: |-
+    - `scores.sort()` rearranges the elements from smallest to largest. The number of elements does not change.
+code: |
+  fn main() {
+      let mut scores = vec![95, 70, 80];
+      let first = &scores[0];
+      scores.sort();
+      println!("{first} {scores:?}");
+  }
+expect:
+  compiles: false
+  error: E0502
+  line: 4
+explain:
+  ko: |-
+    4번째 줄이 에러입니다. `first`가 `scores`를 빌린 채로 5번째 줄에서 쓰이는데, 그 사이에 `sort`가 `scores`를 `&mut`로 빌리려 합니다.
+
+    `push`가 막히는 이유를 "buffer가 새로 할당되어 옮겨질 수 있어서"라고만 기억하면 이 문제를 틀립니다. `sort`는 길이를 바꾸지 않고 buffer도 옮기지 않습니다. 그래도 에러입니다.
+
+    컴파일러는 method가 안에서 무슨 일을 하는지 보지 않습니다. **시그니처**를 봅니다. `sort`는 `&mut self`를 받고, `&` reference가 살아 있는 동안에는 `&mut`를 만들 수 없습니다. 4장의 규칙 그대로입니다.
+
+    이 규칙이 막아 주는 것은 dangling reference만이 아닙니다. 이 코드가 컴파일된다면 `first`는 첫 번째 자리를 계속 가리키고, `sort` 뒤에 그 자리에는 70이 있습니다. 95를 읽어 둔 줄 알았는데 **읽고 있던 값이 다른 코드에 의해 바뀌는** 것입니다. 메모리는 멀쩡하지만 결과가 틀립니다.
+
+    고치는 방법은 의도에 따라 다릅니다.
+
+    | 의도 | 코드 |
+    |---|---|
+    | 정렬하기 전의 첫 값을 기억한다 | `let first = scores[0];` |
+    | 정렬한 뒤의 가장 작은 값을 본다 | `scores.sort();`를 먼저 하고 `&scores[0]` |
+
+    에러 메시지는 어느 쪽이 의도인지 알려 주지 않습니다. 코드를 쓴 사람이 무엇을 원했는지를 리뷰어가 확인해야 합니다.
+  en: |-
+    Line 4 is the error. `first` borrows `scores` and is used on line 5, and in between `sort` tries to borrow `scores` as `&mut`.
+
+    Remembering only that `push` is rejected "because the block may be reallocated and moved" leads to the wrong answer here. `sort` does not change the length and does not move the block. It is an error all the same.
+
+    The compiler does not look at what a method does inside. It looks at the **signature**. `sort` takes `&mut self`, and a `&mut` cannot be made while a `&` reference is alive. That is the rule from chapter 4, unchanged.
+
+    Dangling references are not the only thing the rule prevents. If this code compiled, `first` would go on pointing at the first slot, and after `sort` that slot holds 70. You thought you had read 95, and **the value you were reading was changed by other code**. The memory is fine and the result is wrong.
+
+    The fix depends on the intent.
+
+    | Intent | Code |
+    |---|---|
+    | remember the first value from before sorting | `let first = scores[0];` |
+    | look at the smallest value after sorting | call `scores.sort();` first, then `&scores[0]` |
+
+    The error message does not say which was intended. The reviewer has to find out what the author wanted.

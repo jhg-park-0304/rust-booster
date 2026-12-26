@@ -1,0 +1,78 @@
+id: map-trace-sorted-keys
+kind: trace
+title:
+  ko: 서른 살 이하인 사람
+  en: People aged thirty or under
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+notes:
+  ko: |-
+    - `for (name, age) in &ages`는 key와 value를 reference로 하나씩 받습니다. `*age`와 `*name`은 그 reference가 가리키는 값입니다.
+    - `names.sort()`는 문자열을 사전 순서로 정렬합니다.
+  en: |-
+    - `for (name, age) in &ages` receives each key and value by reference. `*age` and `*name` are the values those references point to.
+    - `names.sort()` sorts strings in dictionary order.
+code: |
+  use std::collections::HashMap;
+
+  fn main() {
+      let mut ages = HashMap::new();
+      ages.insert("dana", 31);
+      ages.insert("bo", 25);
+      ages.insert("cy", 40);
+      ages.insert("ann", 25);
+
+      let mut names = Vec::new();
+      for (name, age) in &ages {
+          if *age <= 30 {
+              names.push(*name);
+          }
+      }
+      names.sort();
+      println!("{names:?}");
+  }
+expect:
+  stdout: |
+    ["ann", "bo"]
+explain:
+  ko: |-
+    서른 살 이하인 사람은 `bo`와 `ann`입니다. `names`에 들어간 뒤 16번째 줄에서 정렬되므로 `["ann", "bo"]`가 출력됩니다.
+
+    이 문제에서 봐야 할 것은 **16번째 줄이 없으면 답을 쓸 수 없다**는 점입니다. `HashMap`을 순회하는 순서는 넣은 순서도 아니고 key의 순서도 아닙니다. 같은 프로그램을 다시 실행하면 순서가 달라질 수 있습니다. 16번째 줄을 지우고 여러 번 실행하면 `["bo", "ann"]`과 `["ann", "bo"]`가 섞여 나옵니다.
+
+    실행할 때마다 달라지는 것은 의도된 동작입니다. Rust의 `HashMap`은 프로그램이 시작될 때마다 다른 값을 섞어 hash를 계산합니다. 특정 key를 골라 넣어 map을 느리게 만드는 공격을 막기 위한 것입니다.
+
+    순서가 없다는 사실이 문제가 되는 곳은 다음과 같습니다.
+
+    | 순회 결과가 가는 곳 | 일어나는 일 |
+    |---|---|
+    | 화면, 파일, 로그 | 실행할 때마다 줄의 순서가 바뀐다 |
+    | 테스트의 비교 대상 | 테스트가 가끔 실패한다 |
+    | "처음 찾은 것"을 고르는 코드 | 조건에 맞는 것이 여럿이면 결과가 바뀐다 |
+
+    합계나 개수처럼 순서와 무관한 계산은 영향을 받지 않습니다.
+
+    순서가 필요하면 이 코드처럼 `Vec`에 모아 정렬하거나, key 순서대로 순회하는 `BTreeMap`을 씁니다.
+
+    Python의 `dict`는 넣은 순서를 지킵니다. 그래서 Python에서 옮겨 온 코드와 Python에 익숙한 사람이 쓴 코드에서 이 문제가 자주 나옵니다. 컴파일러는 알려 주지 않고, 한 번 돌려 본 결과가 우연히 맞을 수도 있습니다.
+  en: |-
+    The people aged thirty or under are `bo` and `ann`. They go into `names`, which is sorted on line 16, so `["ann", "bo"]` is printed.
+
+    The thing to see in this problem is that **without line 16 the answer could not be written down.** The order of a loop over a `HashMap` is not the order of insertion and not the order of the keys. Run the same program again and the order may change. Delete line 16 and run it several times, and `["bo", "ann"]` and `["ann", "bo"]` both turn up.
+
+    That it differs from run to run is intended. Rust's `HashMap` mixes a different value into its hashes each time a program starts, to block attacks that pick keys so as to make the map slow.
+
+    Having no order becomes a problem in places like these.
+
+    | Where the result of the loop goes | What happens |
+    |---|---|
+    | the screen, a file, a log | the order of the lines changes from run to run |
+    | a comparison in a test | the test fails now and then |
+    | code that picks "the first one found" | the result changes when several match |
+
+    Calculations that do not depend on order, such as a sum or a count, are unaffected.
+
+    When an order is needed, collect into a `Vec` and sort as this code does, or use a `BTreeMap`, which loops in key order.
+
+    A Python `dict` keeps insertion order. That is why this problem turns up often in code ported from Python and in code written by people used to Python. The compiler says nothing, and a single trial run may come out right by chance.

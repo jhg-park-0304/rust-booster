@@ -1,0 +1,79 @@
+id: str-trace-same-looking
+kind: trace
+title:
+  ko: 똑같이 보이는 두 문자열
+  en: Two strings that look the same
+prompt:
+  ko: |-
+    `a`와 `b`는 화면에 출력하면 둘 다 `한`으로 보입니다. 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: |-
+    Printed on screen, `a` and `b` both show as `한`. Write exactly what this program prints.
+notes:
+  ko: |-
+    - `"\u{d55c}"`는 code point 번호로 글자를 적는 방법입니다. `\u{...}` 하나가 `char` 하나입니다.
+    - `a`는 완성된 글자 `한` 하나입니다. `b`는 초성 `ᄒ`, 중성 `ᅡ`, 종성 `ᆫ`을 이어 적은 것입니다.
+    - `a`와 `b`에 쓰인 `char`는 모두 UTF-8에서 3 byte입니다.
+  en: |-
+    - `"\u{d55c}"` writes a character by its code point number. Each `\u{...}` is one `char`.
+    - `a` is the single precomposed character `한`. `b` is the initial `ᄒ`, the vowel `ᅡ` and the final `ᆫ` written one after another.
+    - Every `char` used in `a` and `b` takes 3 bytes in UTF-8.
+code: |
+  fn main() {
+      let a = "\u{d55c}";
+      let b = "\u{1112}\u{1161}\u{11ab}";
+      println!("{} {}", a.chars().count(), b.chars().count());
+      println!("{} {}", a.len(), b.len());
+      println!("{}", a == b);
+  }
+expect:
+  stdout: |
+    1 3
+    3 9
+    false
+explain:
+  ko: |-
+    | | `a` | `b` |
+    |---|---|---|
+    | 화면에 보이는 것 | `한` | `한` |
+    | `char` 수 | 1 | 3 |
+    | byte 수 | 3 | 9 |
+
+    `==`는 byte를 비교합니다. byte가 다르므로 결과는 `false`입니다.
+
+    Unicode에는 같은 글자를 적는 방법이 둘 이상인 경우가 많습니다. 한글은 완성된 글자 하나로도, 자모를 이어서도 적을 수 있습니다. `é`도 한 글자로 적는 방법과 `e` 뒤에 악센트 기호를 붙이는 방법이 있습니다. 화면에는 같게 보이도록 그려집니다.
+
+    macOS에서 만든 한글 파일 이름이 다른 OS에서 `ㅎㅏㄴㄱㅡㄹ`처럼 풀려 보이는 현상이 이것입니다. macOS는 파일 이름을 `b`와 같은 방식으로 다루는 경우가 많고, 키보드로 입력한 문자열은 보통 `a`의 방식입니다. 그래서 다음과 같은 코드는 테스트에서는 통과하고 실제 파일에서는 실패할 수 있습니다.
+
+    ```rust
+    if file_name == "한글.txt" { ... }
+    ```
+
+    이 문제에서 가져갈 것은 두 가지입니다.
+
+    - **`char` 수도 사람이 보는 글자 수가 아닙니다.** `b`는 한 글자로 보이지만 `chars().count()`는 3입니다. "글자 수 제한"을 정확히 구현하려면 표준 라이브러리로는 부족하고 `unicode-segmentation` 같은 crate가 필요합니다.
+    - **출처가 다른 문자열을 `==`로 비교할 때는 정규화가 필요할 수 있습니다.** 두 방식을 하나로 통일하는 작업이고, `unicode-normalization` crate가 합니다. 표준 라이브러리에는 없습니다.
+
+    리뷰할 때 모든 비교에 정규화를 요구할 필요는 없습니다. 파일 이름, 사용자가 입력한 검색어, 다른 시스템에서 받은 이름을 비교하는 곳에서 "두 문자열의 출처가 같은가"를 묻습니다.
+  en: |-
+    | | `a` | `b` |
+    |---|---|---|
+    | shown on screen | `한` | `한` |
+    | `char`s | 1 | 3 |
+    | bytes | 3 | 9 |
+
+    `==` compares bytes. The bytes differ, so the answer is `false`.
+
+    Unicode often has more than one way to write the same character. Hangul can be written as one precomposed character or as jamo in a row. `é` likewise has a one-character form and a form made of `e` followed by an accent mark. They are drawn to look the same.
+
+    This is what lies behind Korean file names made on macOS showing up pulled apart, like `ㅎㅏㄴㄱㅡㄹ`, on another OS. macOS often handles file names in the manner of `b`, while text typed on a keyboard is usually in the manner of `a`. So code like the following can pass its tests and fail on real files.
+
+    ```rust
+    if file_name == "한글.txt" { ... }
+    ```
+
+    Two things to take from this problem.
+
+    - **The number of `char`s is not the number of characters a person sees either.** `b` looks like one character and `chars().count()` is 3. Implementing "a limit on the number of characters" exactly takes more than the standard library; it needs a crate such as `unicode-segmentation`.
+    - **Comparing strings from different sources with `==` may need normalization.** That is the step of bringing the two forms to one, done by the `unicode-normalization` crate. The standard library does not include it.
+
+    A review need not demand normalization on every comparison. Where file names, search terms typed by a user, or names received from another system are compared, ask whether the two strings come from the same source.

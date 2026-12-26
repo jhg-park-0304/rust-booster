@@ -1,0 +1,68 @@
+id: map-trace-duplicate-keys
+kind: trace
+title:
+  ko: 같은 이름이 두 번 나올 때
+  en: When a name comes twice
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+notes:
+  ko: |-
+    - `for (name, n) in votes`는 tuple의 두 값을 `name`과 `n`으로 받습니다.
+    - `map.entry(k).or_insert(v)`는 key `k`가 **없을 때만** `v`를 넣고, 그 자리의 `&mut` reference를 돌려줍니다.
+    - `*x += n`은 reference `x`가 가리키는 값에 `n`을 더합니다.
+  en: |-
+    - `for (name, n) in votes` receives the two values of each tuple as `name` and `n`.
+    - `map.entry(k).or_insert(v)` inserts `v` **only when** key `k` is missing, and returns a `&mut` reference to that slot.
+    - `*x += n` adds `n` to the value the reference `x` points to.
+code: |
+  use std::collections::HashMap;
+
+  fn main() {
+      let votes = [("ann", 1), ("bo", 2), ("ann", 3)];
+      let mut first = HashMap::new();
+      let mut last = HashMap::new();
+      let mut total = HashMap::new();
+      for (name, n) in votes {
+          first.entry(name).or_insert(n);
+          last.insert(name, n);
+          *total.entry(name).or_insert(0) += n;
+      }
+      println!("{:?} {:?} {:?}", first.get("ann"), last.get("ann"), total.get("ann"));
+  }
+expect:
+  stdout: |
+    Some(1) Some(3) Some(4)
+explain:
+  ko: |-
+    `ann`은 두 번 나옵니다. 값은 1과 3입니다. 세 map은 같은 key가 다시 왔을 때 하는 일이 다릅니다.
+
+    | 코드 | 같은 key가 다시 오면 | `ann`의 값 |
+    |---|---|---|
+    | `first.entry(name).or_insert(n)` | 그대로 둔다 | 1. 처음 것이 남는다 |
+    | `last.insert(name, n)` | 덮어쓴다 | 3. 마지막 것이 남는다 |
+    | `*total.entry(name).or_insert(0) += n` | 있던 값에 더한다 | 4 |
+
+    세 번째 줄은 두 단계입니다. `entry(name).or_insert(0)`이 key가 없으면 0을 넣고 그 자리의 `&mut i32`를 돌려주고, `*... += n`이 그 자리에 더합니다. `ann`은 `0 + 1`로 시작해서 두 번째에 `1 + 3`이 됩니다.
+
+    세 줄 모두 컴파일되고 모두 에러 없이 돕니다. 어느 것이 맞는지는 **요구사항**이 정합니다. 설정 파일에서 먼저 나온 값이 우선인지 나중 값이 우선인지, 득표를 합치는지에 따라 다릅니다.
+
+    리뷰에서 문제가 되는 것은 대개 `insert`입니다. 가장 먼저 떠오르는 method이고, 같은 key가 두 번 오면 **앞의 값을 조용히 버립니다.** `insert`를 볼 때는 입력에 같은 key가 두 번 나올 수 있는지, 그때 덮어쓰는 것이 의도인지를 묻습니다. 중복이 있어서는 안 되는 입력이라면 `insert`가 돌려준 값이 `Some`인지 확인해서 알릴 수 있습니다.
+
+    Python의 `d[name] = n`도 덮어씁니다. 처음 값을 남기는 것은 `d.setdefault(name, n)`이고, 합치는 것은 `d[name] = d.get(name, 0) + n`입니다.
+  en: |-
+    `ann` comes twice, with the values 1 and 3. The three maps differ in what they do when a key comes again.
+
+    | Code | When the key comes again | Value for `ann` |
+    |---|---|---|
+    | `first.entry(name).or_insert(n)` | leaves it alone | 1: the first one stays |
+    | `last.insert(name, n)` | overwrites | 3: the last one stays |
+    | `*total.entry(name).or_insert(0) += n` | adds to what was there | 4 |
+
+    The third line works in two steps. `entry(name).or_insert(0)` inserts 0 if the key is missing and returns a `&mut i32` to that slot, and `*... += n` adds into it. `ann` starts at `0 + 1` and becomes `1 + 3` the second time.
+
+    All three lines compile and all run without error. Which one is right is for the **requirements** to say: whether the earlier or the later value in a config file wins, or whether votes are added up.
+
+    The one that causes trouble in reviews is usually `insert`. It is the first method that comes to mind, and when a key comes twice it **quietly drops the earlier value.** On seeing an `insert`, ask whether the input can contain the same key twice and whether overwriting is intended when it does. If duplicates must not occur, the value `insert` returns can be checked for `Some` and reported.
+
+    Python's `d[name] = n` overwrites as well. Keeping the first value is `d.setdefault(name, n)`, and adding up is `d[name] = d.get(name, 0) + n`.

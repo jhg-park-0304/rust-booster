@@ -1,0 +1,67 @@
+id: map-trace-get
+kind: trace
+title:
+  ko: 재고 찾기
+  en: Looking up the stock
+prompt:
+  ko: 이 프로그램이 출력하는 내용을 그대로 적으세요.
+  en: Write exactly what this program prints.
+notes:
+  ko: |-
+    - `stock.get(k)`는 key `k`의 value를 `Option`으로 돌려줍니다.
+    - `stock.insert(k, v)`는 그 key에 이전에 있던 value를 `Option`으로 돌려줍니다.
+    - `.copied()`는 `Option<&i32>`를 `Option<i32>`로 바꿉니다.
+  en: |-
+    - `stock.get(k)` returns the value for key `k` as an `Option`.
+    - `stock.insert(k, v)` returns the value that was under that key before, as an `Option`.
+    - `.copied()` turns an `Option<&i32>` into an `Option<i32>`.
+code: |
+  use std::collections::HashMap;
+
+  fn main() {
+      let mut stock = HashMap::new();
+      stock.insert("apple", 3);
+      stock.insert("pear", 0);
+      let old = stock.insert("apple", 5);
+      println!("{:?} {:?}", stock.get("apple"), stock.get("kiwi"));
+      println!("{:?} {}", old, stock.len());
+      println!("{}", stock.get("pear").copied().unwrap_or(9));
+  }
+expect:
+  stdout: |
+    Some(5) None
+    Some(3) 2
+    0
+explain:
+  ko: |-
+    | 줄 | map의 내용 | 비고 |
+    |---|---|---|
+    | 5 | apple: 3 | |
+    | 6 | apple: 3, pear: 0 | |
+    | 7 | apple: 5, pear: 0 | `old`는 `Some(3)` |
+
+    **`insert`는 같은 key가 이미 있으면 덮어씁니다.** key가 새로 생기지 않으므로 `len()`은 2입니다. 덮어쓰기 전의 값은 사라지지 않고 `insert`의 반환값으로 돌아옵니다. 7번째 줄처럼 받아 두면 `Some(3)`이고, 받지 않으면 조용히 버려집니다.
+
+    `get`은 `Option`을 돌려줍니다. `apple`은 `Some(5)`이고, 넣은 적이 없는 `kiwi`는 `None`입니다.
+
+    마지막 줄이 중요합니다. `pear`는 **값이 0인 key로 들어 있습니다.** `get`은 `Some(0)`을 돌려주고, `unwrap_or(9)`는 `None`일 때만 9를 쓰므로 결과는 0입니다. "재고가 0이다"와 "그런 상품이 없다"는 다른 상태이고, `Option`이 둘을 구분합니다.
+
+    `unwrap_or(0)`이라고 썼다면 `pear`와 `kiwi`가 둘 다 0이 되어 구분이 사라집니다. 6장에서 본 것과 같습니다. 기본값을 채운 뒤에는 원래 key가 없었다는 사실을 알 수 없습니다.
+
+    Python으로는 `stock.get("pear") or 9`가 9가 됩니다. `or`는 0을 거짓으로 보기 때문입니다. 정확히 쓰려면 `stock.get("pear", 9)`입니다.
+  en: |-
+    | Line | Contents of the map | Note |
+    |---|---|---|
+    | 5 | apple: 3 | |
+    | 6 | apple: 3, pear: 0 | |
+    | 7 | apple: 5, pear: 0 | `old` is `Some(3)` |
+
+    **`insert` overwrites when the key is already there.** No new key appears, so `len()` is 2. The value from before is not lost; it comes back as the return value of `insert`. Kept as on line 7 it is `Some(3)`, and if it is not kept it is quietly dropped.
+
+    `get` returns an `Option`. `apple` is `Some(5)`, and `kiwi`, which was never inserted, is `None`.
+
+    The last line is the important one. `pear` **is in the map, as a key whose value is 0.** `get` returns `Some(0)`, and `unwrap_or(9)` uses 9 only for `None`, so the result is 0. "The stock is 0" and "there is no such product" are different states, and `Option` keeps them apart.
+
+    Written as `unwrap_or(0)`, both `pear` and `kiwi` would come out as 0 and the distinction would be gone. It is the same point as in chapter 6: once a default is filled in, there is no telling that the key was missing.
+
+    In Python `stock.get("pear") or 9` gives 9, because `or` treats 0 as false. The accurate way to write it is `stock.get("pear", 9)`.

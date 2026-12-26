@@ -1,0 +1,18 @@
+id: ch08-strings
+title:
+  ko: String과 UTF-8
+  en: Strings and UTF-8
+book:
+  section: "8.2"
+  url: https://doc.rust-lang.org/book/ch08-02-strings.html
+probes:
+  - str-probe-index
+problems:
+  - str-trace-len-chars
+  - str-trace-same-looking
+  - str-trace-in-place
+  - str-compile-plus-moved
+  - str-compile-range-slice
+  - str-compile-for-string
+  - str-panic-last4
+  - str-fix-initial

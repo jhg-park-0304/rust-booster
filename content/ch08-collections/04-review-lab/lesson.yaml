@@ -1,0 +1,13 @@
+id: ch08-review-lab
+title:
+  ko: 리뷰 실습
+  en: Review lab
+kind: lab
+book:
+  section: "8"
+  url: https://doc.rust-lang.org/book/ch08-00-common-collections.html
+problems:
+  - colls-lab-compare-remove
+  - colls-lab-compare-shorten
+  - colls-lab-review-leader
+  - colls-lab-design-tags

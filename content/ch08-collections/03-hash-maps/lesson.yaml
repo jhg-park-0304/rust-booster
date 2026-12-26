@@ -1,0 +1,18 @@
+id: ch08-hash-maps
+title:
+  ko: HashMap으로 찾기
+  en: Looking things up in a HashMap
+book:
+  section: "8.3"
+  url: https://doc.rust-lang.org/book/ch08-03-hash-maps.html
+probes:
+  - map-probe-insert-move
+problems:
+  - map-trace-get
+  - map-trace-duplicate-keys
+  - map-trace-sorted-keys
+  - map-compile-get-then-insert
+  - map-compile-struct-key
+  - map-compile-get-mut
+  - map-panic-index
+  - map-fix-count

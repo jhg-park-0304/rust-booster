@@ -1,0 +1,111 @@
+id: vec-panic-off-by-one
+kind: panic
+title:
+  ko: 오른 적이 있는가
+  en: Did it ever go up
+prompt:
+  ko: |-
+    `has_increase`는 바로 앞의 값보다 큰 값이 하나라도 있으면 `true`를 돌려주려고 쓴 함수입니다. `INPUT` 자리에 아래 값을 넣었을 때 **panic하는 입력을 모두** 고르세요.
+  en: |-
+    `has_increase` was written to return `true` when any value is larger than the one just before it. Select **every input that panics** when substituted for `INPUT`.
+notes:
+  ko: |-
+    - `0..v.len()`은 0부터 `v.len() - 1`까지입니다. 길이가 0이면 loop는 한 번도 돌지 않습니다.
+  en: |-
+    - `0..v.len()` runs from 0 to `v.len() - 1`. When the length is 0 the loop does not run at all.
+code: |
+  fn has_increase(v: &[i32]) -> bool {
+      for i in 0..v.len() {
+          if v[i + 1] > v[i] {
+              return true;
+          }
+      }
+      false
+  }
+
+  fn main() {
+      println!("{}", has_increase(&{{INPUT}}));
+  }
+cases:
+  - id: up
+    input: '[1, 2]'
+    panics: false
+  - id: down
+    input: '[2, 1]'
+    panics: true
+  - id: empty
+    input: '[]'
+    panics: false
+  - id: single
+    input: '[5]'
+    panics: true
+  - id: up-then-down
+    input: '[1, 2, 0]'
+    panics: false
+  - id: flat-then-up
+    input: '[3, 3, 4]'
+    panics: false
+  - id: all-down
+    input: '[3, 2, 1]'
+    panics: true
+explain:
+  ko: |-
+    | 입력 | 일어나는 일 | 결과 |
+    |---|---|---|
+    | `[1, 2]` | `i = 0`에서 `v[1] > v[0]` | `true` |
+    | `[2, 1]` | `i = 0`은 거짓. `i = 1`에서 `v[2]` | panic |
+    | `[]` | loop가 돌지 않는다 | `false` |
+    | `[5]` | `i = 0`에서 `v[1]` | panic |
+    | `[1, 2, 0]` | `i = 0`에서 `true` | `true` |
+    | `[3, 3, 4]` | `i = 0`은 거짓. `i = 1`에서 `v[2] > v[1]` | `true` |
+    | `[3, 2, 1]` | `i = 2`에서 `v[3]` | panic |
+
+    `i`가 마지막 index일 때 `v[i + 1]`은 범위를 벗어납니다. loop가 끝까지 돌면 반드시 그 지점에 도달합니다.
+
+    panic하지 않는 입력은 두 종류입니다. 빈 slice는 loop가 아예 돌지 않고, 오르는 곳이 있는 입력은 **끝에 도달하기 전에 `return true`로 빠져나갑니다.** 그래서 이 함수는 답이 `true`인 입력에서는 멀쩡하고, 답이 `false`여야 하는 입력에서 죽습니다. 빈 slice만 예외입니다. 테스트가 오르는 데이터로만 만들어져 있으면 전부 통과합니다.
+
+    일찍 `return`하는 loop를 리뷰할 때는 **끝까지 도는 입력**을 따로 넣어 봅니다. 이 함수에서는 값이 하나인 slice와 계속 내려가는 slice입니다.
+
+    고치는 방법은 loop의 범위를 비교에 맞추는 것입니다.
+
+    ```rust
+    for i in 1..v.len() {
+        if v[i] > v[i - 1] {
+            return true;
+        }
+    }
+    ```
+
+    `1..v.len()`은 길이가 0이나 1이면 돌지 않고, `i - 1`은 언제나 0 이상입니다.
+
+    Python에서 같은 코드는 같은 입력에서 `IndexError`를 냅니다. 한 가지는 다릅니다. 반대로 `v[i - 1]`을 `i = 0`에서 읽는 실수를 하면 Python은 `v[-1]`을 마지막 요소로 읽어 에러 없이 틀린 답을 냅니다. Rust에서 `0 - 1`은 `usize`의 범위를 벗어나 panic합니다.
+  en: |-
+    | Input | What happens | Result |
+    |---|---|---|
+    | `[1, 2]` | `v[1] > v[0]` at `i = 0` | `true` |
+    | `[2, 1]` | false at `i = 0`; `v[2]` at `i = 1` | panic |
+    | `[]` | the loop does not run | `false` |
+    | `[5]` | `v[1]` at `i = 0` | panic |
+    | `[1, 2, 0]` | `true` at `i = 0` | `true` |
+    | `[3, 3, 4]` | false at `i = 0`; `v[2] > v[1]` at `i = 1` | `true` |
+    | `[3, 2, 1]` | `v[3]` at `i = 2` | panic |
+
+    When `i` is the last index, `v[i + 1]` is out of range. A loop that runs to its end always gets there.
+
+    Two kinds of input do not panic. An empty slice never enters the loop, and an input with a rise in it **leaves through `return true` before reaching the end.** So the function is fine on inputs whose answer is `true` and dies on inputs whose answer should be `false`, the empty slice being the one exception. If the tests were built only from rising data, they all pass.
+
+    When reviewing a loop that returns early, try an input that **runs the loop to its end** separately. For this function that is a slice with one value and a slice that keeps falling.
+
+    The fix is to make the range of the loop match the comparison.
+
+    ```rust
+    for i in 1..v.len() {
+        if v[i] > v[i - 1] {
+            return true;
+        }
+    }
+    ```
+
+    `1..v.len()` does not run for a length of 0 or 1, and `i - 1` is never below 0.
+
+    In Python the same code raises `IndexError` on the same inputs. One thing differs. Make the opposite mistake, reading `v[i - 1]` at `i = 0`, and Python reads `v[-1]` as the last element and gives a wrong answer with no error. In Rust `0 - 1` is outside the range of `usize` and panics.

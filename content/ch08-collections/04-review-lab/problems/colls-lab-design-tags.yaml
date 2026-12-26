@@ -1,0 +1,193 @@
+id: colls-lab-design-tags
+kind: design
+title:
+  ko: tag로 파일 찾기
+  en: Finding files by tag
+prompt:
+  ko: |-
+    파일에 붙은 tag로 파일을 찾는 색인을 만들려 합니다. 프로그램이 시작할 때 `(tag, 파일 이름)` 쌍 수만 개를 한 번 읽어 색인을 만들고, 그 뒤로는 조회만 합니다.
+
+    - 요청마다 "이 tag가 붙은 파일을 **전부**" 조회한다. 조회는 매우 자주 일어난다.
+    - 한 tag 안에서는 파일이 **추가한 순서대로** 나와야 한다. tag끼리의 순서는 필요 없다.
+    - 파일 이름에는 쉼표와 공백을 포함해 어떤 글자든 들어갈 수 있다.
+    - 없는 tag를 조회하는 것은 정상적인 경우다.
+
+    네 안 모두 컴파일됩니다. 각 안은 같은 세 쌍을 넣고 `rust` tag를 조회합니다. 가장 적절한 안을 고르고 이유를 쓰세요. 고르지 않은 안이 왜 맞지 않는지도 함께 쓰면 좋습니다.
+  en: |-
+    An index is needed that finds files by the tags attached to them. At startup the program reads tens of thousands of `(tag, file name)` pairs once to build the index, and after that it only looks things up.
+
+    - Every request asks for **all** files carrying a given tag. Lookups are very frequent.
+    - Within one tag the files must come out **in the order they were added**. No order is needed between tags.
+    - A file name may contain any character, commas and spaces included.
+    - Looking up a tag that does not exist is a normal case.
+
+    All four options compile. Each adds the same three pairs and looks up the `rust` tag. Pick the most suitable one and say why. It helps to also say why the ones you did not pick do not fit.
+notes:
+  ko: |-
+    - `or_insert`는 값의 `&mut`를 돌려주므로 바로 이어서 `.push(...)`를 부를 수 있습니다.
+  en: |-
+    - `or_insert` returns a `&mut` to the value, so `.push(...)` can be called on it straight away.
+options:
+  - id: A
+    title:
+      ko: "쌍을 그대로 Vec에 담는다"
+      en: "Keep the pairs in a Vec as they are"
+    compiles: true
+    code: |
+      fn add(index: &mut Vec<(String, String)>, tag: &str, file: &str) {
+          index.push((tag.to_string(), file.to_string()));
+      }
+
+      fn main() {
+          let mut index = Vec::new();
+          add(&mut index, "rust", "a.rs");
+          add(&mut index, "web", "b.html");
+          add(&mut index, "rust", "c.rs");
+
+          let mut found = Vec::new();
+          for (tag, file) in &index {
+              if tag == "rust" {
+                  found.push(file);
+              }
+          }
+          println!("{:?}", found);
+      }
+  - id: B
+    title:
+      ko: "tag에서 파일 이름으로 가는 HashMap"
+      en: "A HashMap from tag to file name"
+    compiles: true
+    code: |
+      use std::collections::HashMap;
+
+      fn add(index: &mut HashMap<String, String>, tag: &str, file: &str) {
+          index.insert(tag.to_string(), file.to_string());
+      }
+
+      fn main() {
+          let mut index = HashMap::new();
+          add(&mut index, "rust", "a.rs");
+          add(&mut index, "web", "b.html");
+          add(&mut index, "rust", "c.rs");
+
+          println!("{:?}", index.get("rust"));
+      }
+  - id: C
+    title:
+      ko: "tag에서 파일 이름의 Vec으로 가는 HashMap"
+      en: "A HashMap from tag to a Vec of file names"
+    compiles: true
+    code: |
+      use std::collections::HashMap;
+
+      fn add(index: &mut HashMap<String, Vec<String>>, tag: &str, file: &str) {
+          index.entry(tag.to_string()).or_insert(Vec::new()).push(file.to_string());
+      }
+
+      fn main() {
+          let mut index = HashMap::new();
+          add(&mut index, "rust", "a.rs");
+          add(&mut index, "web", "b.html");
+          add(&mut index, "rust", "c.rs");
+
+          println!("{:?}", index.get("rust"));
+      }
+  - id: D
+    title:
+      ko: "tag에서 쉼표로 이은 파일 이름으로 가는 HashMap"
+      en: "A HashMap from tag to file names joined with commas"
+    compiles: true
+    code: |
+      use std::collections::HashMap;
+
+      fn add(index: &mut HashMap<String, String>, tag: &str, file: &str) {
+          let joined = index.entry(tag.to_string()).or_insert(String::new());
+          if !joined.is_empty() {
+              joined.push(',');
+          }
+          joined.push_str(file);
+      }
+
+      fn main() {
+          let mut index = HashMap::new();
+          add(&mut index, "rust", "a.rs");
+          add(&mut index, "web", "b.html");
+          add(&mut index, "rust", "c.rs");
+
+          println!("{:?}", index.get("rust"));
+      }
+best: C
+rubric:
+  - id: b-overwrites
+    point:
+      ko: "B의 `insert`는 같은 key가 이미 있으면 값을 덮어쓴다. tag 하나에 파일이 하나만 남으므로 `rust`를 조회하면 `c.rs`만 나오고 `a.rs`는 사라진다. 에러도 panic도 없이 데이터가 없어진다. 요구사항은 그 tag의 파일 전부다."
+      en: "B's `insert` replaces the value when the key is already there. Only one file is left per tag, so looking up `rust` gives just `c.rs` and `a.rs` is gone. Data disappears with no error and no panic. The requirement is all files of the tag."
+  - id: a-scans-everything
+    point:
+      ko: "A는 결과가 맞고 추가한 순서도 지킨다. 하지만 조회할 때마다 수만 개의 쌍을 처음부터 끝까지 본다. 조회가 매우 자주 일어난다는 요구사항에서는 가장 자주 하는 일이 가장 비싼 일이 된다."
+      en: "A gives the right result and keeps the order of adding. But every lookup walks all the tens of thousands of pairs from start to end. With lookups being very frequent, the most frequent operation becomes the most expensive one."
+  - id: c-fits-the-lookup
+    point:
+      ko: "C는 조회가 `get` 한 번이고, 값이 그 tag의 파일 전부를 담은 `Vec`이다. `Vec`은 `push`한 순서를 지키므로 tag 안의 순서가 맞다. 없는 tag는 `None`으로 나와서 호출하는 쪽이 구분할 수 있다. tag끼리의 순서는 필요 없으므로 `HashMap`이 순서를 지키지 않는 것은 문제가 되지 않는다."
+      en: "C looks up with one `get`, and the value is a `Vec` holding all files of that tag. A `Vec` keeps the order of `push`, so the order within a tag is right. A missing tag comes out as `None`, which the caller can tell apart. No order is needed between tags, so a `HashMap` not keeping order does no harm."
+  - id: d-hides-a-list-in-a-string
+    point:
+      ko: "D는 목록을 문자열 하나에 쉼표로 이어 넣는다. 파일 이름에 쉼표가 들어갈 수 있으므로 `draft, final.txt` 하나를 넣고 쉼표로 나누면 두 개가 된다. 조회할 때마다 다시 나눠야 하고, 타입은 `String`인데 뜻은 목록이라서 그 규칙을 아는 코드만 올바로 읽을 수 있다."
+      en: "D joins the list into one string with commas. A file name may contain a comma, so adding the single name `draft, final.txt` and splitting on commas gives two. Every lookup has to split again, and the type says `String` while the meaning is a list, so only code that knows the convention reads it correctly."
+  - id: entry-builds-in-one-step
+    core: false
+    point:
+      ko: "C의 `entry(tag).or_insert(Vec::new()).push(file)`은 \"없으면 빈 `Vec`을 넣고, 그 `Vec`에 추가한다\"를 한 줄로 한다. tag를 처음 볼 때와 다시 볼 때를 나눠 쓸 필요가 없다. `or_default()`로 써도 같다."
+      en: "C's `entry(tag).or_insert(Vec::new()).push(file)` does \"insert an empty `Vec` if missing, then add to that `Vec`\" in one line. The first sighting of a tag and later ones need no separate branches. `or_default()` does the same."
+  - id: a-is-fine-when-small
+    core: false
+    point:
+      ko: "쌍이 수십 개뿐이거나 조회가 드물다면 A가 가장 단순하고 충분하다. A를 떨어뜨린 것은 구조 자체가 아니라 \"수만 개\"와 \"매우 자주\"라는 요구사항이다."
+      en: "With only a few dozen pairs, or with rare lookups, A is the simplest and is enough. What rules A out is not the structure but the requirements \"tens of thousands\" and \"very frequent\"."
+explain:
+  ko: |-
+    **C가 맞습니다.** 네 안은 모두 컴파일되고, 같은 세 쌍을 넣었을 때 이렇게 출력합니다.
+
+    | 안 | 출력 | 판단 |
+    |---|---|---|
+    | A | `["a.rs", "c.rs"]` | 맞지만 조회마다 전부 훑는다 |
+    | B | `Some("c.rs")` | `a.rs`가 사라졌다 |
+    | C | `Some(["a.rs", "c.rs"])` | 맞고 조회가 한 번이다 |
+    | D | `Some("a.rs,c.rs")` | 쉼표가 든 이름에서 깨진다 |
+
+    요구사항 하나가 선택지 하나씩을 지웁니다.
+
+    | 요구사항 | 탈락하는 안 | 이유 |
+    |---|---|---|
+    | 그 tag의 파일 전부 | B | `insert`가 덮어쓴다 |
+    | 조회가 매우 자주 일어난다 | A | 조회마다 수만 개를 본다 |
+    | 이름에 쉼표가 들어갈 수 있다 | D | 쉼표로 나누면 이름이 쪼개진다 |
+
+    가장 위험한 것은 B입니다. `HashMap<String, String>`은 "tag 하나에 값 하나"라는 뜻이고, 필요한 것은 "tag 하나에 값 여러 개"입니다. 타입이 요구사항과 맞지 않는데도 컴파일되고, 에러 없이 실행되고, tag마다 파일이 하나뿐인 테스트 데이터에서는 결과도 맞습니다.
+
+    D는 B의 타입을 그대로 두고 문자열 안에 목록을 넣어서 해결하려 한 것입니다. `draft, final.txt`와 `todo.txt`를 넣고 쉼표로 나누면 `draft`, ` final.txt`, `todo.txt` 세 개가 됩니다. 값이 여러 개라면 여러 개를 담는 타입인 `Vec`을 쓰면 됩니다.
+
+    collection을 고를 때는 **가장 자주 하는 질문**에서 시작합니다. 여기서는 "이 tag의 파일 전부"이고, 그 질문의 입력이 key, 답이 value가 됩니다. key는 tag, value는 파일 목록이므로 `HashMap<String, Vec<String>>`입니다.
+  en: |-
+    **C is right.** All four compile, and with the same three pairs added they print:
+
+    | Option | Output | Verdict |
+    |---|---|---|
+    | A | `["a.rs", "c.rs"]` | right, but scans everything on each lookup |
+    | B | `Some("c.rs")` | `a.rs` is gone |
+    | C | `Some(["a.rs", "c.rs"])` | right, with one lookup |
+    | D | `Some("a.rs,c.rs")` | breaks on a name with a comma |
+
+    Each requirement removes an option.
+
+    | Requirement | Removes | Why |
+    |---|---|---|
+    | All files of the tag | B | `insert` overwrites |
+    | Lookups are very frequent | A | each lookup reads tens of thousands of pairs |
+    | Names may contain commas | D | splitting on commas breaks a name apart |
+
+    B is the most dangerous. `HashMap<String, String>` means "one value per tag", and what is needed is "many values per tag". The type does not match the requirement, and yet it compiles, runs without an error, and even gives the right result on test data where each tag has a single file.
+
+    D keeps B's type and tries to solve it by putting a list inside the string. Add `draft, final.txt` and `todo.txt`, split on commas, and there are three: `draft`, ` final.txt` and `todo.txt`. When there are many values, use the type that holds many: a `Vec`.
+
+    Choosing a collection starts from **the question asked most often**. Here that is "all files of this tag". The input of that question becomes the key and its answer the value. The key is a tag and the value a list of files, so `HashMap<String, Vec<String>>`.

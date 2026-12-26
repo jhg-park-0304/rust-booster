@@ -1,0 +1,62 @@
+id: vec-probe-index-move
+kind: compile
+title:
+  ko: 첫 번째 이름 꺼내기
+  en: Taking the first name out
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+notes:
+  ko: |-
+    - `vec![a, b]`는 값 두 개가 든 `Vec`을 만듭니다. Python의 list와 비슷합니다.
+    - `names[0]`은 첫 번째 요소입니다.
+  en: |-
+    - `vec![a, b]` makes a `Vec` holding two values, much like a Python list.
+    - `names[0]` is the first element.
+code: |
+  fn main() {
+      let names = vec![String::from("ann"), String::from("bo")];
+      let first = names[0];
+      println!("{first} {}", names.len());
+  }
+expect:
+  compiles: false
+  error: E0507
+  line: 3
+explain:
+  ko: |-
+    3번째 줄이 에러입니다. rustc의 메시지는 "cannot move out of index of `Vec<String>`"입니다.
+
+    `let first = names[0];`은 첫 번째 `String`을 `first`로 **move**하라는 뜻입니다. 그렇게 되면 `names`의 첫 자리는 주인이 없는 빈 자리가 됩니다. `Vec`은 가운데에 빈 자리를 둘 수 없으므로 컴파일러가 이 move를 막습니다.
+
+    요소가 숫자였다면 같은 줄이 컴파일됩니다. `i32`는 `Copy`라서 복사본이 나오고 `Vec` 안의 값은 그대로 남기 때문입니다. 숫자로 된 예제만 보다가 `Vec<String>`을 처음 다룰 때 이 에러를 만나게 됩니다.
+
+    원하는 것에 따라 쓰는 코드가 다릅니다.
+
+    | 원하는 것 | 코드 | `names`에 남는 것 |
+    |---|---|---|
+    | 보기만 한다 | `let first = &names[0];` | 그대로 |
+    | 복사본을 갖는다 | `let first = names[0].clone();` | 그대로 |
+    | 빼낸다 | `let first = names.remove(0);` | `["bo"]` |
+
+    rustc는 앞의 두 가지를 제안합니다. 어느 것이 맞는지는 `first`를 어디에 쓰느냐에 달려 있습니다. 출력만 한다면 `&`로 충분하고, `.clone()`은 문자열을 한 번 더 할당합니다.
+
+    Python에서 `first = names[0]`은 list 안의 문자열을 `first`도 가리키게 할 뿐이고, 누가 주인인지는 따지지 않습니다. Rust에서는 같은 줄이 "주인을 바꾼다"는 뜻이 됩니다.
+  en: |-
+    Line 3 is the error. rustc says "cannot move out of index of `Vec<String>`".
+
+    `let first = names[0];` asks to **move** the first `String` into `first`. That would leave the first slot of `names` empty, with no owner. A `Vec` cannot have a hole in the middle, so the compiler rejects the move.
+
+    Had the elements been numbers, the same line would compile: `i32` is `Copy`, so a copy comes out and the value in the `Vec` stays. This error tends to appear the first time someone who has only seen numeric examples handles a `Vec<String>`.
+
+    What to write depends on what is wanted.
+
+    | You want to | Code | Left in `names` |
+    |---|---|---|
+    | look only | `let first = &names[0];` | unchanged |
+    | have a copy | `let first = names[0].clone();` | unchanged |
+    | take it out | `let first = names.remove(0);` | `["bo"]` |
+
+    rustc suggests the first two. Which is right depends on what `first` is used for. For printing, `&` is enough, and `.clone()` allocates the string a second time.
+
+    In Python `first = names[0]` only makes `first` refer to the string inside the list as well, with no question of who owns it. In Rust the same line means "change the owner".

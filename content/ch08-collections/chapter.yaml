@@ -1,0 +1,13 @@
+id: ch08
+number: 8
+title:
+  ko: Collection
+  en: Common Collections
+summary:
+  ko: 값을 여러 개 담는 `Vec`, `String`, `HashMap`을 읽는다. 빈 collection, 없는 key, ASCII가 아닌 글자처럼 테스트가 빠뜨리기 쉬운 입력에서 코드가 무엇을 하는지 가려낸다.
+  en: Read `Vec`, `String` and `HashMap`, the types that hold many values. Work out what code does on the inputs tests tend to leave out, such as an empty collection, a missing key, or text that is not ASCII.
+lessons:
+  - 01-vectors
+  - 02-strings
+  - 03-hash-maps
+  - 04-review-lab

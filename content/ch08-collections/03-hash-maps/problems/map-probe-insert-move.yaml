@@ -1,0 +1,67 @@
+id: map-probe-insert-move
+kind: compile
+title:
+  ko: map에 넣은 뒤에 이름 쓰기
+  en: Using the name after putting it in the map
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+notes:
+  ko: |-
+    - `HashMap`은 key로 value를 찾는 타입입니다. Python의 `dict`와 비슷합니다.
+    - `scores.insert(name, 10)`은 key `name`에 value 10을 넣습니다.
+    - `scores.len()`은 들어 있는 key의 수입니다.
+  en: |-
+    - A `HashMap` finds a value by its key, much like a Python `dict`.
+    - `scores.insert(name, 10)` stores the value 10 under the key `name`.
+    - `scores.len()` is the number of keys it holds.
+code: |
+  use std::collections::HashMap;
+
+  fn main() {
+      let name = String::from("blue");
+      let mut scores = HashMap::new();
+      scores.insert(name, 10);
+      println!("{name} {}", scores.len());
+  }
+expect:
+  compiles: false
+  error: E0382
+  line: 7
+explain:
+  ko: |-
+    7번째 줄이 에러입니다. `name`은 6번째 줄에서 map으로 **move되었습니다.**
+
+    `insert`는 key와 value를 값으로 받습니다. `String`은 `Copy`가 아니므로 `name`의 소유권이 map으로 넘어가고, 그 뒤로 `name`은 쓸 수 없습니다. 4장에서 함수에 `String`을 넘겼을 때와 같은 일입니다. value인 10은 `i32`라서 복사됩니다.
+
+    `Vec`의 `push`도 같습니다. collection에 넣는다는 것은 **collection이 그 값의 주인이 된다**는 뜻입니다. map이 사라질 때 안에 든 key와 value도 함께 정리됩니다.
+
+    고치는 방법은 무엇이 필요한지에 따라 다릅니다.
+
+    | 필요한 것 | 코드 |
+    |---|---|
+    | 넣기 전에 한 번 출력하면 된다 | 6번째 줄과 7번째 줄의 순서를 바꾼다 |
+    | 넣은 뒤에도 원래 문자열이 필요하다 | `scores.insert(name.clone(), 10);` |
+    | 넣은 key를 보고 싶다 | map에서 다시 읽는다 |
+
+    rustc는 `name.clone()`을 제안합니다. 컴파일은 되지만 문자열을 한 번 더 할당합니다. 이 코드에서는 줄의 순서만 바꿔도 됩니다.
+
+    Python에서 `scores[name] = 10` 뒤에 `name`을 쓰는 것은 아무 문제가 없습니다. dict와 변수가 같은 문자열을 함께 가리킬 뿐입니다. Rust에서는 주인이 하나여야 하므로, collection에 넣는 줄마다 "이 값을 뒤에서 또 쓰는가"를 확인하게 됩니다.
+  en: |-
+    Line 7 is the error. `name` was **moved** into the map on line 6.
+
+    `insert` takes the key and the value by value. A `String` is not `Copy`, so ownership of `name` passes to the map, and `name` cannot be used from then on. It is what happened in chapter 4 when a `String` was passed to a function. The value 10 is an `i32` and is copied.
+
+    `push` on a `Vec` is the same. Putting a value into a collection means **the collection becomes its owner**. When the map goes away, the keys and values inside it are cleaned up with it.
+
+    The fix depends on what is needed.
+
+    | Needed | Code |
+    |---|---|
+    | printing it once before inserting is enough | swap lines 6 and 7 |
+    | the original string is still needed after inserting | `scores.insert(name.clone(), 10);` |
+    | to see the key that was inserted | read it back from the map |
+
+    rustc suggests `name.clone()`. That compiles and allocates the string once more. In this code swapping the two lines is enough.
+
+    In Python, using `name` after `scores[name] = 10` is no problem at all: the dict and the variable simply refer to the same string. In Rust there has to be one owner, so every line that puts a value into a collection prompts the question "is this value used again later?"

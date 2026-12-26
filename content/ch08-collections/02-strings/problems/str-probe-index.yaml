@@ -1,0 +1,65 @@
+id: str-probe-index
+kind: compile
+title:
+  ko: 첫 글자 읽기
+  en: Reading the first character
+prompt:
+  ko: 이 코드는 컴파일될까요? 안 된다면 rustc가 에러로 지목하는 줄을 고르세요.
+  en: Does this compile? If not, pick the line rustc reports the error on.
+code: |
+  fn main() {
+      let s = String::from("hello");
+      let h = s[0];
+      println!("{h}");
+  }
+expect:
+  compiles: false
+  error: E0277
+  line: 3
+explain:
+  ko: |-
+    3번째 줄이 에러입니다. rustc의 메시지는 "the type `str` cannot be indexed by `{integer}`"입니다. Rust의 문자열에는 **숫자 하나로 읽는 index가 없습니다.**
+
+    `String`은 UTF-8 byte를 담은 `Vec`입니다. `"hello"`는 글자마다 1 byte라서 `s[0]`이 `h`라고 답하기 쉽지만, 문자열이 `"한글"`이면 같은 질문에 답이 없습니다.
+
+    | `s[0]`이 뜻할 수 있는 것 | `"한글"`에서 |
+    |---|---|
+    | 첫 byte | 237. `한`을 이루는 3 byte 중 첫 번째이고, 혼자서는 글자가 아니다 |
+    | 첫 글자 | `한`. 몇 byte인지 알려면 앞에서부터 읽어야 한다 |
+
+    `Vec`의 `v[i]`는 한 번에 그 자리를 찾습니다. 문자열에서 `i`번째 글자를 찾으려면 앞의 글자를 전부 지나가야 합니다. Rust는 싸 보이는 문법 뒤에 비싼 일을 숨기지 않으려고 이 index를 아예 두지 않았습니다.
+
+    원하는 것을 적으면 됩니다.
+
+    | 원하는 것 | 코드 | 타입 |
+    |---|---|---|
+    | 첫 글자 | `s.chars().next()` | `Option<char>` |
+    | `i`번째 글자 | `s.chars().nth(i)` | `Option<char>` |
+    | 첫 byte | `s.as_bytes()[0]` | `u8` |
+
+    글자를 돌려주는 쪽이 `Option`인 것도 봐 둡니다. 빈 문자열에는 첫 글자가 없습니다.
+
+    Python에서 `"hello"[0]`은 `"h"`이고 `"한글"[0]`은 `"한"`입니다. Python의 `str`은 code point 단위로 저장되기 때문입니다. Rust는 UTF-8 byte를 그대로 저장해서 메모리를 덜 쓰고 파일과 네트워크의 데이터를 변환 없이 다루는 대신, 이 편의를 포기했습니다.
+  en: |-
+    Line 3 is the error. rustc says "the type `str` cannot be indexed by `{integer}`". Rust strings have **no indexing by a single number.**
+
+    A `String` is a `Vec` of UTF-8 bytes. In `"hello"` each character is 1 byte, so it is tempting to say `s[0]` is `h`, but for the string `"한글"` the same question has no answer.
+
+    | What `s[0]` could mean | In `"한글"` |
+    |---|---|
+    | the first byte | 237, the first of the 3 bytes that make up `한`; not a character by itself |
+    | the first character | `한`; knowing how many bytes it takes requires reading from the start |
+
+    `v[i]` on a `Vec` finds its slot in one step. Finding character `i` of a string means passing over every character before it. Rust leaves this indexing out so that cheap-looking syntax does not hide expensive work.
+
+    Write what you want instead.
+
+    | You want | Code | Type |
+    |---|---|---|
+    | the first character | `s.chars().next()` | `Option<char>` |
+    | character `i` | `s.chars().nth(i)` | `Option<char>` |
+    | the first byte | `s.as_bytes()[0]` | `u8` |
+
+    Note that the ones returning a character give an `Option`. An empty string has no first character.
+
+    In Python `"hello"[0]` is `"h"` and `"한글"[0]` is `"한"`, because a Python `str` is stored by code point. Rust stores the UTF-8 bytes as they are, which uses less memory and handles data from files and the network without conversion, and gives up this convenience in return.
