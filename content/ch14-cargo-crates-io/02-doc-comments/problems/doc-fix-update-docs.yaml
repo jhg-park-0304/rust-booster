@@ -1,0 +1,188 @@
+id: doc-fix-update-docs
+kind: fix
+title:
+  ko: 함수만 바뀐 변경
+  en: A change that only touched the function
+prompt:
+  ko: |-
+    `discounted`가 100을 넘는 할인율에서 panic하는 대신 `Err`를 돌려주도록 바뀌었습니다. unit test도 함께 고쳐서 통과합니다. 문서는 그대로 남았고, `cargo test`는 doc test 하나가 실패한다고 보고합니다.
+
+    함수와 unit test는 그대로 두고 **문서 주석을 지금의 함수에 맞게** 고치세요. 예제가 통과해야 하고, 문서의 section도 지금의 동작을 말해야 합니다.
+  en: |-
+    `discounted` was changed to return an `Err` for a discount over 100 instead of panicking. The unit tests were updated with it and pass. The documentation was left as it was, and `cargo test` reports one failing doc test.
+
+    Leave the function and the unit tests alone and fix **the documentation comment to match the function as it is now.** The example must pass, and the sections of the documentation must describe today's behavior too.
+files:
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "pricing"
+      version = "0.1.0"
+      edition = "2024"
+  - path: src/lib.rs
+    code: |
+      //! Price helpers for a small shop.
+
+      /// Takes `percent` percent off `price`.
+      ///
+      /// # Examples
+      ///
+      /// ```
+      /// let total = pricing::discounted(1000, 20);
+      /// assert_eq!(total, 800);
+      /// ```
+      ///
+      /// # Panics
+      ///
+      /// Panics when `percent` is over 100.
+      pub fn discounted(price: u32, percent: u32) -> Result<u32, String> {
+          if percent > 100 {
+              return Err(format!("percent {percent} is over 100"));
+          }
+          Ok(price - price * percent / 100)
+      }
+
+      #[cfg(test)]
+      mod tests {
+          use super::*;
+
+          #[test]
+          fn takes_percent_off() {
+              assert_eq!(discounted(1000, 20), Ok(800));
+          }
+
+          #[test]
+          fn rejects_over_100() {
+              assert!(discounted(1000, 120).is_err());
+          }
+      }
+edit: src/lib.rs
+test: true
+starter:
+  fails:
+    - src/lib.rs - discounted (line 7)
+solution: |
+  //! Price helpers for a small shop.
+
+  /// Takes `percent` percent off `price`.
+  ///
+  /// # Examples
+  ///
+  /// ```
+  /// let total = pricing::discounted(1000, 20);
+  /// assert_eq!(total, Ok(800));
+  /// ```
+  ///
+  /// # Errors
+  ///
+  /// Returns an error when `percent` is over 100.
+  pub fn discounted(price: u32, percent: u32) -> Result<u32, String> {
+      if percent > 100 {
+          return Err(format!("percent {percent} is over 100"));
+      }
+      Ok(price - price * percent / 100)
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      #[test]
+      fn takes_percent_off() {
+          assert_eq!(discounted(1000, 20), Ok(800));
+      }
+
+      #[test]
+      fn rejects_over_100() {
+          assert!(discounted(1000, 120).is_err());
+      }
+  }
+require:
+  - pattern: 'pub fn discounted\(price: u32, percent: u32\) -> Result<u32, String>'
+    message:
+      ko: "`discounted`의 signature는 그대로 둡니다."
+      en: "Leave the signature of `discounted` as it is."
+  - pattern: '///.*pricing::discounted\('
+    message:
+      ko: "예제는 `pricing::discounted`를 호출해야 합니다."
+      en: "The example must call `pricing::discounted`."
+  - pattern: '///\s*# Errors'
+    message:
+      ko: "`Err`를 돌려주는 경우를 `# Errors` section에 적습니다."
+      en: "Describe the case that returns an `Err` in an `# Errors` section."
+forbid:
+  - pattern: '///\s*# Panics'
+    message:
+      ko: "이 함수는 더 이상 panic하지 않습니다. `# Panics` section을 남기지 마세요."
+      en: "This function no longer panics. Do not leave a `# Panics` section."
+  - pattern: '```\s*(ignore|no_run|should_panic|compile_fail|text)'
+    message:
+      ko: "예제를 `ignore`나 `no_run` 같은 표시로 끄지 마세요."
+      en: "Do not switch the example off with a mark such as `ignore` or `no_run`."
+explain:
+  ko: |-
+    ```rust
+    /// # Examples
+    ///
+    /// ```
+    /// let total = pricing::discounted(1000, 20);
+    /// assert_eq!(total, Ok(800));
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `percent` is over 100.
+    ```
+
+    고칠 곳은 둘이었습니다.
+
+    | 곳 | 누가 알려 주었나 |
+    |---|---|
+    | 예제의 `800`을 `Ok(800)`으로 | **doc test.** `u32`와 `Result<u32, String>`을 비교해서 컴파일되지 않았다 |
+    | `# Panics`를 `# Errors`로 | **아무도.** 사람이 읽어야 한다 |
+
+    doc test가 지켜 주는 것은 코드 블록 안쪽까지입니다. 그 바깥의 문장은 컴파일러도 cargo도 읽지 않습니다. "100을 넘으면 panic한다"는 문장은 예제를 고친 뒤에도 그대로 남아서, 문서를 읽은 사용자가 `Result`를 확인하지 않고 쓰게 만들 수 있습니다. 예제가 통과한다는 것은 문서 전체가 맞다는 뜻이 아닙니다.
+
+    Book이 소개하는, 문서에서 자주 쓰는 section은 넷입니다.
+
+    | section | 적는 것 |
+    |---|---|
+    | `# Examples` | 사용 예. 테스트로 실행된다 |
+    | `# Panics` | 이 함수가 panic하는 경우. 그것을 원하지 않는 호출자가 피할 수 있도록 |
+    | `# Errors` | `Result`를 돌려준다면 어떤 에러가 어떤 조건에서 나오는지 |
+    | `# Safety` | `unsafe` 함수라면 호출자가 지켜야 할 조건 |
+
+    함수가 실패하는 방식을 바꾸는 변경(panic에서 `Err`로, 또는 그 반대)은 **signature, 테스트, 문서 세 곳**을 함께 바꿔야 끝납니다. 리뷰에서 signature의 반환 타입이 바뀐 diff를 보면 그 함수 위의 `///`도 diff에 들어 있는지 확인하세요.
+  en: |-
+    ```rust
+    /// # Examples
+    ///
+    /// ```
+    /// let total = pricing::discounted(1000, 20);
+    /// assert_eq!(total, Ok(800));
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `percent` is over 100.
+    ```
+
+    There were two places to fix.
+
+    | Place | Who pointed it out |
+    |---|---|
+    | `800` in the example becomes `Ok(800)` | **the doc test.** It compared a `u32` with a `Result<u32, String>` and did not compile |
+    | `# Panics` becomes `# Errors` | **nobody.** A person has to read it |
+
+    What a doc test guards ends at the inside of the code block. The sentences outside it are read by neither the compiler nor cargo. The sentence "panics when over 100" would still be there after the example is fixed, and it can lead a user who read the docs to use the function without checking the `Result`. A passing example does not mean the whole documentation is right.
+
+    The Book introduces four sections that documentation commonly uses.
+
+    | Section | What goes in it |
+    |---|---|
+    | `# Examples` | usage examples. They run as tests |
+    | `# Panics` | when this function panics, so callers who do not want that can avoid it |
+    | `# Errors` | for a function returning `Result`, which errors come out under which conditions |
+    | `# Safety` | for an `unsafe` function, what the caller must uphold |
+
+    A change to how a function fails (from a panic to an `Err`, or the other way) is finished only when **the signature, the tests and the documentation** have all changed. When a diff in review changes the return type in a signature, check that the `///` above that function is in the diff too.

@@ -37,7 +37,15 @@ export function FixForm({ problem, step, busy, onSubmit }: FormProps<FixProblem>
               files={problem.files}
               initial={{ file: problem.edit }}
               editable={problem.edit}
-              editor={<CodeEditor value={code} onChange={setCode} label={t('fixEditorLabel')} readOnly={solved} />}
+              editor={
+                <CodeEditor
+                  value={code}
+                  onChange={setCode}
+                  label={t('fixEditorLabel')}
+                  readOnly={solved}
+                  rustSyntax={problem.edit.endsWith('.rs')}
+                />
+              }
             />
           ) : (
             <CodeEditor value={code} onChange={setCode} label={t('fixEditorLabel')} readOnly={solved} />

@@ -1,0 +1,134 @@
+id: api-probe-deep-path
+kind: compile
+title:
+  ko: 문서 첫 화면에서 본 이름
+  en: A name seen on the front page of the docs
+prompt:
+  ko: |-
+    `art`는 색을 다루는 library입니다. 작성자는 타입을 `kinds`에, 함수를 `utils`에 정리했습니다. 이 library를 처음 쓰는 사람이 `src/main.rs`를 썼습니다. 이 package는 빌드될까요? 안 된다면 에러가 나는 파일과 줄을 고르세요.
+  en: |-
+    `art` is a library for working with colors. Its author put the types in `kinds` and the functions in `utils`. Someone using the library for the first time wrote `src/main.rs`. Does this package build? If not, pick the file and line the error is on.
+files:
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "art"
+      version = "0.1.0"
+      edition = "2024"
+  - path: src/lib.rs
+    code: |
+      //! # Art
+      //!
+      //! A library for modeling artistic concepts.
+
+      pub mod kinds {
+          /// The primary colors according to the RYB color model.
+          #[derive(Debug)]
+          pub enum PrimaryColor {
+              Red,
+              Yellow,
+              Blue,
+          }
+
+          /// The secondary colors according to the RYB color model.
+          #[derive(Debug)]
+          pub enum SecondaryColor {
+              Orange,
+              Green,
+              Purple,
+          }
+      }
+
+      pub mod utils {
+          use crate::kinds::*;
+
+          /// Combines two primary colors in equal amounts to create
+          /// a secondary color.
+          pub fn mix(c1: PrimaryColor, c2: PrimaryColor) -> SecondaryColor {
+              match (c1, c2) {
+                  (PrimaryColor::Red, PrimaryColor::Yellow)
+                  | (PrimaryColor::Yellow, PrimaryColor::Red) => SecondaryColor::Orange,
+                  (PrimaryColor::Yellow, PrimaryColor::Blue)
+                  | (PrimaryColor::Blue, PrimaryColor::Yellow) => SecondaryColor::Green,
+                  _ => SecondaryColor::Purple,
+              }
+          }
+      }
+  - path: src/main.rs
+    code: |
+      use art::{PrimaryColor, mix};
+
+      fn main() {
+          let red = PrimaryColor::Red;
+          let yellow = PrimaryColor::Yellow;
+          println!("{:?}", mix(red, yellow));
+      }
+test: true
+expect:
+  compiles: false
+  error: E0432
+  file: src/main.rs
+  line: 1
+explain:
+  ko: |-
+    빌드되지 않습니다.
+
+    ```text
+    error[E0432]: unresolved imports `art::PrimaryColor`, `art::mix`
+     --> src/main.rs:1:11
+      |
+    1 | use art::{PrimaryColor, mix};
+      |           ^^^^^^^^^^^^  ^^^ no `mix` in the root
+      |           |
+      |           no `PrimaryColor` in the root
+    ```
+
+    `PrimaryColor`와 `mix`는 둘 다 `pub`이지만 crate의 root에 있지 않습니다. 각각 `art::kinds::PrimaryColor`와 `art::utils::mix`입니다. 사용자는 이렇게 써야 합니다.
+
+    ```rust
+    use art::kinds::PrimaryColor;
+    use art::utils::mix;
+    ```
+
+    library는 틀리지 않았습니다. 문제는 **작성자에게 편한 구조와 사용자에게 편한 구조가 다르다**는 것입니다. 작성자는 타입과 함수를 나눠 두는 편이 정리하기 좋습니다. 사용자는 `kinds`와 `utils`라는 구분에 관심이 없고, `PrimaryColor`가 어느 module에 있는지 찾아다녀야 합니다. `cargo doc`이 만든 문서의 첫 화면에도 `kinds`와 `utils`라는 module 이름만 나오고 `PrimaryColor`와 `mix`는 한 번 더 들어가야 보입니다.
+
+    구조를 뜯어고치지 않고 이것을 해결하는 도구가 `pub use`입니다. root에 다음 세 줄을 두면 이 `src/main.rs`가 그대로 빌드됩니다.
+
+    ```rust
+    pub use self::kinds::PrimaryColor;
+    pub use self::kinds::SecondaryColor;
+    pub use self::utils::mix;
+    ```
+
+    7장에서 `pub use`를 "이름을 다시 내보낸다"고 배웠습니다. 이 단원에서는 그것을 **publish할 crate의 얼굴을 정하는 일**로 다시 봅니다.
+  en: |-
+    It does not build.
+
+    ```text
+    error[E0432]: unresolved imports `art::PrimaryColor`, `art::mix`
+     --> src/main.rs:1:11
+      |
+    1 | use art::{PrimaryColor, mix};
+      |           ^^^^^^^^^^^^  ^^^ no `mix` in the root
+      |           |
+      |           no `PrimaryColor` in the root
+    ```
+
+    `PrimaryColor` and `mix` are both `pub`, but they are not in the root of the crate. They are `art::kinds::PrimaryColor` and `art::utils::mix`. The user has to write this.
+
+    ```rust
+    use art::kinds::PrimaryColor;
+    use art::utils::mix;
+    ```
+
+    The library is not wrong. The problem is that **the structure that suits the author and the structure that suits the user are different.** For the author, keeping types and functions apart is tidy. The user has no interest in the split between `kinds` and `utils`, and has to go looking for which module `PrimaryColor` is in. The front page of the docs `cargo doc` builds lists only the module names `kinds` and `utils`; `PrimaryColor` and `mix` are one more click in.
+
+    The tool that solves this without tearing up the structure is `pub use`. With these three lines in the root, this `src/main.rs` builds as it is.
+
+    ```rust
+    pub use self::kinds::PrimaryColor;
+    pub use self::kinds::SecondaryColor;
+    pub use self::utils::mix;
+    ```
+
+    Chapter 7 taught `pub use` as "exporting a name again". This lesson looks at it again as **deciding the face of a crate you are going to publish.**

@@ -1,0 +1,124 @@
+id: ws-compile-dep-of-dep
+kind: compile
+title:
+  ko: dependency의 dependency
+  en: A dependency of a dependency
+prompt:
+  ko: |-
+    member가 셋입니다. `add_two`는 `add_one`을 써서 만들었고, `adder`는 `add_two`를 dependency로 적었습니다. 세 `Cargo.toml`을 읽고 답하세요. 이 workspace는 빌드될까요? 안 된다면 에러가 나는 파일과 줄을 고르세요.
+  en: |-
+    There are three members. `add_two` is built on `add_one`, and `adder` lists `add_two` as a dependency. Read the three `Cargo.toml` files and answer. Does this workspace build? If not, pick the file and line the error is on.
+files:
+  - path: Cargo.toml
+    code: |
+      [workspace]
+      resolver = "3"
+      members = ["adder", "add_one", "add_two"]
+  - path: adder/Cargo.toml
+    code: |
+      [package]
+      name = "adder"
+      version = "0.1.0"
+      edition = "2024"
+
+      [dependencies]
+      add_two = { path = "../add_two" }
+  - path: adder/src/main.rs
+    code: |
+      fn main() {
+          let num = 10;
+          println!("{num} plus two is {}", add_two::add_two(num));
+          println!("{num} plus one is {}", add_one::add_one(num));
+      }
+  - path: add_one/Cargo.toml
+    code: |
+      [package]
+      name = "add_one"
+      version = "0.1.0"
+      edition = "2024"
+
+      [dependencies]
+  - path: add_one/src/lib.rs
+    code: |
+      pub fn add_one(x: i32) -> i32 {
+          x + 1
+      }
+  - path: add_two/Cargo.toml
+    code: |
+      [package]
+      name = "add_two"
+      version = "0.1.0"
+      edition = "2024"
+
+      [dependencies]
+      add_one = { path = "../add_one" }
+  - path: add_two/src/lib.rs
+    code: |
+      pub fn add_two(x: i32) -> i32 {
+          add_one::add_one(add_one::add_one(x))
+      }
+test: true
+expect:
+  compiles: false
+  error: E0433
+  file: adder/src/main.rs
+  line: 4
+explain:
+  ko: |-
+    빌드되지 않습니다. 3번 줄은 괜찮고 4번 줄에서 에러가 납니다.
+
+    ```text
+    error[E0433]: cannot find module or crate `add_one` in this scope
+     --> adder/src/main.rs:4:38
+      |
+    4 |     println!("{num} plus one is {}", add_one::add_one(num));
+      |                                      ^^^^^^^ use of unresolved module or unlinked crate `add_one`
+    ```
+
+    `add_one`은 이 빌드에 분명히 들어 있습니다. `add_two`가 쓰기 때문에 컴파일도 됩니다. 그래도 `adder`는 그 이름을 쓸 수 없습니다.
+
+    | crate | `Cargo.toml`에 적은 것 | 쓸 수 있는 crate |
+    |---|---|---|
+    | `add_two` | `add_one` | `add_one` |
+    | `adder` | `add_two` | `add_two`뿐 |
+
+    **dependency는 건너뛰어 전해지지 않습니다.** 각 crate는 자기 `Cargo.toml`에 직접 적은 것만 이름으로 부를 수 있습니다. Book은 같은 일을 `rand`로 보여 줍니다. `add_one`이 `rand`를 dependency로 적어도 `adder`에서 `use rand;`를 쓰면 에러가 나고, `adder`의 `Cargo.toml`에도 `rand`를 적어야 합니다.
+
+    `adder`가 `add_one`을 직접 부르려면 직접 적습니다.
+
+    ```toml
+    [dependencies]
+    add_one = { path = "../add_one" }
+    add_two = { path = "../add_two" }
+    ```
+
+    이 규칙이 지켜 주는 것이 있습니다. `add_two`가 나중에 `add_one`을 쓰지 않도록 다시 쓰여도 `adder`는 깨지지 않습니다. `adder`가 `add_two`의 내부 사정에 기대는 것을 처음부터 막았기 때문입니다.
+  en: |-
+    It does not build. Line 3 is fine, and the error is on line 4.
+
+    ```text
+    error[E0433]: cannot find module or crate `add_one` in this scope
+     --> adder/src/main.rs:4:38
+      |
+    4 |     println!("{num} plus one is {}", add_one::add_one(num));
+      |                                      ^^^^^^^ use of unresolved module or unlinked crate `add_one`
+    ```
+
+    `add_one` is certainly part of this build. It even gets compiled, because `add_two` uses it. `adder` still cannot use the name.
+
+    | Crate | Written in its `Cargo.toml` | Crates it can use |
+    |---|---|---|
+    | `add_two` | `add_one` | `add_one` |
+    | `adder` | `add_two` | `add_two` only |
+
+    **A dependency is not passed on through another.** Each crate can call by name only what its own `Cargo.toml` lists directly. The Book shows the same thing with `rand`: even when `add_one` lists `rand` as a dependency, `use rand;` in `adder` is an error, and `rand` has to be listed in `adder`'s `Cargo.toml` as well.
+
+    For `adder` to call `add_one` directly, list it directly.
+
+    ```toml
+    [dependencies]
+    add_one = { path = "../add_one" }
+    add_two = { path = "../add_two" }
+    ```
+
+    The rule protects something. If `add_two` is later rewritten not to use `add_one`, `adder` does not break, because `adder` was kept from leaning on the inner workings of `add_two` in the first place.

@@ -1,0 +1,176 @@
+id: ws-tests-stops-at-failure
+kind: tests
+title:
+  ko: 실패 하나가 가리는 것
+  en: What one failure hides
+prompt:
+  ko: |-
+    앞 문제와 같은 workspace입니다. 이번에는 맨 위에서 `cargo test`를 그대로 실행합니다. cargo는 package 이름의 순서대로 `add_one`, `add_two`, `adder`의 테스트를 실행하고, doc test는 그 뒤에 실행합니다. 네 항목 각각의 결과를 예측하세요.
+  en: |-
+    The same workspace as in the problem before. This time plain `cargo test` is run at the top. cargo runs the tests of `add_one`, `add_two` and `adder` in the order of the package names, and the doc tests after those. Predict the result of each of the four items.
+files:
+  - path: Cargo.toml
+    code: |
+      [workspace]
+      resolver = "3"
+      members = ["adder", "add_one", "add_two"]
+  - path: adder/Cargo.toml
+    code: |
+      [package]
+      name = "adder"
+      version = "0.1.0"
+      edition = "2024"
+
+      [dependencies]
+      add_one = { path = "../add_one" }
+      add_two = { path = "../add_two" }
+  - path: adder/src/main.rs
+    code: |
+      fn main() {
+          let num = 10;
+          println!("{num} plus one is {}", add_one::add_one(num));
+          println!("{num} plus two is {}", add_two::add_two(num));
+      }
+
+      #[cfg(test)]
+      mod tests {
+          #[test]
+          fn one_then_two() {
+              assert_eq!(add_two::add_two(add_one::add_one(0)), 3);
+          }
+      }
+  - path: add_one/Cargo.toml
+    code: |
+      [package]
+      name = "add_one"
+      version = "0.1.0"
+      edition = "2024"
+
+      [dependencies]
+  - path: add_one/src/lib.rs
+    code: |
+      /// Adds one to `x`.
+      ///
+      /// ```
+      /// assert_eq!(add_one::add_one(5), 6);
+      /// ```
+      pub fn add_one(x: i32) -> i32 {
+          x + 1
+      }
+
+      #[cfg(test)]
+      mod tests {
+          use super::*;
+
+          #[test]
+          fn adds_one() {
+              assert_eq!(add_one(2), 3);
+          }
+      }
+  - path: add_two/Cargo.toml
+    code: |
+      [package]
+      name = "add_two"
+      version = "0.1.0"
+      edition = "2024"
+
+      [dependencies]
+  - path: add_two/src/lib.rs
+    code: |
+      pub fn add_two(x: i32) -> i32 {
+          x * 2
+      }
+
+      #[cfg(test)]
+      mod tests {
+          use super::*;
+
+          #[test]
+          fn adds_two() {
+              assert_eq!(add_two(3), 5);
+          }
+      }
+expect:
+  - file: add_one/src/lib.rs
+    test: tests::adds_one
+    outcome: pass
+  - file: add_two/src/lib.rs
+    test: tests::adds_two
+    outcome: fail
+  - file: adder/src/main.rs
+    test: tests::one_then_two
+    outcome: skip
+  - file: doc-tests
+    test: add_one/src/lib.rs - add_one (line 3)
+    outcome: skip
+explain:
+  ko: |-
+    | 항목 | 결과 |
+    |---|---|
+    | `add_one`의 `tests::adds_one` | 통과 |
+    | `add_two`의 `tests::adds_two` | **실패** |
+    | `adder`의 `tests::one_then_two` | **실행 안 됨** |
+    | `add_one`의 doc test | **실행 안 됨** |
+
+    `adds_two`가 실패하는 것은 예상한 대로입니다. `add_two(3)`은 `6`이고 테스트는 `5`를 기대합니다. 놓치기 쉬운 것은 그 **뒤**입니다.
+
+    ```text
+         Running unittests src/lib.rs (target/debug/deps/add_two-...)
+    test tests::adds_two ... FAILED
+
+    error: test failed, to rerun pass `-p add_two --lib`
+    ```
+
+    출력은 여기서 끝납니다. cargo는 **테스트가 실패한 crate에서 멈춥니다.** 순서상 그 뒤에 있던 `adder`의 테스트와 모든 doc test는 시작되지 않았습니다.
+
+    그래서 이 로그는 "실패 1개"라고 말하지만, 나머지가 괜찮다는 뜻은 아닙니다. `one_then_two`는 `add_two(add_one(0))`이 `3`이기를 기대하는데, 지금의 `add_two`로는 `2`가 나옵니다. 돌렸다면 실패했을 테스트이고, 이 로그에는 흔적이 없습니다.
+
+    | 로그가 말하는 것 | 실제 |
+    |---|---|
+    | `add_one`: 통과 1 | 맞다 |
+    | `add_two`: 실패 1 | 맞다 |
+    | `adder`: (없음) | 모른다. 실행하지 않았다 |
+    | doc test: (없음) | 모른다. 실행하지 않았다 |
+
+    전부 보려면 실패해도 계속 가도록 시킵니다.
+
+    ```text
+    $ cargo test --no-fail-fast
+    ```
+
+    CI 로그에서 실패를 하나 고친 뒤 다시 돌렸더니 다른 crate에서 새 실패가 나오는 일은 이 동작 때문입니다. "실패가 하나뿐이니 그것만 고치면 된다"고 말하기 전에, 로그에 **모든 member의 `Running` 줄이 있는지** 세어 보세요.
+  en: |-
+    | Item | Result |
+    |---|---|
+    | `tests::adds_one` in `add_one` | passes |
+    | `tests::adds_two` in `add_two` | **fails** |
+    | `tests::one_then_two` in `adder` | **did not run** |
+    | the doc test of `add_one` | **did not run** |
+
+    That `adds_two` fails is as expected: `add_two(3)` is `6` and the test wants `5`. What is easy to miss comes **after** it.
+
+    ```text
+         Running unittests src/lib.rs (target/debug/deps/add_two-...)
+    test tests::adds_two ... FAILED
+
+    error: test failed, to rerun pass `-p add_two --lib`
+    ```
+
+    The output ends here. cargo **stops at the crate whose tests failed.** The tests of `adder`, which came later in the order, and all the doc tests were never started.
+
+    So this log says "1 failure", and that does not mean the rest is fine. `one_then_two` expects `add_two(add_one(0))` to be `3`, and with today's `add_two` it gives `2`. It is a test that would have failed had it run, and the log has no trace of it.
+
+    | What the log says | The truth |
+    |---|---|
+    | `add_one`: 1 passed | correct |
+    | `add_two`: 1 failed | correct |
+    | `adder`: (nothing) | unknown. It was not run |
+    | doc tests: (nothing) | unknown. They were not run |
+
+    To see everything, tell cargo to keep going after a failure.
+
+    ```text
+    $ cargo test --no-fail-fast
+    ```
+
+    Fixing one failure from a CI log, running again and meeting a new failure in another crate comes from this behavior. Before saying "there is only one failure, so fixing that is enough", count whether the log has **a `Running` line for every member.**

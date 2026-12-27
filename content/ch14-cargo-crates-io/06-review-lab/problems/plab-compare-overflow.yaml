@@ -1,0 +1,152 @@
+id: plab-compare-overflow
+kind: compare
+title:
+  ko: 넘치는 합계를 다루는 세 가지 방법
+  en: Three ways to handle a total that overflows
+prompt:
+  ko: |-
+    crates.io에 publish할 library `billing`의 함수 `total`입니다. 금액(원)을 더해서 합계를 돌려줍니다. 요구사항은 다음과 같습니다.
+
+    - 다른 팀의 서비스들이 이 crate를 dependency로 쓴다. 그 서비스들은 release로 빌드해서 운영한다.
+    - 합계가 `u32`에 들어가지 않는 일은 드물지만 일어날 수 있다.
+    - **틀린 합계가 숫자로 나가서는 안 된다.** 합계를 낼 수 없을 때 무엇을 할지는 호출하는 쪽이 정한다.
+
+    세 구현은 아래 `main`에서 같은 결과를 출력합니다. 이 요구사항에 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    This is the function `total` of `billing`, a library about to be published to crates.io. It adds amounts (in won) and returns the total. The requirements are:
+
+    - Other teams' services use this crate as a dependency. Those services are built with release and run in production.
+    - A total that does not fit in a `u32` is rare, but it can happen.
+    - **A wrong total must never go out as a number.** What to do when there is no total is for the caller to decide.
+
+    The three implementations print the same result in the `main` below. Pick the one that fits these requirements and say why.
+notes:
+  ko: |-
+    - `a.checked_add(b)`는 합이 타입에 들어가면 `Some(합)`을, 넘치면 `None`을 줍니다.
+    - `a.saturating_add(b)`는 넘치면 그 타입의 최댓값을 줍니다.
+  en: |-
+    - `a.checked_add(b)` gives `Some(sum)` when the sum fits the type and `None` when it overflows.
+    - `a.saturating_add(b)` gives the type's maximum value when it overflows.
+variants:
+  - id: A
+    code: |
+      /// Adds up `amounts`.
+      pub fn total(amounts: &[u32]) -> u32 {
+          let mut sum: u32 = 0;
+          for amount in amounts {
+              sum += amount;
+          }
+          sum
+      }
+
+      fn main() {
+          let amounts = [1_200, 800, 3_500];
+          println!("{}", total(&amounts));
+      }
+  - id: B
+    code: |
+      /// Adds up `amounts`, or returns `None` when the total does not fit.
+      pub fn total(amounts: &[u32]) -> Option<u32> {
+          let mut sum: u32 = 0;
+          for amount in amounts {
+              sum = sum.checked_add(*amount)?;
+          }
+          Some(sum)
+      }
+
+      fn main() {
+          let amounts = [1_200, 800, 3_500];
+          match total(&amounts) {
+              Some(sum) => println!("{sum}"),
+              None => println!("no total"),
+          }
+      }
+  - id: C
+    code: |
+      /// Adds up `amounts`.
+      pub fn total(amounts: &[u32]) -> u32 {
+          let mut sum: u32 = 0;
+          for amount in amounts {
+              sum = sum.saturating_add(*amount);
+          }
+          sum
+      }
+
+      fn main() {
+          let amounts = [1_200, 800, 3_500];
+          println!("{}", total(&amounts));
+      }
+expect:
+  stdout: |
+    5500
+best: B
+rubric:
+  - id: a-depends-on-profile
+    point:
+      ko: |-
+        A의 `+`는 빌드하는 profile에 따라 다르게 동작한다. dev에서는 넘치면 panic하고, release에서는 돌아간 값(wrapping)을 합계로 돌려준다. 이 crate를 쓰는 서비스들은 release로 운영하므로, 넘치는 날에는 틀린 합계가 에러 없이 숫자로 나간다. 요구사항이 금지한 바로 그 일이다.
+      en: |-
+        The `+` in A behaves differently depending on the profile of the build. In dev it panics on overflow, and in release it returns the wrapped value as the total. The services using this crate run release builds, so on the day it overflows a wrong total goes out as a number with no error. That is exactly what the requirement forbids.
+  - id: b-puts-it-in-the-type
+    point:
+      ko: |-
+        B는 합계를 낼 수 없는 경우를 반환 타입 `Option<u32>`에 적었다. `checked_add`는 어느 profile에서나 같은 답을 내므로 dev와 release의 동작이 같다. 호출하는 쪽은 `None`을 다루지 않고는 합계를 꺼낼 수 없고, 그때 무엇을 할지를 스스로 정한다. "호출하는 쪽이 정한다"는 요구사항과 맞다.
+      en: |-
+        B writes the case with no total into the return type, `Option<u32>`. `checked_add` gives the same answer in any profile, so dev and release behave alike. The caller cannot get the total out without handling `None`, and decides for itself what to do then. That matches the requirement that the caller decides.
+  - id: c-is-a-wrong-number
+    point:
+      ko: |-
+        C의 `saturating_add`는 넘치면 `u32`의 최댓값 4,294,967,295를 돌려준다. profile과 무관하게 같은 값이지만, 그 값은 합계가 아니다. 호출하는 쪽에서는 진짜 합계와 구분할 방법이 없으므로 틀린 합계가 숫자로 나간다. 음량이나 진행률처럼 끝에서 멈추는 것이 의도일 때 쓰는 method이고 금액에는 맞지 않는다.
+      en: |-
+        The `saturating_add` in C returns the maximum of `u32`, 4,294,967,295, on overflow. It is the same value whatever the profile, but that value is not the total. The caller has no way to tell it from a real total, so a wrong total goes out as a number. The method is for cases where stopping at the end is what you mean, such as volume or progress, and it does not fit amounts.
+  - id: library-cannot-set-the-profile
+    core: false
+    point:
+      ko: |-
+        "A를 쓰되 `Cargo.toml`에 `[profile.release] overflow-checks = true`를 넣자"는 해결책은 library에서는 통하지 않는다. profile 설정은 빌드를 시작한 쪽(workspace의 맨 위 package)의 것만 적용되고, dependency의 `Cargo.toml`에 적은 profile은 무시된다. library는 자기를 쓰는 서비스가 어떤 profile로 빌드할지 정할 수 없으므로, 동작이 profile에 달려 있지 않은 코드를 써야 한다.
+      en: |-
+        "Use A, and add `[profile.release] overflow-checks = true` to `Cargo.toml`" does not work for a library. Only the profile settings of whoever starts the build (the package at the top of the workspace) apply, and a profile written in a dependency's `Cargo.toml` is ignored. A library cannot decide which profile the services using it build with, so it has to be written so that its behavior does not depend on the profile.
+  - id: signature-is-a-promise
+    core: false
+    point:
+      ko: |-
+        반환 타입은 publish하기 전에 정해야 한다. `-> u32`로 내보낸 뒤에 `-> Option<u32>`로 바꾸는 것은 사용자의 코드를 깨는 변경이고, 그 version 번호로 값을 치러야 한다. 지금은 아직 아무도 쓰지 않으므로 고치는 비용이 없다.
+      en: |-
+        The return type has to be settled before publishing. Changing `-> u32` to `-> Option<u32>` after it is out breaks users' code, and the version number has to pay for it. Right now nobody uses the crate yet, so the fix costs nothing.
+explain:
+  ko: |-
+    **B가 맞습니다.**
+
+    세 구현은 예시 데이터에서 `5500`을 똑같이 출력합니다. 차이는 합계가 `u32`를 넘는 날에 나타납니다. `[4_000_000_000, 500_000_000]`을 넣으면 이렇습니다.
+
+    | | dev 빌드 | release 빌드 |
+    |---|---|---|
+    | A (`+`) | panic | `205032704`. 돌아간 값 |
+    | B (`checked_add`) | `None` | `None` |
+    | C (`saturating_add`) | `4294967295` | `4294967295` |
+
+    요구사항은 "틀린 합계가 숫자로 나가서는 안 된다"였습니다. A는 release에서, C는 언제나 틀린 숫자를 냅니다. B만이 합계가 없다는 사실을 숫자가 아닌 것으로 전합니다.
+
+    A가 특히 위험한 이유는 **작성자가 문제를 볼 수 없기 때문**입니다. 작성자는 dev로 개발하고 `cargo test`도 dev와 같은 설정으로 돕니다. 넘치는 입력을 넣어 보았다면 panic을 보고 "검사가 있다"고 생각했을 것입니다. 그 panic은 이 crate를 쓰는 서비스의 release 빌드에는 없습니다.
+
+    library라는 점이 선택을 더 좁힙니다. binary라면 자기 `Cargo.toml`에서 `overflow-checks`를 켤 수 있지만, dependency로 쓰이는 crate의 profile 설정은 무시됩니다. publish하는 library는 **어떤 profile로 빌드되든 같은 동작**을 해야 합니다.
+
+    `-> Option<u32>`는 사용자에게 `match` 한 번을 더 쓰게 합니다. 그것이 요구사항이 원한 것입니다. 합계를 낼 수 없을 때 요청을 거절할지, 더 큰 타입으로 다시 계산할지, 로그를 남길지는 서비스마다 다르고, 그 결정을 library가 대신 내리면 안 됩니다.
+  en: |-
+    **B is right.**
+
+    The three implementations all print `5500` on the sample data. The difference shows on the day the total exceeds a `u32`. With `[4_000_000_000, 500_000_000]` it goes like this.
+
+    | | dev build | release build |
+    |---|---|---|
+    | A (`+`) | panic | `205032704`, the wrapped value |
+    | B (`checked_add`) | `None` | `None` |
+    | C (`saturating_add`) | `4294967295` | `4294967295` |
+
+    The requirement was "a wrong total must never go out as a number". A gives a wrong number in release, and C always does. Only B reports that there is no total as something that is not a number.
+
+    What makes A especially dangerous is that **its author cannot see the problem.** The author develops with dev, and `cargo test` runs with the same settings as dev. Having tried an overflowing input, they would have seen a panic and thought "there is a check". That panic is not in the release builds of the services using this crate.
+
+    Being a library narrows the choice further. A binary can turn on `overflow-checks` in its own `Cargo.toml`, but the profile settings of a crate used as a dependency are ignored. A library that is published has to **behave the same whichever profile it is built with.**
+
+    `-> Option<u32>` makes users write one more `match`. That is what the requirement asked for. Whether to refuse the request, recompute in a larger type or write a log when there is no total differs from service to service, and the library must not make that decision for them.

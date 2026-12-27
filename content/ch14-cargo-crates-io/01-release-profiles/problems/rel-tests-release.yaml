@@ -1,0 +1,106 @@
+id: rel-tests-release
+kind: tests
+title:
+  ko: release로 돌리는 테스트
+  en: Tests run in release
+prompt:
+  ko: |-
+    `cargo test`에서는 세 테스트가 모두 통과합니다. 배포 전 점검으로 같은 테스트를 release profile로 돌립니다. 각 테스트의 결과를 예측하세요.
+  en: |-
+    Under `cargo test` all three tests pass. As a check before shipping, the same tests are run with the release profile. Predict the result of each test.
+code: |
+  pub fn total(quantities: &[u8]) -> u8 {
+      let mut sum: u8 = 0;
+      for q in quantities {
+          sum += q;
+      }
+      sum
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      #[test]
+      fn adds_small_quantities() {
+          assert_eq!(total(&[10, 20]), 30);
+      }
+
+      #[test]
+      fn empty_is_zero() {
+          assert_eq!(total(&[]), 0);
+      }
+
+      #[test]
+      #[should_panic(expected = "overflow")]
+      fn too_much_panics() {
+          total(&[200, 100]);
+      }
+  }
+args: ["--release"]
+expect:
+  - test: tests::adds_small_quantities
+    outcome: pass
+  - test: tests::empty_is_zero
+    outcome: pass
+  - test: tests::too_much_panics
+    outcome: fail
+explain:
+  ko: |-
+    | 테스트 | `cargo test` | `cargo test --release` |
+    |---|---|---|
+    | `adds_small_quantities` | 통과 | 통과 |
+    | `empty_is_zero` | 통과 | 통과 |
+    | `too_much_panics` | 통과 | **실패** |
+
+    `too_much_panics`는 `#[should_panic]` 테스트입니다. 본문이 panic해야 통과합니다. release profile에서는 overflow 검사가 없어서 `total(&[200, 100])`이 panic하지 않고 `44`를 돌려줍니다. cargo는 이렇게 보고합니다.
+
+    ```text
+    test tests::too_much_panics - should panic ... FAILED
+
+    note: test did not panic as expected at src/lib.rs:25:8
+    ```
+
+    `assert!`와 `assert_eq!`는 release에서도 검사하므로 나머지 두 테스트는 그대로 통과합니다. 달라진 것은 테스트가 아니라 **테스트 대상의 동작**입니다.
+
+    이 실패는 좋은 소식입니다. 이 테스트는 "`total`은 넘치면 panic한다"고 적어 두었고, release 빌드가 그 약속을 지키지 않는다는 것을 알려 주었습니다. `cargo test`만 돌리는 CI는 이 차이를 보지 못합니다. `cargo test`는 dev와 같은 설정으로 빌드하기 때문입니다.
+
+    어느 쪽을 고쳐야 할까요? 테스트를 지우는 것은 답이 아닙니다. profile에 따라 달라지는 동작에 기대고 있는 `total`이 문제입니다. 넘칠 수 있는 덧셈에는 profile과 무관하게 같은 결과를 내는 method를 씁니다.
+
+    | method | 넘칠 때 |
+    |---|---|
+    | `a.checked_add(b)` | `None` |
+    | `a.wrapping_add(b)` | 돌아간 값. 언제나 |
+    | `a.saturating_add(b)` | 최댓값에서 멈춘다 |
+    | `a + b` | dev: panic. release: 돌아간 값 |
+
+    마지막 줄만 빌드에 따라 답이 다릅니다.
+  en: |-
+    | Test | `cargo test` | `cargo test --release` |
+    |---|---|---|
+    | `adds_small_quantities` | passes | passes |
+    | `empty_is_zero` | passes | passes |
+    | `too_much_panics` | passes | **fails** |
+
+    `too_much_panics` is a `#[should_panic]` test. It passes when its body panics. In the release profile there is no overflow check, so `total(&[200, 100])` does not panic and returns `44`. cargo reports it like this.
+
+    ```text
+    test tests::too_much_panics - should panic ... FAILED
+
+    note: test did not panic as expected at src/lib.rs:25:8
+    ```
+
+    `assert!` and `assert_eq!` check in release too, so the other two tests pass as before. What changed is not the tests but **the behavior of the code under test.**
+
+    This failure is good news. The test wrote down "`total` panics when it overflows", and it told you the release build does not keep that promise. CI that only runs `cargo test` never sees the difference, because `cargo test` builds with the same settings as dev.
+
+    Which side should be fixed? Deleting the test is not the answer. The problem is `total`, which leans on behavior that changes with the profile. For an addition that can overflow, use a method that gives the same result whatever the profile.
+
+    | Method | On overflow |
+    |---|---|
+    | `a.checked_add(b)` | `None` |
+    | `a.wrapping_add(b)` | the wrapped value, always |
+    | `a.saturating_add(b)` | stops at the maximum |
+    | `a + b` | dev: panic. release: the wrapped value |
+
+    Only the last row answers differently depending on the build.

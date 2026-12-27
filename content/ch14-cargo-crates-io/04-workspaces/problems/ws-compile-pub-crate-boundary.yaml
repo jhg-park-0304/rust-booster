@@ -1,0 +1,109 @@
+id: ws-compile-pub-crate-boundary
+kind: compile
+title:
+  ko: workspace 안의 pub(crate)
+  en: pub(crate) inside a workspace
+prompt:
+  ko: |-
+    `add_one`의 `step`은 `pub(crate)`입니다. `adder`는 `add_one`을 dependency로 제대로 적었고, 두 crate는 같은 workspace에 있습니다. 이 workspace는 빌드될까요? 안 된다면 에러가 나는 파일과 줄을 고르세요.
+  en: |-
+    `step` in `add_one` is `pub(crate)`. `adder` lists `add_one` as a dependency properly, and both crates are in the same workspace. Does this workspace build? If not, pick the file and line the error is on.
+files:
+  - path: Cargo.toml
+    code: |
+      [workspace]
+      resolver = "3"
+      members = ["adder", "add_one"]
+  - path: adder/Cargo.toml
+    code: |
+      [package]
+      name = "adder"
+      version = "0.1.0"
+      edition = "2024"
+
+      [dependencies]
+      add_one = { path = "../add_one" }
+  - path: adder/src/main.rs
+    code: |
+      fn main() {
+          println!("{}", add_one::add_one(10));
+          println!("{}", add_one::step(10, 5));
+      }
+  - path: add_one/Cargo.toml
+    code: |
+      [package]
+      name = "add_one"
+      version = "0.1.0"
+      edition = "2024"
+
+      [dependencies]
+  - path: add_one/src/lib.rs
+    code: |
+      pub fn add_one(x: i32) -> i32 {
+          step(x, 1)
+      }
+
+      pub(crate) fn step(x: i32, by: i32) -> i32 {
+          x + by
+      }
+test: true
+expect:
+  compiles: false
+  error: E0603
+  file: adder/src/main.rs
+  line: 3
+explain:
+  ko: |-
+    빌드되지 않습니다.
+
+    ```text
+    error[E0603]: function `step` is private
+     --> adder/src/main.rs:3:29
+      |
+    3 |     println!("{}", add_one::step(10, 5));
+      |                             ^^^^ private function
+      |
+    note: the function `step` is defined here
+     --> add_one/src/lib.rs:5:1
+      |
+    5 | pub(crate) fn step(x: i32, by: i32) -> i32 {
+    ```
+
+    `pub(crate)`의 `crate`는 **그 항목이 들어 있는 crate 하나**입니다. workspace가 아닙니다. `adder`와 `add_one`은 같은 저장소, 같은 `Cargo.lock`, 같은 `target` 폴더를 쓰지만 서로 다른 crate이고, visibility는 crate 단위로 정해집니다.
+
+    | 선언 | `add_one` 안에서 | `adder`에서 |
+    |---|---|---|
+    | `fn step` | 같은 module과 그 아래에서 | 안 보인다 |
+    | `pub(crate) fn step` | 어디서나 | **안 보인다** |
+    | `pub fn step` | 어디서나 | 보인다 |
+
+    그래서 코드를 여러 crate로 나누는 것은 파일을 나누는 것보다 강한 일입니다. module 사이의 벽은 `pub(crate)`로 열 수 있지만, crate 사이의 벽을 넘으려면 `pub`이어야 합니다. 그리고 `pub`으로 만든 것은 그 crate를 쓰는 **모든** crate에 보입니다. "같은 workspace의 crate에게만 보인다"는 표시는 없습니다.
+
+    workspace로 나눌지를 정할 때 이 점을 따집니다. 두 부분이 서로의 내부 도우미를 자주 불러야 한다면 아직 한 crate의 두 module입니다. `pub`으로 내놓을 수 있는 좁은 표면만으로 대화할 수 있을 때 crate로 나눕니다.
+  en: |-
+    It does not build.
+
+    ```text
+    error[E0603]: function `step` is private
+     --> adder/src/main.rs:3:29
+      |
+    3 |     println!("{}", add_one::step(10, 5));
+      |                             ^^^^ private function
+      |
+    note: the function `step` is defined here
+     --> add_one/src/lib.rs:5:1
+      |
+    5 | pub(crate) fn step(x: i32, by: i32) -> i32 {
+    ```
+
+    The `crate` in `pub(crate)` is **the one crate the item is in.** It is not the workspace. `adder` and `add_one` share a repository, a `Cargo.lock` and a `target` folder, but they are different crates, and visibility is decided crate by crate.
+
+    | Declaration | Inside `add_one` | From `adder` |
+    |---|---|---|
+    | `fn step` | in the same module and below it | not visible |
+    | `pub(crate) fn step` | everywhere | **not visible** |
+    | `pub fn step` | everywhere | visible |
+
+    So splitting code into several crates is a stronger act than splitting it into files. A wall between modules can be opened with `pub(crate)`; to cross a wall between crates an item has to be `pub`. And what is made `pub` is visible to **every** crate that uses that crate. There is no mark for "visible only to crates of the same workspace".
+
+    Weigh this when deciding whether to split into a workspace. If two parts often need to call each other's internal helpers, they are still two modules of one crate. Split into crates when they can talk through nothing but a narrow surface that can be offered as `pub`.

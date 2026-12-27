@@ -1,0 +1,109 @@
+id: api-compile-reexport-crate-only
+kind: compile
+title:
+  ko: pub use로 넓히려는 visibility
+  en: Widening visibility with pub use
+prompt:
+  ko: |-
+    `mix`는 crate 안에서만 쓰려고 `pub(crate)`로 만들었던 함수입니다. 이것을 사용자에게도 내주기로 하고 root에 `pub use`를 추가했습니다. 이 package는 빌드될까요? 안 된다면 에러가 나는 파일과 줄을 고르세요.
+  en: |-
+    `mix` was written as `pub(crate)`, for use inside the crate only. It was then decided to offer it to users as well, and a `pub use` was added to the root. Does this package build? If not, pick the file and line the error is on.
+files:
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "art"
+      version = "0.1.0"
+      edition = "2024"
+  - path: src/lib.rs
+    code: |
+      //! Color mixing helpers.
+
+      pub use utils::mix;
+
+      mod utils {
+          /// Averages two channel values.
+          pub(crate) fn mix(a: u8, b: u8) -> u8 {
+              a / 2 + b / 2
+          }
+      }
+  - path: src/main.rs
+    code: |
+      fn main() {
+          println!("{}", art::mix(10, 20));
+      }
+test: true
+expect:
+  compiles: false
+  error: E0364
+  file: src/lib.rs
+  line: 3
+explain:
+  ko: |-
+    빌드되지 않습니다. 에러는 사용하는 쪽이 아니라 library 안에서 납니다.
+
+    ```text
+    error[E0364]: `mix` is only public within the crate, and cannot be re-exported outside
+     --> src/lib.rs:3:9
+      |
+    3 | pub use utils::mix;
+      |         ^^^^^^^^^^
+      |
+    note: consider marking `mix` as `pub` in the imported module
+    ```
+
+    `pub use`는 이미 있는 이름에 **길을 하나 더 내는 것**입니다. 그 항목의 visibility를 바꾸지는 못합니다. `mix`는 `pub(crate)`이므로 crate 밖으로 나가는 길을 낼 수 없습니다.
+
+    | `mix`의 선언 | `pub use utils::mix;` |
+    |---|---|
+    | `pub fn mix` | 된다. `art::mix`가 생긴다 |
+    | `pub(crate) fn mix` | **E0364** |
+    | `fn mix` | `utils` 밖에서는 보이지도 않는다 |
+
+    밖에 내놓으려면 항목을 `pub`으로 선언하고, 그 위에서 `pub use`로 경로를 정합니다. module `utils`는 private인 채로 두어도 됩니다.
+
+    ```rust
+    pub use utils::mix;
+
+    mod utils {
+        pub fn mix(a: u8, b: u8) -> u8 {
+            a / 2 + b / 2
+        }
+    }
+    ```
+
+    이 규칙 덕분에 리뷰가 쉬워집니다. 어떤 항목이 crate 밖에서 보이는지 알려면 **그 항목이 선언된 줄**을 보면 됩니다. `pub(crate)`나 private으로 선언된 것은 다른 곳의 `pub use`가 몰래 밖으로 내보낼 수 없습니다.
+  en: |-
+    It does not build. The error is not on the using side; it is inside the library.
+
+    ```text
+    error[E0364]: `mix` is only public within the crate, and cannot be re-exported outside
+     --> src/lib.rs:3:9
+      |
+    3 | pub use utils::mix;
+      |         ^^^^^^^^^^
+      |
+    note: consider marking `mix` as `pub` in the imported module
+    ```
+
+    `pub use` **opens one more path** to a name that already exists. It cannot change that item's visibility. `mix` is `pub(crate)`, so no path can be opened out of the crate.
+
+    | Declaration of `mix` | `pub use utils::mix;` |
+    |---|---|
+    | `pub fn mix` | works. `art::mix` appears |
+    | `pub(crate) fn mix` | **E0364** |
+    | `fn mix` | not even visible outside `utils` |
+
+    To offer it outside, declare the item `pub`, and then decide its path with `pub use` above. The module `utils` can stay private.
+
+    ```rust
+    pub use utils::mix;
+
+    mod utils {
+        pub fn mix(a: u8, b: u8) -> u8 {
+            a / 2 + b / 2
+        }
+    }
+    ```
+
+    This rule makes review easier. To know whether an item is visible outside the crate, look at **the line where the item is declared.** Something declared `pub(crate)` or private cannot be slipped out by a `pub use` somewhere else.

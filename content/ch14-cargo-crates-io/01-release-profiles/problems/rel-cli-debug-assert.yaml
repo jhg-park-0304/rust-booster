@@ -1,0 +1,93 @@
+id: rel-cli-debug-assert
+kind: cli
+title:
+  ko: release에서 사라지는 검사
+  en: A check that is gone in release
+prompt:
+  ko: |-
+    할인율은 100 이하여야 합니다. 작성자는 4번 줄의 `debug_assert!`로 그것을 확인한다고 설명했습니다. 이 실행의 stdout, stderr, exit code를 예측하세요.
+  en: |-
+    A discount must be at most 100 percent. The author says line 4, the `debug_assert!`, checks that. Predict stdout, stderr and the exit code of this run.
+notes:
+  ko: |-
+    `and_then(|a| a.parse().ok())`는 인자가 있고 숫자로 읽히면 `Some(숫자)`를, 아니면 `None`을 줍니다.
+  en: |-
+    `and_then(|a| a.parse().ok())` gives `Some(number)` when there is an argument and it reads as a number, and `None` otherwise.
+code: |
+  use std::env;
+
+  fn discounted(price: i32, percent: i32) -> i32 {
+      debug_assert!(percent <= 100, "percent must be at most 100");
+      price - price * percent / 100
+  }
+
+  fn main() {
+      let percent = env::args()
+          .nth(1)
+          .and_then(|a| a.parse().ok())
+          .unwrap_or(0);
+      println!("{}", discounted(1000, percent));
+  }
+run:
+  args: ["120"]
+  release: true
+expect:
+  stdout: |
+    -200
+  stderr: none
+  exit: 0
+explain:
+  ko: |-
+    | | 내용 |
+    |---|---|
+    | stdout | `-200` |
+    | stderr | 비어 있음 |
+    | exit code | 0 |
+
+    음수 가격이 출력되고 성공으로 끝납니다.
+
+    `debug_assert!`는 이름 그대로 **debug 빌드에서만** 검사합니다. release profile에서는 `debug-assertions` 설정이 꺼져 있고, 그러면 이 macro는 조건을 계산하지도 않습니다. 4번 줄은 release binary에서 아무 일도 하지 않는 줄입니다.
+
+    | 빌드 | 4번 줄 | `discounted(1000, 120)` |
+    |---|---|---|
+    | `cargo run -- 120` | 검사한다 | `percent must be at most 100`으로 panic. exit code 101 |
+    | `cargo run --release -- 120` | 없는 것과 같다 | `1000 - 1200` = `-200`. exit code 0 |
+
+    세 macro를 구분하세요.
+
+    | macro | dev | release |
+    |---|---|---|
+    | `assert!` | 검사한다 | 검사한다 |
+    | `debug_assert!` | 검사한다 | **검사하지 않는다** |
+    | `assert_eq!`, `assert_ne!` | 검사한다 | 검사한다 |
+
+    `debug_assert!`는 "여기까지 왔다면 이미 참이어야 하는 것"을 개발 중에 확인하는 용도입니다. 검사 비용이 크고, 다른 곳에서 이미 보장한 조건에 씁니다. **바깥에서 들어온 값을 걸러 내는 용도로는 쓸 수 없습니다.** 명령줄 인자는 사용자가 정하므로 release에서도 확인해야 합니다. 이 코드에는 `assert!`도 맞지 않습니다. 사용자의 잘못된 입력은 panic이 아니라 에러 메시지와 0이 아닌 exit code로 답할 일입니다(9장, 12장).
+
+    리뷰에서 `debug_assert!`를 보면 "이 조건을 release에서는 누가 지키는가"를 물으세요.
+  en: |-
+    | | Content |
+    |---|---|
+    | stdout | `-200` |
+    | stderr | empty |
+    | exit code | 0 |
+
+    A negative price is printed, and the run ends successfully.
+
+    `debug_assert!` checks, as its name says, **only in debug builds.** In the release profile the `debug-assertions` setting is off, and then this macro does not even evaluate its condition. Line 4 does nothing in the release binary.
+
+    | Build | Line 4 | `discounted(1000, 120)` |
+    |---|---|---|
+    | `cargo run -- 120` | checks | panics with `percent must be at most 100`. exit code 101 |
+    | `cargo run --release -- 120` | as good as absent | `1000 - 1200` = `-200`. exit code 0 |
+
+    Tell the three macros apart.
+
+    | macro | dev | release |
+    |---|---|---|
+    | `assert!` | checks | checks |
+    | `debug_assert!` | checks | **does not check** |
+    | `assert_eq!`, `assert_ne!` | check | check |
+
+    `debug_assert!` is for confirming, during development, "what must already be true if we got this far". It is for conditions that are costly to check and that some other place already guarantees. **It cannot be used to filter values that come from outside.** A command line argument is chosen by the user, so it has to be checked in release as well. `assert!` does not fit this code either. A user's bad input should be answered with an error message and a nonzero exit code, not a panic (chapters 9 and 12).
+
+    When you see a `debug_assert!` in review, ask "who keeps this condition true in release?"

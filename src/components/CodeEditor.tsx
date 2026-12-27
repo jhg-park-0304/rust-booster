@@ -45,9 +45,11 @@ interface Props {
   onChange: (value: string) => void;
   label: string;
   readOnly?: boolean;
+  /** Set to false for a file that is not Rust, such as `Cargo.toml`. */
+  rustSyntax?: boolean;
 }
 
-export function CodeEditor({ value, onChange, label, readOnly = false }: Props) {
+export function CodeEditor({ value, onChange, label, readOnly = false, rustSyntax = true }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
@@ -60,7 +62,7 @@ export function CodeEditor({ value, onChange, label, readOnly = false }: Props) 
         doc: value,
         extensions: [
           basicSetup,
-          rust(),
+          ...(rustSyntax ? [rust()] : []),
           theme,
           syntaxHighlighting(highlight),
           keymap.of([indentWithTab]),
@@ -81,7 +83,7 @@ export function CodeEditor({ value, onChange, label, readOnly = false }: Props) 
     };
     // The editor is created once; later value changes are synced below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [readOnly, label]);
+  }, [readOnly, label, rustSyntax]);
 
   // Follow outside changes, such as "reset to the starting code".
   useEffect(() => {

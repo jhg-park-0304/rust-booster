@@ -1,0 +1,16 @@
+id: ch14-workspaces
+title:
+  ko: Cargo workspace
+  en: Cargo workspaces
+book:
+  section: "14.3"
+  url: https://doc.rust-lang.org/book/ch14-03-cargo-workspaces.html
+probes:
+  - ws-probe-undeclared-member
+problems:
+  - ws-compile-dep-of-dep
+  - ws-compile-pub-crate-boundary
+  - ws-cli-relative-path
+  - ws-tests-one-package
+  - ws-tests-stops-at-failure
+  - ws-fix-declare-dependency

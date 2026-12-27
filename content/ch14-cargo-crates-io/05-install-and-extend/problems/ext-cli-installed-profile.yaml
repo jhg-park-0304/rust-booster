@@ -1,0 +1,105 @@
+id: ext-cli-installed-profile
+kind: cli
+title:
+  ko: 설치된 binary가 하는 일
+  en: What the installed binary does
+prompt:
+  ko: |-
+    가장 긴 단어의 길이를 알려 주는 도구입니다. 작성자는 `cargo run`을 단어 없이 실행해서 `give at least one word`라는 panic을 보았고, 빈 입력은 처리되었다고 판단했습니다. 그런 다음 `cargo install --path .`으로 설치했습니다.
+
+    설치된 프로그램을 단어 없이 실행하면 아래 명령과 같이 동작합니다. stdout, stderr, exit code를 예측하세요.
+  en: |-
+    A tool that reports the length of the longest word. The author ran `cargo run` with no words, saw the panic `give at least one word`, and judged that empty input was taken care of. Then it was installed with `cargo install --path .`.
+
+    Started with no words, the installed program behaves as the command below does. Predict stdout, stderr and the exit code.
+code: |
+  use std::env;
+
+  fn main() {
+      let words: Vec<String> = env::args().skip(1).collect();
+      debug_assert!(!words.is_empty(), "give at least one word");
+
+      let longest = words.iter().map(|word| word.len()).max().unwrap_or(0);
+      println!("longest: {longest}");
+  }
+run:
+  args: []
+  release: true
+expect:
+  stdout: |
+    longest: 0
+  stderr: none
+  exit: 0
+explain:
+  ko: |-
+    | | 내용 |
+    |---|---|
+    | stdout | `longest: 0` |
+    | stderr | 비어 있음 |
+    | exit code | 0 |
+
+    설치된 프로그램은 panic하지 않고 `longest: 0`을 출력합니다.
+
+    `cargo install`은 **release profile로** 빌드합니다. 설치 중에 나오는 출력에 적혀 있습니다.
+
+    ```text
+      Installing longest v0.1.0 (/projects/longest)
+       Compiling longest v0.1.0 (/projects/longest)
+        Finished `release` profile [optimized] target(s) in 0.20s
+      Installing /home/you/.cargo/bin/longest
+       Installed package `longest v0.1.0 (/projects/longest)` (executable `longest`)
+    ```
+
+    release profile에서는 `debug_assert!`가 검사하지 않습니다(14.1). 작성자가 `cargo run`으로 본 panic은 dev 빌드의 것이고, 사용자가 받는 binary에는 그 줄이 없습니다.
+
+    | 실행한 것 | profile | 단어 없이 실행하면 |
+    |---|---|---|
+    | `cargo run` | dev | `give at least one word`로 panic |
+    | `cargo install` 뒤의 `longest` | release | `longest: 0`. exit code 0 |
+
+    `cargo install`로 배포하는 도구라면 **사용자가 만나는 것은 언제나 release 빌드**입니다. 확인도 그 빌드로 해야 합니다. `cargo run --release`로 실행해 보거나, 실제로 설치해서 실행해 봅니다.
+
+    빈 입력을 정말 거절하려면 profile에 달려 있지 않은 코드를 씁니다. 12장에서 한 대로 stderr에 메시지를 쓰고 0이 아닌 exit code로 끝냅니다.
+
+    ```rust
+    if words.is_empty() {
+        eprintln!("give at least one word");
+        process::exit(1);
+    }
+    ```
+  en: |-
+    | | Content |
+    |---|---|
+    | stdout | `longest: 0` |
+    | stderr | empty |
+    | exit code | 0 |
+
+    The installed program does not panic; it prints `longest: 0`.
+
+    `cargo install` builds **with the release profile.** The output during installation says so.
+
+    ```text
+      Installing longest v0.1.0 (/projects/longest)
+       Compiling longest v0.1.0 (/projects/longest)
+        Finished `release` profile [optimized] target(s) in 0.20s
+      Installing /home/you/.cargo/bin/longest
+       Installed package `longest v0.1.0 (/projects/longest)` (executable `longest`)
+    ```
+
+    In the release profile `debug_assert!` does not check (14.1). The panic the author saw with `cargo run` belongs to the dev build, and the binary users get does not have that line.
+
+    | What was run | Profile | Started with no words |
+    |---|---|---|
+    | `cargo run` | dev | panics with `give at least one word` |
+    | `longest` after `cargo install` | release | `longest: 0`. exit code 0 |
+
+    For a tool distributed through `cargo install`, **what users meet is always the release build.** The checking has to be done on that build too: run it with `cargo run --release`, or really install it and run it.
+
+    To really refuse empty input, write code that does not depend on the profile. Do what chapter 12 did: write a message to stderr and end with a nonzero exit code.
+
+    ```rust
+    if words.is_empty() {
+        eprintln!("give at least one word");
+        process::exit(1);
+    }
+    ```

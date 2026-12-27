@@ -10,11 +10,13 @@ import type { Locale } from '../shared/types.ts';
 import { loadRepos, RepoError, type Repo } from './repos.ts';
 import {
   ChapterDef,
+  DOC_TESTS,
   ENTRY_FILE,
   FactsFile,
   INPUT_SLOT,
   LessonDef,
   LIB_FILE,
+  MANIFEST_FILE,
   ProblemDef,
   type ProblemFacts,
 } from './schema.ts';
@@ -88,9 +90,19 @@ function checkProblem(def: ProblemDef, file: string, repos: Map<string, Repo>): 
     if (def.files) {
       const paths = def.files.map((f) => f.path);
       if (new Set(paths).size !== paths.length) fail('files has the same path twice');
-      if (testMode && !paths.includes(LIB_FILE) && !paths.includes(ENTRY_FILE))
-        fail(`files must include ${LIB_FILE} or ${ENTRY_FILE}`);
-      if (!testMode && !paths.includes(ENTRY_FILE)) fail(`files must include the crate root ${ENTRY_FILE}`);
+      // In a workspace the crate roots are in the members' directories, and only cargo can build it.
+      const manifest = def.files.find((f) => f.path === MANIFEST_FILE)?.code ?? '';
+      const workspace = /^\[workspace\]/m.test(manifest);
+      const has = (root: string) => paths.some((p) => p === root || (workspace && p.endsWith(`/${root}`)));
+      if (testMode && !has(LIB_FILE) && !has(ENTRY_FILE)) fail(`files must include ${LIB_FILE} or ${ENTRY_FILE}`);
+      if (!testMode && !has(ENTRY_FILE)) fail(`files must include the crate root ${ENTRY_FILE}`);
+      const runs = def.kind === 'cli' ? [def.run] : def.kind === 'fix' ? def.runs : undefined;
+      if (workspace && !testMode && !runs) fail('a workspace is built by cargo: use test mode, a cli problem or a fix with runs');
+      for (const run of runs ?? []) {
+        if (workspace && !run.package) fail('in a workspace, package must name the member whose program runs');
+        if (run.package && !paths.includes(`${run.package}/${ENTRY_FILE}`))
+          fail(`package "${run.package}" needs ${run.package}/${ENTRY_FILE} among files`);
+      }
       if (def.kind === 'compile' && !def.expect.compiles && !paths.includes(def.expect.file ?? ''))
         fail('expect.file must name one of files when expect.compiles is false');
       if (def.kind === 'fix' && !paths.includes(def.edit ?? '')) fail('edit must name one of files');
@@ -131,7 +143,8 @@ function checkProblem(def: ProblemDef, file: string, repos: Map<string, Repo>): 
       const ids = def.expect.map((e) => `${e.file ?? ''} ${e.test}`);
       if (new Set(ids).size !== ids.length) fail('expect lists the same test twice');
       for (const e of def.expect) {
-        if (paths && !paths.includes(e.file ?? '')) fail(`expect: "${e.test}" must name the file of its crate`);
+        if (paths && e.file !== DOC_TESTS && !paths.includes(e.file ?? ''))
+          fail(`expect: "${e.test}" must name the file of its crate, or ${DOC_TESTS}`);
         if (!paths && e.file) fail('expect.file is only for problems with files');
       }
       break;

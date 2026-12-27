@@ -1,0 +1,15 @@
+id: ch14-public-api
+title:
+  ko: public API와 publish
+  en: The public API and publishing
+book:
+  section: "14.2"
+  url: https://doc.rust-lang.org/book/ch14-02-publishing-to-crates-io.html#exporting-a-convenient-public-api
+probes:
+  - api-probe-deep-path
+problems:
+  - api-compile-private-module-path
+  - api-compile-reexport-crate-only
+  - api-cli-two-paths-one-type
+  - api-compile-new-field
+  - api-fix-reexport

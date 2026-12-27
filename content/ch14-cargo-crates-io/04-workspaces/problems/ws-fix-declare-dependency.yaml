@@ -1,0 +1,121 @@
+id: ws-fix-declare-dependency
+kind: fix
+title:
+  ko: 고칠 곳은 Cargo.toml
+  en: The fix is in Cargo.toml
+prompt:
+  ko: |-
+    `shop`이 `pricing`의 `with_tax`를 부르도록 `shop/src/main.rs`를 고쳤더니 빌드되지 않습니다. Rust 코드는 맞습니다. **`shop/Cargo.toml`만 고쳐서** 아래 명령이 `1100`을 출력하게 하세요.
+  en: |-
+    `shop/src/main.rs` was changed so that `shop` calls `with_tax` from `pricing`, and now it does not build. The Rust code is right. **Fix only `shop/Cargo.toml`** so that the command below prints `1100`.
+files:
+  - path: Cargo.toml
+    code: |
+      [workspace]
+      resolver = "3"
+      members = ["shop", "pricing"]
+  - path: shop/Cargo.toml
+    code: |
+      [package]
+      name = "shop"
+      version = "0.1.0"
+      edition = "2024"
+
+      [dependencies]
+  - path: shop/src/main.rs
+    code: |
+      fn main() {
+          println!("{}", pricing::with_tax(1000, 10));
+      }
+  - path: pricing/Cargo.toml
+    code: |
+      [package]
+      name = "pricing"
+      version = "0.1.0"
+      edition = "2024"
+
+      [dependencies]
+  - path: pricing/src/lib.rs
+    code: |
+      /// Adds `percent` percent tax to `price`.
+      pub fn with_tax(price: u32, percent: u32) -> u32 {
+          price + price * percent / 100
+      }
+edit: shop/Cargo.toml
+starter:
+  error: E0433
+runs:
+  - args: []
+    package: shop
+    expect:
+      stdout: |
+        1100
+      stderr: ""
+      exit: 0
+solution: |
+  [package]
+  name = "shop"
+  version = "0.1.0"
+  edition = "2024"
+
+  [dependencies]
+  pricing = { path = "../pricing" }
+explain:
+  ko: |-
+    ```toml
+    [dependencies]
+    pricing = { path = "../pricing" }
+    ```
+
+    한 줄입니다. 왼쪽은 crate의 이름이고, `path`는 **이 `Cargo.toml`이 있는 폴더에서 본** 그 crate의 위치입니다. `shop/`에서 한 단계 올라가 `pricing/`으로 들어가므로 `../pricing`입니다.
+
+    | 적은 것 | 결과 |
+    |---|---|
+    | `pricing = { path = "../pricing" }` | 된다 |
+    | `pricing = { path = "pricing" }` | `shop/pricing`을 찾는다. 그런 폴더가 없어서 cargo가 거절한다 |
+    | (아무것도 적지 않음) | `E0433`. `pricing`이라는 crate를 모른다 |
+
+    고치기 전의 에러는 rustc가 냈고 Rust 파일을 가리켰습니다.
+
+    ```text
+    error[E0433]: cannot find module or crate `pricing` in this scope
+     --> shop/src/main.rs:2:20
+    ```
+
+    하지만 고칠 곳은 그 파일이 아니었습니다. **에러가 난 곳과 고칠 곳이 다른 파일일 수 있습니다.** "crate를 찾을 수 없다"는 에러를 보면 `use` 줄보다 먼저 그 crate의 `Cargo.toml`을 여세요.
+
+    workspace 맨 위의 `Cargo.toml`은 고치지 않았습니다. `members`는 어떤 crate가 이 workspace에 속하는지를 말하고, 누가 누구를 쓰는지는 말하지 않습니다. 두 가지는 서로 다른 파일에 적는 서로 다른 사실입니다.
+
+    | 파일 | 말하는 것 |
+    |---|---|
+    | 맨 위 `Cargo.toml`의 `[workspace]` | 함께 빌드하고, `Cargo.lock`과 `target`을 함께 쓰는 crate의 목록 |
+    | 각 member의 `[dependencies]` | 그 crate가 쓰는 crate |
+  en: |-
+    ```toml
+    [dependencies]
+    pricing = { path = "../pricing" }
+    ```
+
+    One line. The left side is the crate's name, and `path` is where that crate is **as seen from the folder this `Cargo.toml` is in.** From `shop/` you go up one level and into `pricing/`, so it is `../pricing`.
+
+    | Written | Result |
+    |---|---|
+    | `pricing = { path = "../pricing" }` | works |
+    | `pricing = { path = "pricing" }` | looks for `shop/pricing`. There is no such folder, so cargo refuses |
+    | (nothing) | `E0433`. No crate called `pricing` is known |
+
+    The error before the fix came from rustc and pointed at a Rust file.
+
+    ```text
+    error[E0433]: cannot find module or crate `pricing` in this scope
+     --> shop/src/main.rs:2:20
+    ```
+
+    But that file was not the place to fix. **The place an error is reported and the place to fix can be different files.** When you see "cannot find crate", open that crate's `Cargo.toml` before the `use` line.
+
+    The `Cargo.toml` at the top of the workspace was not changed. `members` says which crates belong to this workspace; it does not say who uses whom. Those are two different facts written in two different files.
+
+    | File | What it says |
+    |---|---|
+    | `[workspace]` in the top `Cargo.toml` | the list of crates that are built together and share a `Cargo.lock` and a `target` |
+    | `[dependencies]` of each member | the crates that crate uses |

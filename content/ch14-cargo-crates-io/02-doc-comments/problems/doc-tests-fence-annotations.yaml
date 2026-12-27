@@ -1,0 +1,113 @@
+id: doc-tests-fence-annotations
+kind: tests
+title:
+  ko: 실행되는 예제와 실행되지 않는 예제
+  en: Examples that run and examples that do not
+prompt:
+  ko: |-
+    `split`의 문서에 코드 블록이 다섯 개 있습니다. `cargo test`는 그 가운데 넷을 테스트로 보고합니다. `split(1000, 3)`은 `333`을, `split(10, 3)`은 `3`을 돌려준다는 점에 유의해서 각 항목의 결과를 예측하세요.
+  en: |-
+    The documentation of `split` has five code blocks. `cargo test` reports four of them as tests. Keeping in mind that `split(1000, 3)` returns `333` and `split(10, 3)` returns `3`, predict the result of each item.
+files:
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "pricing"
+      version = "0.1.0"
+      edition = "2024"
+  - path: src/lib.rs
+    code: |
+      /// Splits `total` evenly between `people`.
+      ///
+      /// ```
+      /// assert_eq!(pricing::split(900, 3), 300);
+      /// ```
+      ///
+      /// The remainder is dropped.
+      ///
+      /// ```ignore
+      /// assert_eq!(pricing::split(1000, 3), 334);
+      /// ```
+      ///
+      /// ```no_run
+      /// assert_eq!(pricing::split(10, 3), 4);
+      /// ```
+      ///
+      /// ```text
+      /// 900 / 3 = 300
+      /// ```
+      ///
+      /// # Panics
+      ///
+      /// Panics when `people` is 0.
+      ///
+      /// ```should_panic
+      /// pricing::split(900, 0);
+      /// ```
+      pub fn split(total: u32, people: u32) -> u32 {
+          total / people
+      }
+expect:
+  - file: doc-tests
+    test: src/lib.rs - split (line 3)
+    outcome: pass
+  - file: doc-tests
+    test: src/lib.rs - split (line 9)
+    outcome: skip
+  - file: doc-tests
+    test: src/lib.rs - split (line 13)
+    outcome: pass
+  - file: doc-tests
+    test: src/lib.rs - split (line 25)
+    outcome: pass
+explain:
+  ko: |-
+    | 블록 | 표시 | 결과 | 실제로 한 일 |
+    |---|---|---|---|
+    | 3번 줄 | 없음 | 통과 | 컴파일하고 실행했다 |
+    | 9번 줄 | `ignore` | **실행 안 됨** | 아무것도 하지 않았다 |
+    | 13번 줄 | `no_run` | **통과** | 컴파일만 했다 |
+    | 17번 줄 | `text` | (목록에 없음) | Rust 코드가 아니라고 표시했다 |
+    | 25번 줄 | `should_panic` | 통과 | 실행했고 panic했다 |
+
+    실패가 하나도 없습니다. 그런데 9번 줄과 13번 줄의 예제는 **둘 다 틀렸습니다.** `split(1000, 3)`은 `333`이고 `split(10, 3)`은 `3`입니다.
+
+    코드 블록을 여는 ```` ``` ```` 뒤에 적는 단어가 그 예제를 어떻게 다룰지 정합니다.
+
+    - `ignore`는 예제를 컴파일도 실행도 하지 않습니다. 결과에 `ignored`로 나옵니다.
+    - `no_run`은 컴파일만 합니다. `assert_eq!`가 실행되지 않으므로 틀린 숫자가 들어 있어도 `ok`입니다. cargo는 이름 뒤에 `- compile`을 붙여서 알려 줍니다.
+
+    ```text
+    test src/lib.rs - split (line 13) - compile ... ok
+    ```
+
+    `no_run`은 네트워크에 접속하거나 파일을 지우는 예제처럼 **테스트에서 실행하면 안 되는 코드**를 위한 것입니다. 타입과 이름이 맞는지는 여전히 확인됩니다. `ignore`는 그것조차 확인하지 않습니다.
+
+    리뷰에서 볼 것은 이 표시가 **왜 붙었는가**입니다. 실패하는 예제를 고치는 가장 빠른 방법은 `ignore`를 붙이는 것이고, 그렇게 하면 `cargo test`는 초록색이 됩니다. 문서는 틀린 채로 남습니다. "test result: ok"는 "모든 예제가 맞다"를 뜻하지 않습니다. 결과 줄의 `ignored` 숫자와 `- compile` 표시를 읽으세요.
+
+    25번 줄처럼 panic하는 경우를 보여 주는 예제에는 `should_panic`을 붙입니다. 이 블록은 실제로 실행되고, panic하지 않으면 실패합니다.
+  en: |-
+    | Block | Marked | Result | What really happened |
+    |---|---|---|---|
+    | line 3 | nothing | passes | compiled and run |
+    | line 9 | `ignore` | **did not run** | nothing at all |
+    | line 13 | `no_run` | **passes** | compiled only |
+    | line 17 | `text` | (not in the list) | marked as not being Rust code |
+    | line 25 | `should_panic` | passes | ran, and panicked |
+
+    Nothing fails. Yet the examples on lines 9 and 13 are **both wrong.** `split(1000, 3)` is `333` and `split(10, 3)` is `3`.
+
+    The word written after the ```` ``` ```` that opens a code block decides how the example is treated.
+
+    - `ignore` neither compiles nor runs the example. It shows up as `ignored` in the result.
+    - `no_run` only compiles it. The `assert_eq!` never runs, so the result is `ok` even with a wrong number in it. cargo tells you by adding `- compile` after the name.
+
+    ```text
+    test src/lib.rs - split (line 13) - compile ... ok
+    ```
+
+    `no_run` is for **code that must not run in a test**, such as an example that connects to the network or deletes files. Types and names are still checked. `ignore` does not check even that.
+
+    What to look at in review is **why the mark is there.** The quickest way to fix a failing example is to add `ignore`, and then `cargo test` goes green. The documentation stays wrong. "test result: ok" does not mean "every example is right". Read the `ignored` count on the result line and the `- compile` marks.
+
+    An example that shows a panicking case, like the one on line 25, gets `should_panic`. That block really runs, and fails if it does not panic.

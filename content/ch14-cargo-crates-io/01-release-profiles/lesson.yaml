@@ -1,0 +1,15 @@
+id: ch14-release-profiles
+title:
+  ko: Release profile
+  en: Release profiles
+book:
+  section: "14.1"
+  url: https://doc.rust-lang.org/book/ch14-01-release-profiles.html
+probes:
+  - rel-probe-overflow-release
+problems:
+  - rel-cli-debug-assert
+  - rel-cli-overflow-checks-on
+  - rel-cli-dev-opt-level
+  - rel-tests-release
+  - rel-fix-checked-total

@@ -11,7 +11,7 @@ interface Props {
   code: string;
   test?: boolean;
   /** Set for a command line program: the words and variables it is started with. */
-  command?: { args: string[]; env: Record<string, string> };
+  command?: { args: string[]; env: Record<string, string>; release?: boolean };
 }
 
 /** Lets the learner change the code and see what rustc really does with it. */
@@ -20,6 +20,8 @@ export function Sandbox({ code: initial, test = false, command }: Props) {
   const [code, setCode] = useState(initial);
   const [args, setArgs] = useState(command?.args.map(shellWord).join(' ') ?? '');
   const env = Object.entries(command?.env ?? {}).map(([name, value]) => `${name}=${shellWord(value)} `).join('');
+  // Offered where the problem is about the profile, so that both can be tried.
+  const [release, setRelease] = useState(command?.release ?? false);
   const [run, setRun] = useState<RustRun | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,7 +31,7 @@ export function Sandbox({ code: initial, test = false, command }: Props) {
     setError(null);
     try {
       // No shell runs this. Quotes are read here so that an argument can hold spaces.
-      setRun(await api.run(code, test, command && { args: splitWords(args), env: command.env }));
+      setRun(await api.run(code, test, command && { args: splitWords(args), env: command.env, release }));
     } catch (err) {
       const message = (err as Error).message;
       setError(message === 'offline' ? t('offline') : message);
@@ -44,9 +46,16 @@ export function Sandbox({ code: initial, test = false, command }: Props) {
       <div className="sandbox-body">
       <p className="muted">{t(test ? 'sandboxLeadTests' : command ? 'sandboxLeadCli' : 'sandboxLead')}</p>
       <CodeEditor value={code} onChange={setCode} label={t('fixEditorLabel')} />
+      {command?.release !== undefined && (
+        <label className="sandbox-profile">
+          <input type="checkbox" checked={release} onChange={(e) => setRelease(e.target.checked)} />
+          <code>--release</code>
+          <span className="muted">{t('sandboxRelease')}</span>
+        </label>
+      )}
       {command && (
         <label className="sandbox-args">
-          <code>$ {env}cargo run --</code>
+          <code>$ {env}cargo run {release ? '--release ' : ''}--</code>
           <input
             type="text"
             value={args}

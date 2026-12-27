@@ -2,6 +2,7 @@ import { LoaderCircle } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { GradePoint, ProblemStep, ReviewIssue } from '../../shared/types.ts';
 import { api } from '../api.ts';
+import { InlineCode } from '../components/InlineCode.tsx';
 import { Markdown } from '../components/Markdown.tsx';
 import type { StringKey } from '../i18n.ts';
 import { useApp } from '../state.tsx';
@@ -34,7 +35,9 @@ function IssueBody({ issue, lineRef }: { issue: ReviewIssue; lineRef: string | u
         <span className="pill" data-tone={issue.severity}>
           {t(`severity_${issue.severity}`)}
         </span>
-        <strong>{issue.title}</strong>
+        <strong>
+          <InlineCode>{issue.title}</InlineCode>
+        </strong>
         {lineRef && <span className="issue-lines">{lineRef}</span>}
       </p>
       <Markdown>{issue.detail}</Markdown>
@@ -141,7 +144,11 @@ export function RubricGrade({ step, onUpdate }: Props) {
               )}
               <div className="rubric-body">
                 {item.body}
-                {point?.note && <p className="rubric-note">{point.note}</p>}
+                {point?.note && (
+                  <p className="rubric-note">
+                    <InlineCode>{point.note}</InlineCode>
+                  </p>
+                )}
               </div>
               <div className="rubric-flags">
                 {point && (
@@ -164,7 +171,9 @@ export function RubricGrade({ step, onUpdate }: Props) {
               <li key={decoy.id} className="rubric-item" data-decoy>
                 <div className="rubric-body">
                   <p className="issue-title">
-                    <strong>{decoy.title}</strong>
+                    <strong>
+                      <InlineCode>{decoy.title}</InlineCode>
+                    </strong>
                     {lineRef(decoy.lines) && <span className="issue-lines">{lineRef(decoy.lines)}</span>}
                   </p>
                   <Markdown>{decoy.detail}</Markdown>
@@ -180,7 +189,9 @@ export function RubricGrade({ step, onUpdate }: Props) {
           <h3 className="rubric-sub">{t('incorrectClaims')}</h3>
           <ul>
             {grade.incorrectClaims.map((claim) => (
-              <li key={claim}>{claim}</li>
+              <li key={claim}>
+                <InlineCode>{claim}</InlineCode>
+              </li>
             ))}
           </ul>
         </div>
@@ -189,7 +200,9 @@ export function RubricGrade({ step, onUpdate }: Props) {
       {grade?.summary && (
         <div className="grade-summary">
           <h3 className="rubric-sub">{t('feedback')}</h3>
-          <p>{grade.summary}</p>
+          <p>
+            <InlineCode>{grade.summary}</InlineCode>
+          </p>
         </div>
       )}
 

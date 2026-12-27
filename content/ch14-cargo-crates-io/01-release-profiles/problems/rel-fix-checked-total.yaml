@@ -1,0 +1,136 @@
+id: rel-fix-checked-total
+kind: fix
+title:
+  ko: 어느 profile에서나 같은 답
+  en: The same answer in either profile
+prompt:
+  ko: |-
+    이 프로그램은 합계가 `u8`을 넘을 때 dev에서는 panic하고 release에서는 틀린 합계를 출력합니다. 어떻게 빌드하든 같은 동작을 하도록 고치세요. 합계가 넘치면 stderr에 `error: total does not fit in u8`을 쓰고 exit code 1로 끝나야 합니다. 오른쪽의 세 실행이 모두 맞아야 합니다.
+  en: |-
+    When the total does not fit in a `u8`, this program panics in dev and prints a wrong total in release. Fix it so that it behaves the same however it is built. When the total overflows, it must write `error: total does not fit in u8` to stderr and end with exit code 1. All three runs on the right must come out as stated.
+notes:
+  ko: |-
+    `a.checked_add(b)`는 합이 타입에 들어가면 `Some(합)`을, 넘치면 `None`을 줍니다. profile과 무관합니다. `Option`을 돌려주는 함수 안에서는 `?`로 `None`일 때 바로 돌아갈 수 있습니다(9장).
+  en: |-
+    `a.checked_add(b)` gives `Some(sum)` when the sum fits the type and `None` when it overflows, whatever the profile. Inside a function that returns an `Option`, `?` returns straight away on `None` (chapter 9).
+code: |
+  use std::env;
+
+  fn total(quantities: &[u8]) -> u8 {
+      let mut sum: u8 = 0;
+      for q in quantities {
+          sum += q;
+      }
+      sum
+  }
+
+  fn main() {
+      let quantities: Vec<u8> = env::args()
+          .skip(1)
+          .map(|arg| arg.parse().unwrap_or(0))
+          .collect();
+      println!("total: {}", total(&quantities));
+  }
+starter: {}
+runs:
+  - args: ["10", "20"]
+    expect:
+      stdout: |
+        total: 30
+      stderr: ""
+      exit: 0
+  - args: ["200", "100"]
+    expect:
+      stdout: ""
+      stderr: |
+        error: total does not fit in u8
+      exit: 1
+  - args: ["200", "100"]
+    release: true
+    expect:
+      stdout: ""
+      stderr: |
+        error: total does not fit in u8
+      exit: 1
+solution: |
+  use std::env;
+  use std::process;
+
+  fn total(quantities: &[u8]) -> Option<u8> {
+      let mut sum: u8 = 0;
+      for q in quantities {
+          sum = sum.checked_add(*q)?;
+      }
+      Some(sum)
+  }
+
+  fn main() {
+      let quantities: Vec<u8> = env::args()
+          .skip(1)
+          .map(|arg| arg.parse().unwrap_or(0))
+          .collect();
+      match total(&quantities) {
+          Some(sum) => println!("total: {sum}"),
+          None => {
+              eprintln!("error: total does not fit in u8");
+              process::exit(1);
+          }
+      }
+  }
+explain:
+  ko: |-
+    ```rust
+    fn total(quantities: &[u8]) -> Option<u8> {
+        let mut sum: u8 = 0;
+        for q in quantities {
+            sum = sum.checked_add(*q)?;
+        }
+        Some(sum)
+    }
+    ```
+
+    `sum += q`를 `checked_add`로 바꿨습니다. `checked_add`는 넘치면 `None`을 주고, `?`가 그 `None`을 그대로 돌려보냅니다. 이 method의 동작은 profile에 달려 있지 않으므로 dev와 release가 같은 길을 갑니다.
+
+    | 실행 | 고치기 전 | 고친 뒤 |
+    |---|---|---|
+    | `cargo run -- 200 100` | panic. exit code 101 | 에러 메시지. exit code 1 |
+    | `cargo run --release -- 200 100` | `total: 44`. exit code 0 | 에러 메시지. exit code 1 |
+
+    signature도 바뀌었습니다. `-> u8`은 "언제나 합계가 나온다"고 말했지만 사실이 아니었습니다. `-> Option<u8>`은 합계가 없을 수 있다는 것을 타입에 적었고, `main`은 그 경우를 다루지 않고는 컴파일되지 않습니다.
+
+    다른 방법도 통과합니다. 예를 들어 `u32`로 더한 뒤 `u8::try_from`으로 되돌리면서 실패를 확인해도 됩니다. 채점은 세 실행의 결과만 봅니다.
+
+    **고르지 말아야 할 방법**도 있습니다.
+
+    - `wrapping_add`는 dev와 release를 같게 만들지만, 둘 다 `44`를 출력하는 쪽으로 같아집니다. 재고 수량에서 돌아간 값은 쓸 수 없는 값입니다.
+    - `Cargo.toml`의 `[profile.release] overflow-checks = true`는 release에서도 panic하게 만듭니다. 요구한 것은 에러 메시지와 exit code 1이었습니다.
+
+    `+`의 overflow는 "일어나지 않는다고 믿는 경우"에만 남겨 두세요. 일어날 수 있고 그때 할 일이 정해져 있다면, 그 일을 코드에 적습니다.
+  en: |-
+    ```rust
+    fn total(quantities: &[u8]) -> Option<u8> {
+        let mut sum: u8 = 0;
+        for q in quantities {
+            sum = sum.checked_add(*q)?;
+        }
+        Some(sum)
+    }
+    ```
+
+    `sum += q` became `checked_add`. `checked_add` gives `None` on overflow, and `?` sends that `None` straight back. What this method does is not up to the profile, so dev and release take the same path.
+
+    | Run | Before | After |
+    |---|---|---|
+    | `cargo run -- 200 100` | panic. exit code 101 | error message. exit code 1 |
+    | `cargo run --release -- 200 100` | `total: 44`. exit code 0 | error message. exit code 1 |
+
+    The signature changed too. `-> u8` said "a total always comes out", which was not true. `-> Option<u8>` writes into the type that there may be no total, and `main` does not compile without handling that case.
+
+    Other ways pass as well. You can, for example, add in `u32` and convert back with `u8::try_from`, checking for failure. Grading looks only at the three runs.
+
+    There are also **ways not to choose.**
+
+    - `wrapping_add` makes dev and release agree, but they agree on printing `44`. For a stock quantity, a wrapped value is not a usable value.
+    - `[profile.release] overflow-checks = true` in `Cargo.toml` makes release panic as well. What was asked for is an error message and exit code 1.
+
+    Leave the overflow of `+` only where you trust it cannot happen. If it can happen and what to do then is decided, write that into the code.

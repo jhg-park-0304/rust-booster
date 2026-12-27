@@ -50,6 +50,10 @@ export interface CompileResult {
 export interface Command {
   args: string[];
   env: Record<string, string>;
+  /** Build with the release profile, as `cargo run --release` does. */
+  release?: boolean;
+  /** The workspace member whose program runs, as `cargo run -p <name>` names it. */
+  package?: string;
 }
 
 export interface RunResult {
@@ -172,6 +176,10 @@ export function hideToolchainPath(text: string): string {
 interface CargoMessage {
   reason?: string;
   message?: RawDiagnostic;
+  /** Of a `compiler-artifact` message: what was built, and from which crate root. */
+  executable?: string | null;
+  target?: { src_path: string };
+  profile?: { test: boolean };
 }
 
 function parseDiagnostics(stderr: string, paths: Set<string>, fromCargo = false): Diagnostic[] {
@@ -312,7 +320,11 @@ export interface Package {
 export type TestOutcome = 'passed' | 'failed' | 'ignored' | 'not-run';
 
 export interface TestResult {
-  /** The file of the test's crate: `src/lib.rs`, or a file under `tests/`. */
+  /**
+   * The file of the test's crate: `src/lib.rs`, or a file under `tests/`. For
+   * an example in a documentation comment it is `doc-tests`, and the name says
+   * which file the comment is in.
+   */
   file: string;
   /** As libtest prints it, e.g. `tests::adds_two`. */
   name: string;
@@ -373,18 +385,32 @@ async function execMerged(
   }
 }
 
-const SECTION = /^\s+Running (?:unittests )?(\S+) \(/;
+const SECTION = /^\s+Running (?:unittests )?(\S+) \((.+)\)\s*$/;
 const DOC_SECTION = /^\s+Doc-tests /;
-const TEST_LINE = /^test (.+?)(?: - should panic)? \.\.\. (ok|FAILED|ignored)\b/;
+// A documentation test says how it is run after its name: ` - compile` for `no_run`.
+const TEST_LINE = /^test (.+?)(?: - (?:should panic|compile fail|compile))? \.\.\. (ok|FAILED|ignored)\b/;
 const LIST_LINE = /^(.+): test$/;
 
-/** Reads `cargo test` output: which crate each line belongs to, and what it says about a test. */
-function parseTestOutput(output: string, line: RegExp): { file: string; name: string; word?: string }[] {
+/** The file name of a test executable, which is how cargo's output and its build messages both name it. */
+function executableName(file: string): string {
+  return file.split(/[\\/]/).pop()!.replace(/\.exe$/, '');
+}
+
+/**
+ * Reads `cargo test` output: which crate each line belongs to, and what it says
+ * about a test. cargo names a crate by its root relative to its own package, so
+ * in a workspace two members both print `src/lib.rs`; `roots` tells them apart.
+ */
+function parseTestOutput(
+  output: string,
+  line: RegExp,
+  roots: Map<string, string>,
+): { file: string; name: string; word?: string }[] {
   const found: { file: string; name: string; word?: string }[] = [];
   let file = '';
   for (const text of output.split('\n')) {
     const section = SECTION.exec(text);
-    if (section) file = section[1];
+    if (section) file = roots.get(executableName(section[2])) ?? section[1];
     else if (DOC_SECTION.test(text)) file = 'doc-tests';
     else {
       const m = line.exec(text);
@@ -409,13 +435,16 @@ function evenOut(output: string, dirs: string[], packageName: string): string {
     .filter((l) => !/^\s+Blocking waiting for file lock/.test(l))
     .join('\n')
     .replace(/-[0-9a-f]{16}\)/g, '-<hash>)')
-    .replace(/\bin \d+\.\d+s\b/g, 'in 0.00s')
+    .replace(/\b(in|took) \d+\.\d+s\b/g, '$1 0.00s')
+    // A documentation test is built in a temporary directory of its own.
+    .replace(/\S*[\\/]rustdoctest\w+(?=[\\/])/g, '/tmp/rustdoctest')
     .trimEnd();
 }
 
 function packageName(pkg: Package): string {
   const manifest = pkg.files.find((f) => f.path === 'Cargo.toml')?.code ?? '';
-  return /^\s*name\s*=\s*"([^"]+)"/m.exec(manifest)?.[1] ?? 'package';
+  // The root manifest of a workspace may name no package.
+  return /^\s*name\s*=\s*"([^"]+)"/m.exec(manifest)?.[1] ?? (/^\[workspace\]/m.test(manifest) ? 'workspace' : 'package');
 }
 
 /** Appends libtest flags to what the learner would type after `cargo test`. */
@@ -441,28 +470,66 @@ async function cargoIn<T>(pkg: Package, fn: (dir: string, env: Record<string, st
   });
 }
 
-/** Builds the package for `cargo test`, or with `what: 'build'` for `cargo run`. */
+/**
+ * The crate root of each test executable a build made, relative to the
+ * package directory: `add_one/src/lib.rs` for a member of a workspace.
+ */
+function testRoots(messages: string, dirs: string[]): Map<string, string> {
+  const roots = new Map<string, string>();
+  for (const line of messages.split('\n')) {
+    if (!line.startsWith('{')) continue;
+    let message: CargoMessage;
+    try {
+      message = JSON.parse(line) as CargoMessage;
+    } catch {
+      continue;
+    }
+    if (message.reason !== 'compiler-artifact' || !message.executable || !message.profile?.test || !message.target) continue;
+    const dir = dirs.find((d) => message.target!.src_path.startsWith(d + path.sep));
+    if (!dir) continue;
+    const root = message.target.src_path.slice(dir.length + 1).split(path.sep).join('/');
+    roots.set(executableName(message.executable), root);
+  }
+  return roots;
+}
+
+/**
+ * Builds the package for `cargo test`, or with `what: 'build'` for `cargo run`.
+ * `flags` are cargo's own, such as `--release` or `-p adder`.
+ */
 async function cargoBuild(
   dir: string,
   env: Record<string, string>,
   pkg: Package,
   what: 'test' | 'build' = 'test',
-): Promise<CompileResult> {
+  flags: string[] = [],
+): Promise<CompileResult & { roots: Map<string, string> }> {
   const build = what === 'test' ? ['test', '--no-run'] : ['build'];
-  const proc = await exec('cargo', [...build, '--offline', '--message-format=json'], dir, COMPILE_TIMEOUT_MS, env);
+  const proc = await exec('cargo', [...build, ...flags, '--offline', '--message-format=json'], dir, COMPILE_TIMEOUT_MS, env);
   if (proc.spawnError) throw new Error(`could not run cargo: ${proc.spawnError}`);
   if (proc.timedOut) throw new Error('cargo timed out');
   const diagnostics = parseDiagnostics(proc.stdout, new Set(pkg.files.map((f) => f.path)), true);
+  const ok = proc.exitCode === 0;
+  const dirs = [await realpath(dir), dir];
   return {
-    ok: proc.exitCode === 0,
+    ok,
     diagnostics,
-    rendered: diagnostics.map((d) => d.rendered).join('\n\n'),
+    // A manifest cargo cannot read fails before rustc says anything; cargo's own words are the error then.
+    rendered:
+      ok || diagnostics.length > 0
+        ? diagnostics.map((d) => d.rendered).join('\n\n')
+        : evenOut(proc.stderr, dirs, packageName(pkg)),
+    roots: what === 'test' ? testRoots(proc.stdout, dirs) : new Map(),
   };
+}
+
+function withoutRoots({ roots: _roots, ...compile }: CompileResult & { roots: Map<string, string> }): CompileResult {
+  return compile;
 }
 
 /** Builds a package the way `cargo test` does, without running anything. */
 export function cargoCheck(pkg: Package): Promise<CompileResult> {
-  return cargoIn(pkg, (dir, env) => cargoBuild(dir, env, pkg));
+  return cargoIn(pkg, async (dir, env) => withoutRoots(await cargoBuild(dir, env, pkg)));
 }
 
 /**
@@ -471,11 +538,15 @@ export function cargoCheck(pkg: Package): Promise<CompileResult> {
  */
 export function cargoTest(pkg: Package, args: string[] = []): Promise<BuildAndTest> {
   return cargoIn(pkg, async (dir, env) => {
-    const compile = await cargoBuild(dir, env, pkg);
+    // The profile decides which executables there are, so the build and the
+    // listing use the one the learner's command asks for.
+    const cargoArgs = args.includes('--') ? args.slice(0, args.indexOf('--')) : args;
+    const profile = cargoArgs.includes('--release') ? ['--release'] : [];
+    const { roots, ...compile } = await cargoBuild(dir, env, pkg, 'test', profile);
     if (!compile.ok) return { compile };
 
-    const listing = await execMerged('cargo', ['test', '--offline', '--', '--list'], dir, TEST_TIMEOUT_MS, env);
-    const listed = parseTestOutput(listing.output, LIST_LINE);
+    const listing = await execMerged('cargo', ['test', ...profile, '--offline', '--', '--list'], dir, TEST_TIMEOUT_MS, env);
+    const listed = parseTestOutput(listing.output, LIST_LINE, roots);
 
     const ran = await execMerged(
       'cargo',
@@ -486,7 +557,7 @@ export function cargoTest(pkg: Package, args: string[] = []): Promise<BuildAndTe
     );
     const words: Record<string, TestOutcome> = { ok: 'passed', FAILED: 'failed', ignored: 'ignored' };
     const reported = new Map(
-      parseTestOutput(ran.output, TEST_LINE).map((t) => [`${t.file}\n${t.name}`, words[t.word!]]),
+      parseTestOutput(ran.output, TEST_LINE, roots).map((t) => [`${t.file}\n${t.name}`, words[t.word!]]),
     );
     const dirs = [await realpath(dir), dir];
     return {
@@ -515,18 +586,35 @@ export interface BuildAndRuns {
 /**
  * Builds a package and runs its program once per command, as `cargo run -- <args>`
  * would from the package directory. Files of the package that are not source,
- * such as a text file the program reads, are there for it to open.
+ * such as a text file the program reads, are there for it to open. A command
+ * can ask for the release profile or for one member of a workspace; each
+ * different build is made once.
  */
 export function cargoRun(pkg: Package, commands: Command[]): Promise<BuildAndRuns> {
   return cargoIn(pkg, async (dir, env) => {
-    const compile = await cargoBuild(dir, env, pkg, 'build');
-    if (!compile.ok) return { compile };
-    // cargo starts the program by this relative path, which is what it sees as `args[0]`.
-    const name = `target/debug/${packageName(pkg)}`;
-    const bin = path.join(dir, process.platform === 'win32' ? `${name}.exe` : name);
+    const flagsOf = (command?: Command): string[] => [
+      ...(command?.release ? ['--release'] : []),
+      ...(command?.package ? ['-p', command.package] : []),
+    ];
+    const builds = new Map<string, CompileResult>();
+    const build = async (command?: Command): Promise<CompileResult> => {
+      const flags = flagsOf(command);
+      const key = flags.join(' ');
+      if (!builds.has(key)) builds.set(key, withoutRoots(await cargoBuild(dir, env, pkg, 'build', flags)));
+      return builds.get(key)!;
+    };
+    const first = await build(commands[0]);
+    if (!first.ok) return { compile: first };
     const runs: RunResult[] = [];
-    for (const command of commands) runs.push(await runProgram(bin, dir, command, name));
-    return { compile, runs };
+    for (const command of commands) {
+      const compile = await build(command);
+      if (!compile.ok) return { compile };
+      // cargo starts the program by this relative path, which is what it sees as `args[0]`.
+      const name = `target/${command.release ? 'release' : 'debug'}/${command.package ?? packageName(pkg)}`;
+      const bin = path.join(dir, process.platform === 'win32' ? `${name}.exe` : name);
+      runs.push(await runProgram(bin, dir, command, name));
+    }
+    return { compile: first, runs };
   });
 }
 

@@ -1,0 +1,124 @@
+id: doc-tests-outside-view
+kind: tests
+title:
+  ko: 예제가 서 있는 자리
+  en: Where an example stands
+prompt:
+  ko: |-
+    세 함수에 예제가 하나씩 있고, unit test가 하나 있습니다. 세 예제는 모두 맞는 숫자를 적었습니다. `cargo test`가 보고하는 각 항목의 결과를 예측하세요.
+  en: |-
+    Three functions have one example each, and there is one unit test. All three examples state correct numbers. Predict the result of each item `cargo test` reports.
+files:
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "pricing"
+      version = "0.1.0"
+      edition = "2024"
+  - path: src/lib.rs
+    code: |
+      /// Rounds `price` down to a multiple of 10.
+      ///
+      /// ```
+      /// assert_eq!(pricing::round_down(1234), 1230);
+      /// ```
+      pub fn round_down(price: u32) -> u32 {
+          price - last_digit(price)
+      }
+
+      /// Rounds `price` up to a multiple of 10.
+      ///
+      /// ```
+      /// assert_eq!(round_up(1234), 1240);
+      /// ```
+      pub fn round_up(price: u32) -> u32 {
+          match last_digit(price) {
+              0 => price,
+              digit => price + 10 - digit,
+          }
+      }
+
+      /// The last digit of `price`.
+      ///
+      /// ```
+      /// assert_eq!(pricing::last_digit(1234), 4);
+      /// ```
+      fn last_digit(price: u32) -> u32 {
+          price % 10
+      }
+
+      #[cfg(test)]
+      mod tests {
+          use super::*;
+
+          #[test]
+          fn last_digit_of_1234() {
+              assert_eq!(last_digit(1234), 4);
+          }
+      }
+expect:
+  - file: src/lib.rs
+    test: tests::last_digit_of_1234
+    outcome: pass
+  - file: doc-tests
+    test: src/lib.rs - round_down (line 3)
+    outcome: pass
+  - file: doc-tests
+    test: src/lib.rs - round_up (line 12)
+    outcome: fail
+  - file: doc-tests
+    test: src/lib.rs - last_digit (line 24)
+    outcome: fail
+explain:
+  ko: |-
+    | 항목 | 결과 | 이유 |
+    |---|---|---|
+    | `tests::last_digit_of_1234` | 통과 | |
+    | `round_down (line 3)` | 통과 | |
+    | `round_up (line 12)` | **실패** | `round_up`이라는 이름을 찾지 못한다 |
+    | `last_digit (line 24)` | **실패** | `last_digit`은 private이다 |
+
+    실패한 두 예제는 숫자가 틀린 것이 아닙니다. **컴파일되지 않았습니다.** doc test는 컴파일에 실패해도 `FAILED`로 보고됩니다.
+
+    ```text
+    error[E0425]: cannot find function `round_up` in this scope
+    error[E0603]: function `last_digit` is private
+    ```
+
+    doc test는 library 안에서 실행되지 않습니다. 예제마다 **이 crate를 dependency로 쓰는 별도의 작은 프로그램**으로 컴파일됩니다. 문서를 읽은 사용자가 자기 프로젝트에 예제를 붙여 넣었을 때와 같은 자리에 섭니다.
+
+    | | unit test (`mod tests`) | doc test |
+    |---|---|---|
+    | 어디에서 컴파일되는가 | crate 안 | crate 밖 |
+    | 이름을 쓰는 방법 | `use super::*;` 뒤에 `last_digit(...)` | `pricing::round_down(...)` |
+    | private 항목 | 쓸 수 있다 | 쓸 수 없다 |
+
+    그래서 12번 줄의 예제는 `pricing::round_up`이라고 쓰거나 `use pricing::round_up;`을 먼저 적어야 합니다. 24번 줄의 예제는 고칠 방법이 없습니다. 바깥에서는 `last_digit`을 부를 수 없기 때문입니다. private 함수의 동작은 unit test로 확인하고, 그 함수의 문서에는 실행되는 예제를 두지 않습니다.
+
+    이 제약이 doc test의 쓸모입니다. doc test가 통과한다는 것은 **사용자가 문서에 적힌 대로 따라 했을 때 실제로 동작한다**는 뜻입니다. `pub`을 빠뜨렸거나 경로가 바뀌었다면 예제가 먼저 깨집니다.
+  en: |-
+    | Item | Result | Why |
+    |---|---|---|
+    | `tests::last_digit_of_1234` | passes | |
+    | `round_down (line 3)` | passes | |
+    | `round_up (line 12)` | **fails** | the name `round_up` is not found |
+    | `last_digit (line 24)` | **fails** | `last_digit` is private |
+
+    The two failing examples do not have wrong numbers. **They did not compile.** A doc test that fails to compile is reported as `FAILED` too.
+
+    ```text
+    error[E0425]: cannot find function `round_up` in this scope
+    error[E0603]: function `last_digit` is private
+    ```
+
+    A doc test does not run inside the library. Each example is compiled as **a small separate program that uses this crate as a dependency.** It stands exactly where a user stands after pasting the example from the docs into their own project.
+
+    | | unit test (`mod tests`) | doc test |
+    |---|---|---|
+    | Where it is compiled | inside the crate | outside the crate |
+    | How names are written | `last_digit(...)` after `use super::*;` | `pricing::round_down(...)` |
+    | Private items | usable | not usable |
+
+    So the example on line 12 has to say `pricing::round_up`, or start with `use pricing::round_up;`. The example on line 24 cannot be fixed, because `last_digit` cannot be called from outside. Check a private function's behavior with a unit test, and do not put a runnable example in its documentation.
+
+    This restriction is what makes doc tests useful. A passing doc test means **a user who follows the documentation as written gets something that really works.** If a `pub` is missing or a path has changed, the example breaks first.

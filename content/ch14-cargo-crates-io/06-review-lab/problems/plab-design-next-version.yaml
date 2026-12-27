@@ -1,0 +1,184 @@
+id: plab-design-next-version
+kind: design
+title:
+  ko: 다음 version 번호 정하기
+  en: Choosing the next version number
+prompt:
+  ko: |-
+    `parcel`의 최신 version은 1.4.2이고, 여러 서비스가 `parcel = "1.4"`로 쓰고 있습니다. 다음 release에 넣을 변경이 둘 준비되어 있습니다.
+
+    **변경 1. 버그 수정.** 문서에는 "100 g 단위로 올림한다"고 적혀 있는데, 1.4.2의 `fee`는 내림하고 있었습니다. 250 g에 `900`이 아니라 `600`을 돌려줍니다. signature는 그대로 두고 계산만 고칩니다.
+
+    **변경 2. 새 지역.** 도서 지역 요금이 생겨서 public enum `Zone`에 variant를 하나 더합니다.
+
+    ```rust
+    pub enum Zone {
+        Domestic,
+        Overseas,
+        Island, // 새로 더한다
+    }
+    ```
+
+    - 잘못된 요금이 지금도 나가고 있으므로, 버그 수정은 모든 1.x 사용자에게 가능한 한 빨리 닿아야 한다.
+    - 사용자들의 코드에는 `Zone`을 `match`로 나눠 처리하는 곳이 있다.
+
+    어떤 version 번호로 무엇을 내보낼지 가장 적절한 안을 고르고 이유를 쓰세요. 고르지 않은 안이 왜 맞지 않는지도 함께 쓰면 좋습니다.
+  en: |-
+    The latest version of `parcel` is 1.4.2, and several services use it as `parcel = "1.4"`. Two changes are ready for the next release.
+
+    **Change 1. A bug fix.** The docs say "charged per 100 g, rounding up", but `fee` in 1.4.2 has been rounding down. For 250 g it returns `600`, not `900`. The signature stays as it is and only the calculation is fixed.
+
+    **Change 2. A new zone.** Island fees are being introduced, so one variant is added to the public enum `Zone`.
+
+    ```rust
+    pub enum Zone {
+        Domestic,
+        Overseas,
+        Island, // newly added
+    }
+    ```
+
+    - Wrong fees are going out right now, so the bug fix has to reach every 1.x user as soon as possible.
+    - Users' code has places that handle `Zone` case by case with `match`.
+
+    Pick the most suitable plan, which version number carries what, and say why. It helps to also say why the ones you did not pick do not fit.
+options:
+  - id: A
+    title:
+      ko: "두 변경을 함께 1.4.3으로 낸다"
+      en: "Release both changes together as 1.4.3"
+  - id: B
+    title:
+      ko: "두 변경을 함께 1.5.0으로 낸다"
+      en: "Release both changes together as 1.5.0"
+  - id: C
+    title:
+      ko: "두 변경을 함께 2.0.0으로 낸다"
+      en: "Release both changes together as 2.0.0"
+  - id: D
+    title:
+      ko: "버그 수정만 1.4.3으로 지금 낸다. variant는 따로 2.0.0으로 낸다"
+      en: "Release only the bug fix now, as 1.4.3. Release the variant separately, as 2.0.0"
+best: D
+rubric:
+  - id: new-variant-breaks-match
+    point:
+      ko: |-
+        public enum에 variant를 더하는 것은 사용자의 코드를 깨는 변경이다. `Zone`의 두 variant를 `match`로 모두 처리하던 코드는 `Island`가 생기면 빠진 경우가 있다는 `E0004`로 컴파일되지 않는다. 사용자는 자기 코드를 한 줄도 바꾸지 않았는데 빌드가 깨진다. 그래서 이 변경은 호환되지 않는 version, 곧 2.0.0으로만 낼 수 있다.
+      en: |-
+        Adding a variant to a public enum is a change that breaks users' code. Code that handled both variants of `Zone` with a `match` stops compiling once `Island` exists, with `E0004` for the case that is not covered. The build breaks though the user changed not one line of their own code. So this change can go out only in an incompatible version, that is, 2.0.0.
+  - id: compatible-numbers-arrive-automatically
+    point:
+      ko: |-
+        A와 B가 위험한 이유는 1.4.3과 1.5.0이 `parcel = "1.4"`와 호환되는 번호라는 데 있다. 그렇게 적은 사용자는 `cargo update`를 하거나 `Cargo.lock` 없이 새로 빌드하면 묻지도 않고 그 version을 받는다. 호환된다는 번호를 달고 깨지는 변경이 도착한다. "새 기능이니 minor"라는 B의 판단은 더한 것이 함수였다면 맞지만, enum의 variant에는 맞지 않는다.
+      en: |-
+        What makes A and B dangerous is that 1.4.3 and 1.5.0 are numbers compatible with `parcel = "1.4"`. A user who wrote that gets the version without being asked, on `cargo update` or on a fresh build with no `Cargo.lock`. A breaking change arrives carrying a number that says compatible. B's judgment, "a new feature, so minor", would be right had the addition been a function, but it is not right for an enum variant.
+  - id: fix-alone-is-a-patch
+    point:
+      ko: |-
+        버그 수정은 혼자서는 호환되는 변경이다. signature가 그대로이므로 사용자의 코드는 그대로 컴파일되고, 동작은 문서가 약속한 대로 돌아온다. 그래서 patch인 1.4.3으로 낼 수 있고, 1.x 사용자는 `cargo update`만으로 받는다. 요구사항인 "가능한 한 빨리 모든 1.x 사용자에게"를 만족시키는 길이다.
+      en: |-
+        On its own the bug fix is a compatible change. The signature is unchanged, so users' code compiles as before, and the behaviour goes back to what the docs promise. So it can go out as the patch 1.4.3, and 1.x users get it with nothing more than `cargo update`. That is the way to meet the requirement, "to every 1.x user as soon as possible".
+  - id: bundling-withholds-the-fix
+    point:
+      ko: |-
+        C는 번호는 정직하지만 버그 수정을 2.0.0 안에 가둔다. `parcel = "1.4"`인 사용자는 `cargo update`를 해도 2.0.0으로 올라가지 않는다. 수정을 받으려면 `Cargo.toml`을 직접 고치고 `match`도 고쳐야 한다. 그렇게 하기 전까지 1.x 사용자는 틀린 요금을 계속 낸다. 호환되는 변경과 호환되지 않는 변경을 한 release에 묶으면 이렇게 된다.
+      en: |-
+        C is honest about the number but locks the bug fix inside 2.0.0. A user with `parcel = "1.4"` does not move to 2.0.0 on `cargo update`. To get the fix they have to edit `Cargo.toml` by hand and fix their `match` as well. Until they do, 1.x users keep charging wrong fees. This is what bundling a compatible change with an incompatible one into one release does.
+  - id: non-exhaustive-for-next-time
+    core: false
+    point:
+      ko: |-
+        2.0.0을 낼 때 `Zone`에 `#[non_exhaustive]`를 붙이는 것을 검토할 만하다. 이 attribute가 붙은 enum은 crate 밖에서 `match`할 때 `_` arm이 반드시 있어야 한다. 그러면 다음에 variant를 더하는 일은 사용자의 코드를 깨지 않아서 minor version으로 낼 수 있다. 대신 사용자는 모든 경우를 다뤘는지를 컴파일러에게 확인받지 못한다.
+      en: |-
+        When releasing 2.0.0 it is worth considering `#[non_exhaustive]` on `Zone`. An enum with this attribute must be matched with a `_` arm outside its crate. Adding a variant the next time then does not break users' code and can go out as a minor version. In exchange, users no longer get the compiler to confirm that they handled every case.
+  - id: behaviour-change-needs-a-note
+    core: false
+    point:
+      ko: |-
+        1.4.3은 컴파일을 깨지 않지만 돌려주는 값이 달라진다. 250 g의 요금이 `600`에서 `900`이 된다. 틀린 값에 맞춰 보정해 둔 사용자가 있을 수 있으므로, 무엇이 어떻게 바뀌었는지를 release 기록에 분명히 적는다.
+      en: |-
+        1.4.3 does not break compilation, but the values returned change. The fee for 250 g goes from `600` to `900`. Some user may have compensated for the wrong value, so the release notes must say clearly what changed and how.
+explain:
+  ko: |-
+    **D가 맞습니다.** version 번호는 사용자에게 하는 약속이고, Cargo는 그 약속을 믿고 자동으로 움직입니다.
+
+    `parcel = "1.4"`라고 적은 사용자에게 각 번호는 이렇게 도착합니다.
+
+    | 새 version | `cargo update`로 받는가 | 번호가 하는 말 |
+    |---|---|---|
+    | 1.4.3 | 받는다 | 호환된다. 고친 것만 있다 |
+    | 1.5.0 | 받는다 | 호환된다. 더한 것이 있다 |
+    | 2.0.0 | 받지 않는다 | 호환되지 않는다. `Cargo.toml`을 직접 고쳐야 한다 |
+
+    두 변경을 이 표에 넣어 봅니다.
+
+    | 변경 | 사용자의 코드가 그대로 컴파일되는가 | 낼 수 있는 번호 |
+    |---|---|---|
+    | 올림 버그 수정 | 된다 | 1.4.3 |
+    | `Zone::Island` 추가 | **안 된다.** `match`가 `E0004` | 2.0.0 |
+
+    variant를 더하는 것이 깨는 변경이라는 점이 핵심입니다. 사용자의 코드에 이런 `match`가 있다면
+
+    ```rust
+    let label = match zone {
+        Zone::Domestic => "domestic",
+        Zone::Overseas => "overseas",
+    };
+    ```
+
+    `Island`가 생긴 version을 받는 순간 "`Zone::Island` not covered"로 컴파일되지 않습니다. Rust가 `match`에 모든 경우를 요구하기 때문에 생기는 일이고, 이 성질 때문에 enum의 variant는 함수와 달리 "더하기만 했으니 안전하다"가 성립하지 않습니다.
+
+    네 안을 비교합니다.
+
+    | 안 | 1.x 사용자의 빌드가 깨지는가 | 1.x 사용자가 수정을 자동으로 받는가 |
+    |---|---|---|
+    | A. 둘 다 1.4.3 | **깨진다** | 받는다 |
+    | B. 둘 다 1.5.0 | **깨진다** | 받는다 |
+    | C. 둘 다 2.0.0 | 깨지지 않는다 | **받지 못한다** |
+    | D. 수정은 1.4.3, variant는 2.0.0 | 깨지지 않는다 | 받는다 |
+
+    C는 틀린 번호를 붙이지는 않았습니다. 그러나 서로 다른 약속이 필요한 두 변경을 한 release에 묶어서, 급한 수정이 급하지 않은 변경의 속도로 퍼지게 만들었습니다. **호환되는 변경과 호환되지 않는 변경은 따로 release한다**가 여기서 얻는 규칙입니다.
+
+    AI가 준비한 release를 리뷰할 때는 변경 목록의 각 항목에 대해 "이 version을 받은 사용자의 코드가 한 줄도 바꾸지 않고 컴파일되는가"를 묻습니다. public enum의 variant 추가, field가 모두 public인 struct의 field 추가, 함수 signature 변경, public 항목의 삭제나 이름 변경은 모두 "아니다"입니다.
+  en: |-
+    **D is right.** A version number is a promise to users, and Cargo acts on that promise automatically.
+
+    For a user who wrote `parcel = "1.4"`, each number arrives like this.
+
+    | New version | Received on `cargo update`? | What the number says |
+    |---|---|---|
+    | 1.4.3 | yes | compatible. Fixes only |
+    | 1.5.0 | yes | compatible. Something was added |
+    | 2.0.0 | no | incompatible. `Cargo.toml` has to be edited by hand |
+
+    Put the two changes into that table.
+
+    | Change | Does users' code compile unchanged? | Number it can go out under |
+    |---|---|---|
+    | the rounding fix | yes | 1.4.3 |
+    | adding `Zone::Island` | **no.** `match` gives `E0004` | 2.0.0 |
+
+    The key point is that adding a variant is a breaking change. If a user's code has a `match` like this
+
+    ```rust
+    let label = match zone {
+        Zone::Domestic => "domestic",
+        Zone::Overseas => "overseas",
+    };
+    ```
+
+    it stops compiling, with "`Zone::Island` not covered", the moment a version with `Island` arrives. This follows from Rust requiring a `match` to cover every case, and because of it "we only added something, so it is safe" does not hold for enum variants the way it does for functions.
+
+    Compare the four plans.
+
+    | Plan | Do 1.x users' builds break? | Do 1.x users get the fix automatically? |
+    |---|---|---|
+    | A. both in 1.4.3 | **yes** | yes |
+    | B. both in 1.5.0 | **yes** | yes |
+    | C. both in 2.0.0 | no | **no** |
+    | D. fix in 1.4.3, variant in 2.0.0 | no | yes |
+
+    C does not put a wrong number on anything. But it bundles two changes that need different promises into one release, and so makes an urgent fix spread at the speed of a change that is not urgent. The rule to take from this is **release compatible and incompatible changes separately.**
+
+    When reviewing a release an AI prepared, ask of every entry in the change list: "does the code of a user who receives this version compile without changing a line?" Adding a variant to a public enum, adding a field to a struct whose fields are all public, changing a function's signature, and removing or renaming a public item are all "no".

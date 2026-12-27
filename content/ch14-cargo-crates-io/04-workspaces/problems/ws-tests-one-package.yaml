@@ -1,0 +1,163 @@
+id: ws-tests-one-package
+kind: tests
+title:
+  ko: crate 하나만 테스트하기
+  en: Testing one crate
+prompt:
+  ko: |-
+    member가 셋인 workspace입니다. `add_one`만 고쳤으므로 `add_one`의 테스트만 돌리기로 하고, workspace 맨 위에서 아래 명령을 실행합니다. 네 항목 각각의 결과를 예측하세요. `add_two`의 본문도 읽어 보세요.
+  en: |-
+    A workspace with three members. Only `add_one` was changed, so the plan is to run only `add_one`'s tests, with the command below typed at the top of the workspace. Predict the result of each of the four items. Read the body of `add_two` as well.
+files:
+  - path: Cargo.toml
+    code: |
+      [workspace]
+      resolver = "3"
+      members = ["adder", "add_one", "add_two"]
+  - path: adder/Cargo.toml
+    code: |
+      [package]
+      name = "adder"
+      version = "0.1.0"
+      edition = "2024"
+
+      [dependencies]
+      add_one = { path = "../add_one" }
+      add_two = { path = "../add_two" }
+  - path: adder/src/main.rs
+    code: |
+      fn main() {
+          let num = 10;
+          println!("{num} plus one is {}", add_one::add_one(num));
+          println!("{num} plus two is {}", add_two::add_two(num));
+      }
+
+      #[cfg(test)]
+      mod tests {
+          #[test]
+          fn one_then_two() {
+              assert_eq!(add_two::add_two(add_one::add_one(0)), 3);
+          }
+      }
+  - path: add_one/Cargo.toml
+    code: |
+      [package]
+      name = "add_one"
+      version = "0.1.0"
+      edition = "2024"
+
+      [dependencies]
+  - path: add_one/src/lib.rs
+    code: |
+      /// Adds one to `x`.
+      ///
+      /// ```
+      /// assert_eq!(add_one::add_one(5), 6);
+      /// ```
+      pub fn add_one(x: i32) -> i32 {
+          x + 1
+      }
+
+      #[cfg(test)]
+      mod tests {
+          use super::*;
+
+          #[test]
+          fn adds_one() {
+              assert_eq!(add_one(2), 3);
+          }
+      }
+  - path: add_two/Cargo.toml
+    code: |
+      [package]
+      name = "add_two"
+      version = "0.1.0"
+      edition = "2024"
+
+      [dependencies]
+  - path: add_two/src/lib.rs
+    code: |
+      pub fn add_two(x: i32) -> i32 {
+          x * 2
+      }
+
+      #[cfg(test)]
+      mod tests {
+          use super::*;
+
+          #[test]
+          fn adds_two() {
+              assert_eq!(add_two(3), 5);
+          }
+      }
+args: ["-p", "add_one"]
+expect:
+  - file: add_one/src/lib.rs
+    test: tests::adds_one
+    outcome: pass
+  - file: add_two/src/lib.rs
+    test: tests::adds_two
+    outcome: skip
+  - file: adder/src/main.rs
+    test: tests::one_then_two
+    outcome: skip
+  - file: doc-tests
+    test: add_one/src/lib.rs - add_one (line 3)
+    outcome: pass
+explain:
+  ko: |-
+    | 항목 | 결과 |
+    |---|---|
+    | `add_one`의 `tests::adds_one` | 통과 |
+    | `add_two`의 `tests::adds_two` | **실행 안 됨** |
+    | `adder`의 `tests::one_then_two` | **실행 안 됨** |
+    | `add_one`의 doc test | 통과 |
+
+    `-p add_one`은 그 package의 테스트만 실행합니다. unit test와 doc test가 모두 포함됩니다. 다른 member의 테스트는 결과에 나오지도 않습니다.
+
+    ```text
+         Running unittests src/lib.rs (target/debug/deps/add_one-...)
+    test tests::adds_one ... ok
+
+       Doc-tests add_one
+    test add_one/src/lib.rs - add_one (line 3) ... ok
+    ```
+
+    마지막 줄은 `test result: ok`입니다. 그런데 `add_two`는 `x + 2`가 아니라 `x * 2`를 계산하고 있고, `adds_two`는 돌렸다면 실패했을 테스트입니다. **이 초록색은 `add_one`에 대한 것입니다.** workspace 전체에 대한 것이 아닙니다.
+
+    | 명령 (workspace 맨 위에서) | 실행하는 테스트 |
+    |---|---|
+    | `cargo test` | 모든 member |
+    | `cargo test -p add_one` | `add_one`만 |
+
+    `-p`는 빠른 확인에 좋습니다. 큰 workspace에서 한 crate를 고치는 동안 그 crate만 돌리면 기다리는 시간이 줄어듭니다. 하지만 merge 전의 확인으로는 부족합니다. `add_one`을 바꾸면 그것을 쓰는 `adder`의 동작도 바뀔 수 있고, 그 테스트는 `adder`에 있습니다.
+
+    리뷰에서 "테스트 통과"라는 말을 들으면 **어떤 명령의 결과인지**를 확인하세요.
+  en: |-
+    | Item | Result |
+    |---|---|
+    | `tests::adds_one` in `add_one` | passes |
+    | `tests::adds_two` in `add_two` | **did not run** |
+    | `tests::one_then_two` in `adder` | **did not run** |
+    | the doc test of `add_one` | passes |
+
+    `-p add_one` runs the tests of that package only. Both its unit tests and its doc tests are included. Tests of the other members do not even appear in the output.
+
+    ```text
+         Running unittests src/lib.rs (target/debug/deps/add_one-...)
+    test tests::adds_one ... ok
+
+       Doc-tests add_one
+    test add_one/src/lib.rs - add_one (line 3) ... ok
+    ```
+
+    The last line is `test result: ok`. Yet `add_two` computes `x * 2`, not `x + 2`, and `adds_two` is a test that would have failed had it run. **This green is about `add_one`.** It is not about the workspace as a whole.
+
+    | Command (at the top of the workspace) | Tests it runs |
+    |---|---|
+    | `cargo test` | every member |
+    | `cargo test -p add_one` | `add_one` only |
+
+    `-p` is good for a quick check. In a large workspace, running just the crate you are changing cuts the waiting. It is not enough as the check before a merge. Changing `add_one` can change the behavior of `adder`, which uses it, and the tests for that are in `adder`.
+
+    When you hear "the tests pass" in review, check **which command produced that result.**

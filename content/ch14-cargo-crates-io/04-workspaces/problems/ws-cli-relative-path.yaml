@@ -1,0 +1,100 @@
+id: ws-cli-relative-path
+kind: cli
+title:
+  ko: workspace 맨 위에서 실행하기
+  en: Running from the top of the workspace
+prompt:
+  ko: |-
+    `adder`는 `number.txt`에서 숫자를 읽습니다. 그 파일은 `adder` 폴더 안에 있습니다. **workspace의 맨 위 폴더에서** 아래 명령을 실행합니다. stdout, stderr, exit code를 예측하세요.
+  en: |-
+    `adder` reads a number from `number.txt`. The file is inside the `adder` folder. The command below is run **in the top folder of the workspace.** Predict stdout, stderr and the exit code.
+files:
+  - path: Cargo.toml
+    code: |
+      [workspace]
+      resolver = "3"
+      members = ["adder", "add_one"]
+  - path: adder/Cargo.toml
+    code: |
+      [package]
+      name = "adder"
+      version = "0.1.0"
+      edition = "2024"
+
+      [dependencies]
+      add_one = { path = "../add_one" }
+  - path: adder/src/main.rs
+    code: |
+      use std::fs;
+      use std::process;
+
+      fn main() {
+          let text = fs::read_to_string("number.txt").unwrap_or_else(|err| {
+              eprintln!("cannot read number.txt: {err}");
+              process::exit(1);
+          });
+          let num: i32 = text.trim().parse().unwrap_or(0);
+          println!("{num} plus one is {}", add_one::add_one(num));
+      }
+  - path: adder/number.txt
+    code: |
+      10
+  - path: add_one/Cargo.toml
+    code: |
+      [package]
+      name = "add_one"
+      version = "0.1.0"
+      edition = "2024"
+
+      [dependencies]
+  - path: add_one/src/lib.rs
+    code: |
+      pub fn add_one(x: i32) -> i32 {
+          x + 1
+      }
+run:
+  args: []
+  package: adder
+expect:
+  stdout: ""
+  stderr: message
+  exit: 1
+explain:
+  ko: |-
+    | | 내용 |
+    |---|---|
+    | stdout | 비어 있음 |
+    | stderr | `cannot read number.txt: No such file or directory (os error 2)` |
+    | exit code | 1 |
+
+    파일은 있습니다. 프로그램이 찾는 곳에 없을 뿐입니다.
+
+    `"number.txt"` 같은 상대 경로는 **프로그램이 시작된 폴더**(current directory)에서 찾습니다. `cargo run`은 명령을 입력한 폴더에서 프로그램을 시작합니다. `-p adder`는 **무엇을** 실행할지를 고를 뿐, **어디에서** 실행할지를 바꾸지 않습니다.
+
+    | 명령을 입력한 곳 | 명령 | `number.txt`를 찾는 곳 | 결과 |
+    |---|---|---|---|
+    | workspace 맨 위 | `cargo run -p adder` | `./number.txt` | 없다. exit code 1 |
+    | `adder/` | `cargo run` | `adder/number.txt` | `10 plus one is 11` |
+
+    빌드 결과가 놓이는 곳도 같은 식입니다. workspace에는 `target` 폴더가 맨 위에 하나뿐이고, 어느 폴더에서 빌드하든 binary는 `target/debug/adder`에 만들어집니다. `Cargo.lock`도 맨 위에 하나입니다. member 폴더 안에는 생기지 않습니다.
+
+    단일 package에서 workspace로 옮긴 뒤에 "어제까지 되던 실행이 파일을 못 찾는다"는 문제는 대부분 이것입니다. 코드는 그대로인데 명령을 입력하는 폴더가 한 단계 위로 올라갔습니다. 리뷰에서 상대 경로로 파일을 여는 코드를 보면 "어느 폴더에서 실행한다고 가정하는가"를 물으세요. 12장의 `minigrep`처럼 경로를 인자로 받으면 이 가정이 사라집니다.
+  en: |-
+    | | Content |
+    |---|---|
+    | stdout | empty |
+    | stderr | `cannot read number.txt: No such file or directory (os error 2)` |
+    | exit code | 1 |
+
+    The file exists. It just is not where the program looks.
+
+    A relative path such as `"number.txt"` is looked up from **the folder the program was started in** (the current directory). `cargo run` starts the program in the folder where you typed the command. `-p adder` chooses **what** to run; it does not change **where** it runs.
+
+    | Where the command is typed | Command | Where `number.txt` is looked up | Result |
+    |---|---|---|---|
+    | top of the workspace | `cargo run -p adder` | `./number.txt` | absent. exit code 1 |
+    | `adder/` | `cargo run` | `adder/number.txt` | `10 plus one is 11` |
+
+    Where build output lands follows the same idea. A workspace has a single `target` folder at the top, and whichever folder you build in, the binary is made at `target/debug/adder`. There is one `Cargo.lock` too, at the top. None appear inside the member folders.
+
+    After a move from a single package to a workspace, "the run that worked yesterday cannot find its file" is nearly always this. The code is the same, and the folder the command is typed in moved one level up. When code in review opens a file by a relative path, ask "which folder does it assume it runs in?" Take the path as an argument, as `minigrep` in chapter 12 does, and the assumption is gone.

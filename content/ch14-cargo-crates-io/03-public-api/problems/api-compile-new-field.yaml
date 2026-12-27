@@ -1,0 +1,116 @@
+id: api-compile-new-field
+kind: compile
+title:
+  ko: field 하나를 추가한 0.1.1
+  en: A 0.1.1 that adds one field
+prompt:
+  ko: |-
+    `art` 0.1.0의 `Swatch`에는 `name`과 `hex` 두 field가 있었습니다. 작성자는 `opacity`를 추가하고 "기능을 더했을 뿐"이라며 0.1.1로 publish했습니다. `src/lib.rs`가 그 0.1.1입니다.
+
+    `src/main.rs`는 0.1.0을 쓰던 사용자의 코드입니다. 이 사용자의 `Cargo.toml`에는 `art = "0.1.0"`이라고 적혀 있고, cargo는 이 표기에 0.1.1을 내줄 수 있습니다. 0.1.1을 받은 뒤에 이 코드는 빌드될까요? 안 된다면 에러가 나는 파일과 줄을 고르세요.
+  en: |-
+    In `art` 0.1.0, `Swatch` had two fields, `name` and `hex`. The author added `opacity` and published it as 0.1.1, saying "it only adds a feature". `src/lib.rs` is that 0.1.1.
+
+    `src/main.rs` is the code of a user who had been on 0.1.0. That user's `Cargo.toml` says `art = "0.1.0"`, and for that requirement cargo may hand out 0.1.1. Once 0.1.1 arrives, does this code build? If not, pick the file and line the error is on.
+files:
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "art"
+      version = "0.1.1"
+      edition = "2024"
+  - path: src/lib.rs
+    code: |
+      /// A named color.
+      pub struct Swatch {
+          pub name: String,
+          pub hex: String,
+          pub opacity: u8,
+      }
+
+      /// A label such as `coral (#ff7f50)`.
+      pub fn label(swatch: &Swatch) -> String {
+          format!("{} ({})", swatch.name, swatch.hex)
+      }
+  - path: src/main.rs
+    code: |
+      use art::Swatch;
+
+      fn main() {
+          let swatch = Swatch {
+              name: String::from("coral"),
+              hex: String::from("#ff7f50"),
+          };
+          println!("{}", art::label(&swatch));
+      }
+test: true
+expect:
+  compiles: false
+  error: E0063
+  file: src/main.rs
+  line: 4
+explain:
+  ko: |-
+    빌드되지 않습니다.
+
+    ```text
+    error[E0063]: missing field `opacity` in initializer of `Swatch`
+     --> src/main.rs:4:18
+      |
+    4 |     let swatch = Swatch {
+      |                  ^^^^^^ missing `opacity`
+    ```
+
+    사용자는 코드를 한 글자도 바꾸지 않았습니다. dependency가 0.1.0에서 0.1.1로 올라갔을 뿐입니다.
+
+    field가 모두 `pub`인 struct는 밖에서 `Swatch { ... }`로 직접 만들 수 있고, 그때는 모든 field를 적어야 합니다. 그래서 그런 struct에 **`pub` field를 추가하는 것은 호환되지 않는 변경**입니다. 작성자에게는 "더했을 뿐"이지만 사용자에게는 컴파일 에러입니다.
+
+    version 번호는 이 약속을 전하는 수단입니다. Semantic Versioning은 번호를 `MAJOR.MINOR.PATCH` 셋으로 읽습니다.
+
+    | 바꾼 것 | 1.x.y에서 | 0.x.y에서 |
+    |---|---|---|
+    | 버그만 고쳤다 | PATCH를 올린다. 1.4.2 → 1.4.3 | PATCH를 올린다. 0.1.0 → 0.1.1 |
+    | 기존 코드를 깨지 않고 기능을 더했다 | MINOR를 올린다. 1.4.2 → 1.5.0 | PATCH를 올린다. 0.1.0 → 0.1.1 |
+    | 기존 코드를 깰 수 있다 | MAJOR를 올린다. 1.4.2 → 2.0.0 | MINOR를 올린다. 0.1.0 → 0.2.0 |
+
+    cargo는 이 규칙을 믿고 움직입니다. `art = "0.1.0"`은 "0.1.0과 호환되는 version"이라는 뜻이고, cargo는 그 범위에서 0.1.1을 고를 수 있습니다. 0.2.0은 고르지 않습니다. 이 변경이 0.2.0으로 나왔다면 사용자는 스스로 올리기로 한 날에 에러를 만났을 것입니다.
+
+    같은 이유로 깨지는 변경이 더 있습니다.
+
+    - public enum에 variant를 추가한다. 모든 variant를 `match`하던 코드가 `E0004`로 깨진다.
+    - public 함수의 parameter나 반환 타입을 바꾼다.
+    - `pub`이던 것을 지우거나 이름을 바꾼다.
+
+    field를 private으로 두고 `Swatch::new` 같은 함수로만 만들게 했다면 field 추가는 사용자를 깨지 않았을 것입니다. **`pub`으로 내놓은 것 하나하나가 약속**이고, publish한 뒤에는 그 약속을 version 번호 없이 바꿀 수 없습니다.
+  en: |-
+    It does not build.
+
+    ```text
+    error[E0063]: missing field `opacity` in initializer of `Swatch`
+     --> src/main.rs:4:18
+      |
+    4 |     let swatch = Swatch {
+      |                  ^^^^^^ missing `opacity`
+    ```
+
+    The user changed not one character of their code. Only the dependency went from 0.1.0 to 0.1.1.
+
+    A struct whose fields are all `pub` can be built directly from outside with `Swatch { ... }`, and then every field has to be written. So for such a struct, **adding a `pub` field is an incompatible change.** To the author it "only adds"; to the user it is a compile error.
+
+    The version number is how that promise is communicated. Semantic Versioning reads a number as three parts, `MAJOR.MINOR.PATCH`.
+
+    | What changed | In 1.x.y | In 0.x.y |
+    |---|---|---|
+    | only bug fixes | raise PATCH. 1.4.2 → 1.4.3 | raise PATCH. 0.1.0 → 0.1.1 |
+    | new features that break no existing code | raise MINOR. 1.4.2 → 1.5.0 | raise PATCH. 0.1.0 → 0.1.1 |
+    | may break existing code | raise MAJOR. 1.4.2 → 2.0.0 | raise MINOR. 0.1.0 → 0.2.0 |
+
+    cargo acts on trust in this rule. `art = "0.1.0"` means "a version compatible with 0.1.0", and within that range cargo may pick 0.1.1. It does not pick 0.2.0. Had this change come out as 0.2.0, the user would have met the error on a day they chose to upgrade.
+
+    More changes break code for the same reason.
+
+    - Adding a variant to a public enum. Code that `match`ed every variant breaks with `E0004`.
+    - Changing the parameters or return type of a public function.
+    - Removing or renaming something that was `pub`.
+
+    Had the fields been private, with values built only through a function such as `Swatch::new`, adding a field would not have broken users. **Each thing offered as `pub` is a promise**, and once published, that promise cannot be changed without the version number saying so.

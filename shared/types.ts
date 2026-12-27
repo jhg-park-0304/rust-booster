@@ -138,6 +138,8 @@ export interface CliProblem extends ProblemBase {
   /** The words after `cargo run --`, for trying the program with other ones. */
   args: string[];
   env: Record<string, string>;
+  /** Whether the command is `cargo run --release`. */
+  release?: boolean;
 }
 
 /** What `cargo test` reports for one test. `skip`: it did not run. */
@@ -457,7 +459,7 @@ export interface RunRequest {
   /** Run the code's tests with `cargo test` instead of running `main`. */
   test?: boolean;
   /** Start the program as `cargo run -- <args>` does, with these variables set. */
-  command?: { args: string[]; env: Record<string, string> };
+  command?: { args: string[]; env: Record<string, string>; release?: boolean };
 }
 
 /** A clickable name in a repository file. `to` is missing for names defined outside the snapshot. */

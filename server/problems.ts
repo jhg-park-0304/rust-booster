@@ -30,6 +30,7 @@ import {
   type SourceFile,
 } from './rust.ts';
 import {
+  DOC_TESTS,
   ENTRY_FILE,
   INPUT_SLOT,
   LIB_FILE,
@@ -81,12 +82,14 @@ export function fixPackage(def: Extract<ProblemDef, { kind: 'fix' }>, code: stri
   return packageOf({ files: def.files.map((f) => (f.path === def.edit ? { ...f, code } : f)) });
 }
 
-/** A run as the learner would type it: `IGNORE_CASE=1 cargo run -- to poem.txt > output.txt`. */
+/** A run as the learner would type it: `IGNORE_CASE=1 cargo run --release -- to poem.txt > output.txt`. */
 export function runCommand(run: Command & { redirect?: string }): string {
   return [
     ...Object.entries(run.env).map(([name, value]) => `${name}=${shellWord(value)}`),
     'cargo',
     'run',
+    ...(run.release ? ['--release'] : []),
+    ...(run.package ? ['-p', run.package] : []),
     ...(run.args.length > 0 ? ['--', ...run.args.map(shellWord)] : []),
     ...(run.redirect ? ['>', run.redirect] : []),
   ].join(' ');
@@ -203,6 +206,7 @@ export function toPublic(def: ProblemDef, probe: boolean, locale: Locale, repos:
         redirect: def.run.redirect,
         args: def.run.args,
         env: def.run.env,
+        release: def.run.release,
       };
     case 'review':
       return { ...base, kind: def.kind, code: def.code.trimEnd(), sample: sampleOf(def) };
@@ -427,9 +431,17 @@ export async function check(
         const { results, ...run } = await runTests(fixPackage(def, answer.code));
         // Deleting or ignoring a test is not a way to make the tests pass.
         const kept = (facts as FactsOf<'fix'>).tests ?? [];
-        const dropped = kept.filter(
-          (k) => !results.some((r) => r.file === k.file && r.name === k.name && r.outcome !== 'ignored'),
-        );
+        // A documentation test is named by the line it starts on, which moves
+        // as soon as a line is added above it. Such tests are counted instead.
+        const label = (t: { file: string; name: string }) =>
+          `${t.file}\n${t.file === DOC_TESTS ? t.name.replace(/ \(line \d+\)$/, '') : t.name}`;
+        const left = new Map<string, number>();
+        for (const r of results) if (r.outcome !== 'ignored') left.set(label(r), (left.get(label(r)) ?? 0) + 1);
+        const dropped = kept.filter((k) => {
+          const n = left.get(label(k)) ?? 0;
+          left.set(label(k), n - 1);
+          return n <= 0;
+        });
         if (run.compiled && dropped.length > 0)
           violations.push(
             `${locale === 'ko' ? '원래 있던 테스트는 지우거나 `#[ignore]`로 끄지 마세요' : 'Keep the tests that were there, without `#[ignore]`'}: ${dropped.map((d) => `\`${d.name}\``).join(', ')}`,

@@ -1,0 +1,100 @@
+id: api-cli-two-paths-one-type
+kind: cli
+title:
+  ko: 두 경로, 타입은 몇 개
+  en: Two paths, how many types
+prompt:
+  ko: |-
+    `art`는 `PrimaryColor`를 root에 re-export하고 module `kinds`도 `pub`으로 두었습니다. `src/main.rs`는 같은 타입을 두 경로로 씁니다. 이 실행의 stdout, stderr, exit code를 예측하세요.
+  en: |-
+    `art` re-exports `PrimaryColor` in its root and also leaves the module `kinds` `pub`. `src/main.rs` reaches the type through both paths. Predict stdout, stderr and the exit code of this run.
+notes:
+  ko: |-
+    `std::any::type_name::<T>()`는 컴파일러가 알고 있는 타입 `T`의 이름을 문자열로 줍니다.
+  en: |-
+    `std::any::type_name::<T>()` gives the name of the type `T`, as the compiler knows it, as a string.
+files:
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "art"
+      version = "0.1.0"
+      edition = "2024"
+  - path: src/lib.rs
+    code: |
+      pub use kinds::PrimaryColor;
+
+      pub mod kinds {
+          #[derive(Debug, PartialEq)]
+          pub enum PrimaryColor {
+              Red,
+              Yellow,
+              Blue,
+          }
+      }
+
+      pub fn is_warm(color: &kinds::PrimaryColor) -> bool {
+          *color != kinds::PrimaryColor::Blue
+      }
+  - path: src/main.rs
+    code: |
+      use art::PrimaryColor;
+
+      fn main() {
+          let short = PrimaryColor::Red;
+          let long = art::kinds::PrimaryColor::Red;
+
+          println!("{}", short == long);
+          println!("{}", art::is_warm(&short));
+          println!("{}", std::any::type_name::<PrimaryColor>());
+      }
+run:
+  args: []
+expect:
+  stdout: |
+    true
+    true
+    art::kinds::PrimaryColor
+  stderr: none
+  exit: 0
+explain:
+  ko: |-
+    | | 내용 |
+    |---|---|
+    | stdout | `true`, `true`, `art::kinds::PrimaryColor` |
+    | stderr | 비어 있음 |
+    | exit code | 0 |
+
+    `pub use`는 타입을 복사하지 않습니다. **같은 항목에 이름을 하나 더 붙입니다.**
+
+    | 줄 | 일어나는 일 |
+    |---|---|
+    | 7 | `short`와 `long`은 같은 타입의 같은 variant다. `==`로 비교할 수 있고 `true`다 |
+    | 8 | `is_warm`은 `&kinds::PrimaryColor`를 받는다고 적혀 있다. `art::PrimaryColor`로 만든 값을 그대로 넘길 수 있다 |
+    | 9 | 타입의 이름은 **정의된 곳**의 경로다. `use art::PrimaryColor`로 가져왔어도 `art::kinds::PrimaryColor`다 |
+
+    두 경로가 서로 다른 타입이었다면 7번 줄과 8번 줄은 컴파일되지 않았을 것입니다.
+
+    그래서 `pub use`를 추가하는 것은 **기존 사용자를 깨뜨리지 않는 변경**입니다. `art::kinds::PrimaryColor`라고 쓰던 코드는 그대로 동작하고, 새 코드는 짧은 경로를 쓸 수 있고, 둘이 만든 값은 섞어 쓸 수 있습니다.
+
+    9번 줄의 출력은 에러 메시지를 읽을 때 쓸모가 있습니다. rustc는 타입을 정의된 경로로 부를 때가 있습니다. 문서에서 `art::PrimaryColor`로 본 타입이 에러에 `art::kinds::PrimaryColor`로 나와도 다른 타입이 아닙니다.
+  en: |-
+    | | Content |
+    |---|---|
+    | stdout | `true`, `true`, `art::kinds::PrimaryColor` |
+    | stderr | empty |
+    | exit code | 0 |
+
+    `pub use` does not copy a type. It **gives the same item one more name.**
+
+    | Line | What happens |
+    |---|---|
+    | 7 | `short` and `long` are the same variant of the same type. They can be compared with `==`, and the answer is `true` |
+    | 8 | `is_warm` is written to take a `&kinds::PrimaryColor`. A value made through `art::PrimaryColor` goes straight in |
+    | 9 | A type's name is the path **where it is defined.** Brought in with `use art::PrimaryColor`, it is still `art::kinds::PrimaryColor` |
+
+    Had the two paths been different types, lines 7 and 8 would not have compiled.
+
+    That is why adding a `pub use` is **a change that breaks no existing user.** Code that wrote `art::kinds::PrimaryColor` keeps working, new code can use the short path, and values made either way mix freely.
+
+    The output of line 9 is useful when reading error messages. rustc sometimes calls a type by the path of its definition. A type you saw in the docs as `art::PrimaryColor` may appear in an error as `art::kinds::PrimaryColor`, and it is not a different type.

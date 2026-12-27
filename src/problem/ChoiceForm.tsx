@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { CompareProblem, DesignProblem } from '../../shared/types.ts';
 import { CodeBlock } from '../components/CodeBlock.tsx';
+import { InlineCode } from '../components/InlineCode.tsx';
 import { Terminal } from '../components/Terminal.tsx';
 import { useApp } from '../state.tsx';
 import type { FormProps } from './ProblemView.tsx';
@@ -47,7 +48,11 @@ export function ChoiceForm({ problem, step, busy, onSubmit }: FormProps<CompareP
                   onClick={() => setChoice(option.id)}
                 >
                   <span className="option-id">{option.id}</span>
-                  {option.title && <span className="option-title">{option.title}</span>}
+                  {option.title && (
+                    <span className="option-title">
+                      <InlineCode>{option.title}</InlineCode>
+                    </span>
+                  )}
                 </button>
                 <span className="option-flags">
                   {answered && selected && <span className="pill">{t('chosen')}</span>}

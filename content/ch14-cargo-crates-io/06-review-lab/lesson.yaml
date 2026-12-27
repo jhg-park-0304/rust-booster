@@ -1,0 +1,14 @@
+id: ch14-review-lab
+title:
+  ko: 리뷰 실습
+  en: Review lab
+kind: lab
+book:
+  section: "14"
+  url: https://doc.rust-lang.org/book/ch14-00-more-about-cargo.html
+problems:
+  - plab-compare-overflow
+  - plab-compare-doc-comment
+  - plab-review-prepublish
+  - plab-design-leaked-key
+  - plab-design-next-version

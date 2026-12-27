@@ -59,6 +59,71 @@
         "stdout": "squaring 1\nsquaring 2\nSome(1) Some(4)"
       }
     },
+    "api-cli-two-paths-one-type": {
+      "hash": "718233f1ed2385c7",
+      "facts": {
+        "kind": "cli",
+        "stdout": "true\ntrue\nart::kinds::PrimaryColor",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": 0
+      }
+    },
+    "api-compile-new-field": {
+      "hash": "5c4805ac811de338",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0063",
+        "primaryLine": 4,
+        "primaryFile": "src/main.rs",
+        "relatedLines": [],
+        "rendered": "error[E0063]: missing field `opacity` in initializer of `Swatch`\n --> src/main.rs:4:18\n  |\n4 |     let swatch = Swatch {\n  |                  ^^^^^^ missing `opacity`"
+      }
+    },
+    "api-compile-private-module-path": {
+      "hash": "d14aa2fc98b11032",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0603",
+        "primaryLine": 1,
+        "primaryFile": "src/main.rs",
+        "relatedLines": [],
+        "rendered": "error[E0603]: module `kinds` is private\n --> src/main.rs:1:10\n  |\n1 | use art::kinds::PrimaryColor;\n  |          ^^^^^  ------------ enum `PrimaryColor` is not publicly re-exported\n  |          |\n  |          private module\n  |\nnote: the module `kinds` is defined here\n --> src/lib.rs:3:1\n  |\n3 | mod kinds {\n  | ^^^^^^^^^"
+      }
+    },
+    "api-compile-reexport-crate-only": {
+      "hash": "6beb730c5cbd35a3",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0364",
+        "primaryLine": 3,
+        "primaryFile": "src/lib.rs",
+        "relatedLines": [],
+        "rendered": "error[E0364]: `mix` is only public within the crate, and cannot be re-exported outside\n --> src/lib.rs:3:9\n  |\n3 | pub use utils::mix;\n  |         ^^^^^^^^^^\n  |\nnote: consider marking `mix` as `pub` in the imported module\n --> src/lib.rs:3:9\n  |\n3 | pub use utils::mix;\n  |         ^^^^^^^^^^"
+      }
+    },
+    "api-fix-reexport": {
+      "hash": "96f87fadbcbf449e",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0432]: unresolved imports `art::PrimaryColor`, `art::mix`\n --> src/main.rs:1:11\n  |\n1 | use art::{PrimaryColor, mix};\n  |           ^^^^^^^^^^^^  ^^^ no `mix` in the root\n  |           |\n  |           no `PrimaryColor` in the root"
+      }
+    },
+    "api-probe-deep-path": {
+      "hash": "c1bc41dcb7bb40dc",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0432",
+        "primaryLine": 1,
+        "primaryFile": "src/main.rs",
+        "relatedLines": [],
+        "rendered": "error[E0432]: unresolved imports `art::PrimaryColor`, `art::mix`\n --> src/main.rs:1:11\n  |\n1 | use art::{PrimaryColor, mix};\n  |           ^^^^^^^^^^^^  ^^^ no `mix` in the root\n  |           |\n  |           no `PrimaryColor` in the root"
+      }
+    },
     "arg-cli-count": {
       "hash": "007e6b71a58a52c2",
       "facts": {
@@ -766,6 +831,147 @@
         "stdout": "User { name: \"ferris\", age: 3 }\nferris 3"
       }
     },
+    "doc-compile-docstring-position": {
+      "hash": "9b07b9b205aa4f6e",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0658",
+        "primaryLine": 2,
+        "relatedLines": [],
+        "rendered": "error[E0658]: attributes on expressions are experimental\n --> main.rs:2:5\n  |\n2 |     /// Adds `percent` percent tax to `price`.\n  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  |\n  = note: see issue #15701 <https://github.com/rust-lang/rust/issues/15701> for more information\n  = help: `///` is used for outer documentation comments; for a plain comment, use `//`"
+      }
+    },
+    "doc-compile-inner-after-item": {
+      "hash": "dc227e4f581295b1",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0753",
+        "primaryLine": 3,
+        "relatedLines": [
+          {
+            "line": 5,
+            "label": "the inner doc comment doesn't annotate this function"
+          }
+        ],
+        "rendered": "error[E0753]: expected outer doc comment\n  --> main.rs:3:1\n   |\n 3 |   //! Counts how often each word appears in a text.\n   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n 4 |\n 5 | / fn count(text: &str) -> HashMap<&str, u32> {\n 6 | |     let mut counts = HashMap::new();\n 7 | |     for word in text.split_whitespace() {\n 8 | |         *counts.entry(word).or_insert(0) += 1;\n 9 | |     }\n10 | |     counts\n11 | | }\n   | |_- the inner doc comment doesn't annotate this function\n   |\nhelp: to annotate the function, change the doc comment from inner to outer style\n   |\n 3 - //! Counts how often each word appears in a text.\n 3 + /// Counts how often each word appears in a text.\n   |"
+      }
+    },
+    "doc-fix-update-docs": {
+      "hash": "0df086ae06e0d488",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/pricing-<hash>)\n\nrunning 2 tests\ntest tests::rejects_over_100 ... ok\ntest tests::takes_percent_off ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n   Doc-tests pricing\n\nrunning 1 test\ntest src/lib.rs - discounted (line 7) ... FAILED\n\nfailures:\n\n---- src/lib.rs - discounted (line 7) stdout ----\nerror[E0308]: mismatched types\n  --> src/lib.rs:10:19\n   |\n10 | assert_eq!(total, 800);\n   |                   ^^^ expected `Result<u32, String>`, found integer\n   |\n   = note: expected enum `Result<u32, String>`\n              found type `{integer}`\nhelp: try wrapping the expression in `Ok`\n   |\n10 | assert_eq!(total, Ok(800));\n   |                   +++   +\n\nerror: aborting due to 1 previous error\n\nFor more information about this error, try `rustc --explain E0308`.\nCouldn't compile the test.\n\nfailures:\n    src/lib.rs - discounted (line 7)\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nall doctests ran in 0.00s; merged doctests compilation took 0.00s\nerror: doctest failed, to rerun pass `--doc`",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::rejects_over_100"
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::takes_percent_off"
+          },
+          {
+            "file": "doc-tests",
+            "name": "src/lib.rs - discounted (line 7)"
+          }
+        ]
+      }
+    },
+    "doc-probe-stale-example": {
+      "hash": "00f9c7f59e4b9c94",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::tax_is_added",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "doc-tests",
+            "name": "src/lib.rs - discounted (line 7)",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "doc-tests",
+            "name": "src/lib.rs - with_tax (line 19)",
+            "outcome": "fail",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/pricing-<hash>)\n\nrunning 1 test\ntest tests::tax_is_added ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n   Doc-tests pricing\n\nrunning 2 tests\ntest src/lib.rs - discounted (line 7) ... ok\ntest src/lib.rs - with_tax (line 19) ... FAILED\n\nfailures:\n\n---- src/lib.rs - with_tax (line 19) stdout ----\nTest executable failed (exit status: 101).\n\nstderr:\n\nthread 'main' panicked at /tmp/rustdoctest/doctest_bundle_2024.rs:16:1:\nassertion `left == right` failed\n  left: 1100\n right: 1010\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\n\nfailures:\n    src/lib.rs - with_tax (line 19)\n\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nall doctests ran in 0.00s; merged doctests compilation took 0.00s\nerror: doctest failed, to rerun pass `--doc`"
+      }
+    },
+    "doc-tests-fence-annotations": {
+      "hash": "f059302d3c522dfa",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "doc-tests",
+            "name": "src/lib.rs - split (line 3)",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "doc-tests",
+            "name": "src/lib.rs - split (line 9)",
+            "outcome": "skip",
+            "ignored": true
+          },
+          {
+            "file": "doc-tests",
+            "name": "src/lib.rs - split (line 13)",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "doc-tests",
+            "name": "src/lib.rs - split (line 25)",
+            "outcome": "pass",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/pricing-<hash>)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n   Doc-tests pricing\n\nrunning 4 tests\ntest src/lib.rs - split (line 13) - compile ... ok\ntest src/lib.rs - split (line 25) - should panic ... ok\ntest src/lib.rs - split (line 3) ... ok\ntest src/lib.rs - split (line 9) ... ignored\n\ntest result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nall doctests ran in 0.00s; merged doctests compilation took 0.00s"
+      }
+    },
+    "doc-tests-outside-view": {
+      "hash": "67f1916123e70b83",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::last_digit_of_1234",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "doc-tests",
+            "name": "src/lib.rs - round_down (line 3)",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "doc-tests",
+            "name": "src/lib.rs - round_up (line 12)",
+            "outcome": "fail",
+            "ignored": false
+          },
+          {
+            "file": "doc-tests",
+            "name": "src/lib.rs - last_digit (line 24)",
+            "outcome": "fail",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/pricing-<hash>)\n\nrunning 1 test\ntest tests::last_digit_of_1234 ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n   Doc-tests pricing\n\nrunning 3 tests\ntest src/lib.rs - last_digit (line 24) ... FAILED\ntest src/lib.rs - round_down (line 3) ... ok\ntest src/lib.rs - round_up (line 12) ... FAILED\n\nfailures:\n\n---- src/lib.rs - last_digit (line 24) stdout ----\nerror[E0603]: function `last_digit` is private\n  --> src/lib.rs:26:21\n   |\n26 | assert_eq!(pricing::last_digit(1234), 4);\n   |                     ^^^^^^^^^^ private function\n   |\nnote: the function `last_digit` is defined here\n  --> src/lib.rs:27:1\n   |\n27 | fn last_digit(price: u32) -> u32 {\n   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nerror: aborting due to 1 previous error\n\nFor more information about this error, try `rustc --explain E0603`.\nCouldn't compile the test.\n---- src/lib.rs - round_up (line 12) stdout ----\nerror[E0425]: cannot find function `round_up` in this scope\n  --> src/lib.rs:13:12\n   |\n13 | assert_eq!(round_up(1234), 1240);\n   |            ^^^^^^^^ not found in this scope\n\nerror: aborting due to 1 previous error\n\nFor more information about this error, try `rustc --explain E0425`.\nCouldn't compile the test.\n\nfailures:\n    src/lib.rs - last_digit (line 24)\n    src/lib.rs - round_up (line 12)\n\ntest result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nall doctests ran in 0.00s; merged doctests compilation took 0.00s\nerror: doctest failed, to rerun pass `--doc`"
+      }
+    },
     "enum-compile-arm-types": {
       "hash": "221089487085c03c",
       "facts": {
@@ -1014,6 +1220,33 @@
       "hash": "2d1227b5e69d6245",
       "facts": {
         "kind": "review"
+      }
+    },
+    "ext-cli-installed-profile": {
+      "hash": "3663eeaff574475d",
+      "facts": {
+        "kind": "cli",
+        "stdout": "longest: 0",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": 0
+      }
+    },
+    "ext-fix-skip-subcommand": {
+      "hash": "c1c6e35bab9419eb",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "$ cargo run -- count a b c\n4\n(exit code 0)\n\n$ cargo run -- count\n1\n(exit code 0)"
+      }
+    },
+    "ext-probe-subcommand-args": {
+      "hash": "4c8dbaf518672c2e",
+      "facts": {
+        "kind": "cli",
+        "stdout": "Hello, hello!",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": 0
       }
     },
     "flow-compile-if-no-else": {
@@ -3102,6 +3335,36 @@
         ]
       }
     },
+    "plab-compare-doc-comment": {
+      "hash": "1a783f5bbd965aa6",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "plab-compare-overflow": {
+      "hash": "05a7f8673f46548e",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "plab-design-leaked-key": {
+      "hash": "f196b9ab98229216",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "plab-design-next-version": {
+      "hash": "9ce79004766fb165",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "plab-review-prepublish": {
+      "hash": "c180cb8e23b1567b",
+      "facts": {
+        "kind": "review"
+      }
+    },
     "pon-compile-raw-number": {
       "hash": "29b6e041dd5e65e0",
       "facts": {
@@ -3509,6 +3772,80 @@
       "facts": {
         "kind": "trace",
         "stdout": "true false false\n10 980"
+      }
+    },
+    "rel-cli-debug-assert": {
+      "hash": "59f0f374f49c233f",
+      "facts": {
+        "kind": "cli",
+        "stdout": "-200",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": 0
+      }
+    },
+    "rel-cli-dev-opt-level": {
+      "hash": "1fcdebccd1263995",
+      "facts": {
+        "kind": "cli",
+        "stdout": "checks: on",
+        "stderr": "\nthread 'main' panicked at src/main.rs:6:9:\nattempt to add with overflow\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
+        "stderrKind": "panic",
+        "exit": 101
+      }
+    },
+    "rel-cli-overflow-checks-on": {
+      "hash": "da57830e1fe54e57",
+      "facts": {
+        "kind": "cli",
+        "stdout": "",
+        "stderr": "\nthread 'main' panicked at src/main.rs:6:9:\nattempt to add with overflow\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
+        "stderrKind": "panic",
+        "exit": 101
+      }
+    },
+    "rel-fix-checked-total": {
+      "hash": "d736c4a77c008d36",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "$ cargo run -- 200 100\n\nthread 'main' panicked at src/main.rs:6:9:\nattempt to add with overflow\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n(exit code 101)\n\n$ cargo run --release -- 200 100\ntotal: 44\n(exit code 0)"
+      }
+    },
+    "rel-probe-overflow-release": {
+      "hash": "028f1415a2452cef",
+      "facts": {
+        "kind": "cli",
+        "stdout": "total: 44",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": 0
+      }
+    },
+    "rel-tests-release": {
+      "hash": "7d967653587eb873",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::adds_small_quantities",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::empty_is_zero",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::too_much_panics",
+            "outcome": "fail",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `release` profile [optimized] target(s) in 0.00s\n     Running unittests src/lib.rs (target/release/deps/booster-<hash>)\n\nrunning 3 tests\ntest tests::adds_small_quantities ... ok\ntest tests::empty_is_zero ... ok\ntest tests::too_much_panics - should panic ... FAILED\n\nfailures:\n\n---- tests::too_much_panics stdout ----\nnote: test did not panic as expected at src/lib.rs:25:8\n\nfailures:\n    tests::too_much_panics\n\ntest result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`"
       }
     },
     "result-compile-bare-value": {
@@ -4983,6 +5320,125 @@
         "primaryFile": "src/main.rs",
         "relatedLines": [],
         "rendered": "error[E0603]: function `fee` is private\n --> src/main.rs:5:29\n  |\n5 |     println!(\"{}\", account::fee(balance));\n  |                             ^^^ private function\n  |\nnote: the function `fee` is defined here\n --> src/account.rs:5:1\n  |\n5 | fn fee(amount: u32) -> u32 {\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^"
+      }
+    },
+    "ws-cli-relative-path": {
+      "hash": "626a4fb92928815b",
+      "facts": {
+        "kind": "cli",
+        "stdout": "",
+        "stderr": "cannot read number.txt: No such file or directory (os error 2)",
+        "stderrKind": "message",
+        "exit": 1
+      }
+    },
+    "ws-compile-dep-of-dep": {
+      "hash": "3a03ea5cd7b317f3",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0433",
+        "primaryLine": 4,
+        "primaryFile": "adder/src/main.rs",
+        "relatedLines": [],
+        "rendered": "error[E0433]: cannot find module or crate `add_one` in this scope\n --> adder/src/main.rs:4:38\n  |\n4 |     println!(\"{num} plus one is {}\", add_one::add_one(num));\n  |                                      ^^^^^^^ use of unresolved module or unlinked crate `add_one`\n  |\n  = help: if you wanted to use a crate named `add_one`, use `cargo add add_one` to add it to your `Cargo.toml`"
+      }
+    },
+    "ws-compile-pub-crate-boundary": {
+      "hash": "2ff695c6c1b155f3",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0603",
+        "primaryLine": 3,
+        "primaryFile": "adder/src/main.rs",
+        "relatedLines": [],
+        "rendered": "error[E0603]: function `step` is private\n --> adder/src/main.rs:3:29\n  |\n3 |     println!(\"{}\", add_one::step(10, 5));\n  |                             ^^^^ private function\n  |\nnote: the function `step` is defined here\n --> add_one/src/lib.rs:5:1\n  |\n5 | pub(crate) fn step(x: i32, by: i32) -> i32 {\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+      }
+    },
+    "ws-fix-declare-dependency": {
+      "hash": "3b780dbc187be453",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0433]: cannot find module or crate `pricing` in this scope\n --> shop/src/main.rs:2:20\n  |\n2 |     println!(\"{}\", pricing::with_tax(1000, 10));\n  |                    ^^^^^^^ use of unresolved module or unlinked crate `pricing`\n  |\n  = help: if you wanted to use a crate named `pricing`, use `cargo add pricing` to add it to your `Cargo.toml`"
+      }
+    },
+    "ws-probe-undeclared-member": {
+      "hash": "bc2f08f4cf00445e",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0433",
+        "primaryLine": 3,
+        "primaryFile": "adder/src/main.rs",
+        "relatedLines": [],
+        "rendered": "error[E0433]: cannot find module or crate `add_one` in this scope\n --> adder/src/main.rs:3:53\n  |\n3 |     println!(\"Hello, world! {num} plus one is {}!\", add_one::add_one(num));\n  |                                                     ^^^^^^^ use of unresolved module or unlinked crate `add_one`\n  |\n  = help: if you wanted to use a crate named `add_one`, use `cargo add add_one` to add it to your `Cargo.toml`"
+      }
+    },
+    "ws-tests-one-package": {
+      "hash": "aac0dbf1a1079bd9",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "add_one/src/lib.rs",
+            "name": "tests::adds_one",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "add_two/src/lib.rs",
+            "name": "tests::adds_two",
+            "outcome": "skip",
+            "ignored": false
+          },
+          {
+            "file": "adder/src/main.rs",
+            "name": "tests::one_then_two",
+            "outcome": "skip",
+            "ignored": false
+          },
+          {
+            "file": "doc-tests",
+            "name": "add_one/src/lib.rs - add_one (line 3)",
+            "outcome": "pass",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/add_one-<hash>)\n\nrunning 1 test\ntest tests::adds_one ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n   Doc-tests add_one\n\nrunning 1 test\ntest add_one/src/lib.rs - add_one (line 3) ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nall doctests ran in 0.00s; merged doctests compilation took 0.00s"
+      }
+    },
+    "ws-tests-stops-at-failure": {
+      "hash": "413c7aded76a8a83",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "add_one/src/lib.rs",
+            "name": "tests::adds_one",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "add_two/src/lib.rs",
+            "name": "tests::adds_two",
+            "outcome": "fail",
+            "ignored": false
+          },
+          {
+            "file": "adder/src/main.rs",
+            "name": "tests::one_then_two",
+            "outcome": "skip",
+            "ignored": false
+          },
+          {
+            "file": "doc-tests",
+            "name": "add_one/src/lib.rs - add_one (line 3)",
+            "outcome": "skip",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/add_one-<hash>)\n\nrunning 1 test\ntest tests::adds_one ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n     Running unittests src/lib.rs (target/debug/deps/add_two-<hash>)\n\nrunning 1 test\ntest tests::adds_two ... FAILED\n\nfailures:\n\n---- tests::adds_two stdout ----\n\nthread 'tests::adds_two' panicked at add_two/src/lib.rs:11:9:\nassertion `left == right` failed\n  left: 6\n right: 5\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    tests::adds_two\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `-p add_two --lib`"
       }
     },
     "wt-compile-assert-debug": {

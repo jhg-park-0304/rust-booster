@@ -1,0 +1,67 @@
+id: ext-probe-subcommand-args
+kind: cli
+title:
+  ko: cargo hello Kim
+  en: cargo hello Kim
+prompt:
+  ko: |-
+    이 프로그램을 `cargo-hello`라는 이름으로 설치했습니다. 그러면 `cargo hello Kim`이라고 입력해서 실행할 수 있습니다. 그때 cargo는 이 프로그램을 아래 명령과 같은 인자로 시작합니다. stdout, stderr, exit code를 예측하세요.
+  en: |-
+    This program was installed under the name `cargo-hello`. It can then be run by typing `cargo hello Kim`. When that happens, cargo starts the program with the same arguments as the command below. Predict stdout, stderr and the exit code.
+code: |
+  use std::env;
+
+  fn main() {
+      let name = env::args().nth(1).unwrap_or(String::from("world"));
+      println!("Hello, {name}!");
+  }
+run:
+  args: [hello, Kim]
+expect:
+  stdout: |
+    Hello, hello!
+  stderr: none
+  exit: 0
+explain:
+  ko: |-
+    | | 내용 |
+    |---|---|
+    | stdout | `Hello, hello!` |
+    | stderr | 비어 있음 |
+    | exit code | 0 |
+
+    `Kim`에게 인사하지 않고 `hello`에게 인사합니다.
+
+    cargo는 모르는 subcommand `hello`를 받으면 `$PATH`에서 `cargo-hello`라는 실행 파일을 찾아서 실행합니다. 이때 **subcommand의 이름도 인자로 넘깁니다.**
+
+    | 입력한 것 | 프로그램이 받는 인자 | `args().nth(1)` |
+    |---|---|---|
+    | `cargo hello Kim` | `cargo-hello`, `hello`, `Kim` | `hello` |
+    | `cargo-hello Kim` | `cargo-hello`, `Kim` | `Kim` |
+
+    같은 프로그램이 **어떻게 불렸는가**에 따라 인자의 위치가 한 칸 달라집니다. 12장에서 `args[0]`이 프로그램 이름이라는 것을 배웠습니다. cargo를 거쳐 불리면 `args[1]`이 subcommand 이름이고, 사용자의 첫 인자는 `args[2]`입니다.
+
+    13장의 `minigrep`에서 `args.next()` 한 줄을 빠뜨렸을 때와 같은 종류의 버그입니다. 모든 값이 `String`이라 컴파일러는 알려 주지 않고, 프로그램은 에러 없이 틀린 인사를 합니다. 직접 실행해서 확인했다면(`cargo-hello Kim`) 제대로 동작하는 것처럼 보였을 것입니다.
+
+    cargo를 이렇게 확장할 수 있다는 것이 이 단원의 뒤쪽 절반입니다. cargo 자체를 고치지 않아도, `cargo-<이름>`이라는 실행 파일을 `$PATH`에 두면 `cargo <이름>`이 생깁니다.
+  en: |-
+    | | Content |
+    |---|---|
+    | stdout | `Hello, hello!` |
+    | stderr | empty |
+    | exit code | 0 |
+
+    It greets `hello`, not `Kim`.
+
+    Given a subcommand it does not know, `hello`, cargo looks for an executable called `cargo-hello` in `$PATH` and runs it. When it does, **it passes the name of the subcommand as an argument too.**
+
+    | What was typed | Arguments the program gets | `args().nth(1)` |
+    |---|---|---|
+    | `cargo hello Kim` | `cargo-hello`, `hello`, `Kim` | `hello` |
+    | `cargo-hello Kim` | `cargo-hello`, `Kim` | `Kim` |
+
+    The same program has its arguments one place apart depending on **how it was called.** Chapter 12 taught that `args[0]` is the program name. Called through cargo, `args[1]` is the subcommand name and the user's first argument is `args[2]`.
+
+    It is the same kind of bug as leaving out the one line `args.next()` in `minigrep` in chapter 13. Every value is a `String`, so the compiler says nothing, and the program gives the wrong greeting with no error. Checked by running it directly (`cargo-hello Kim`), it would have looked fine.
+
+    That cargo can be extended like this is the second half of this lesson. Without changing cargo itself, putting an executable named `cargo-<name>` in `$PATH` makes `cargo <name>` exist.

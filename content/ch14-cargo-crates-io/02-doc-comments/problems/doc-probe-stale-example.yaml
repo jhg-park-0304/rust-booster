@@ -1,0 +1,107 @@
+id: doc-probe-stale-example
+kind: tests
+title:
+  ko: 테스트가 하나뿐인 library
+  en: A library with a single test
+prompt:
+  ko: |-
+    `#[test]`가 붙은 함수는 하나뿐인 library입니다. 그런데 `cargo test`는 이 package에서 아래 세 항목을 보고합니다. 각각의 결과를 예측하세요.
+  en: |-
+    A library with only one function marked `#[test]`. Yet `cargo test` reports the three items below for this package. Predict the result of each.
+files:
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "pricing"
+      version = "0.1.0"
+      edition = "2024"
+  - path: src/lib.rs
+    code: |
+      //! Price helpers for a small shop.
+
+      /// Takes `percent` percent off `price`.
+      ///
+      /// # Examples
+      ///
+      /// ```
+      /// let total = pricing::discounted(1000, 20);
+      /// assert_eq!(total, 800);
+      /// ```
+      pub fn discounted(price: u32, percent: u32) -> u32 {
+          price - price * percent / 100
+      }
+
+      /// Adds `percent` percent tax to `price`.
+      ///
+      /// # Examples
+      ///
+      /// ```
+      /// let total = pricing::with_tax(1000, 10);
+      /// assert_eq!(total, 1010);
+      /// ```
+      pub fn with_tax(price: u32, percent: u32) -> u32 {
+          price + price * percent / 100
+      }
+
+      #[cfg(test)]
+      mod tests {
+          use super::*;
+
+          #[test]
+          fn tax_is_added() {
+              assert_eq!(with_tax(1000, 10), 1100);
+          }
+      }
+expect:
+  - file: src/lib.rs
+    test: tests::tax_is_added
+    outcome: pass
+  - file: doc-tests
+    test: src/lib.rs - discounted (line 7)
+    outcome: pass
+  - file: doc-tests
+    test: src/lib.rs - with_tax (line 19)
+    outcome: fail
+explain:
+  ko: |-
+    | 항목 | 결과 |
+    |---|---|
+    | `tests::tax_is_added` | 통과 |
+    | `src/lib.rs - discounted (line 7)` | 통과 |
+    | `src/lib.rs - with_tax (line 19)` | **실패** |
+
+    아래 두 항목은 `#[test]` 함수가 아닙니다. **문서 주석 안의 코드 블록**입니다. `cargo test`는 `///` 주석에 들어 있는 예제를 꺼내서 컴파일하고 실행합니다. 이것을 doc test라고 부릅니다. 이름은 파일, 문서가 붙은 항목, 코드 블록이 시작하는 줄로 만들어집니다.
+
+    19번 줄에서 시작하는 예제는 세금 10%를 더한 값이 `1010`이라고 적었습니다. 함수는 `1100`을 돌려줍니다.
+
+    ```text
+    ---- src/lib.rs - with_tax (line 19) stdout ----
+    assertion `left == right` failed
+      left: 1100
+     right: 1010
+    ```
+
+    문서의 오타입니다. 이것이 일반 주석이었다면 아무도 알려 주지 않았을 것이고, 문서를 읽은 사람은 틀린 숫자를 믿었을 것입니다. 문서 주석의 예제는 **코드와 어긋나면 테스트가 실패하는 문서**입니다.
+
+    `tests::tax_is_added`는 같은 함수를 `1100`으로 확인하므로 통과합니다. 함수는 맞고 문서가 틀렸습니다. doc test가 실패했을 때는 둘 가운데 어느 쪽이 틀렸는지부터 정해야 합니다.
+  en: |-
+    | Item | Result |
+    |---|---|
+    | `tests::tax_is_added` | passes |
+    | `src/lib.rs - discounted (line 7)` | passes |
+    | `src/lib.rs - with_tax (line 19)` | **fails** |
+
+    The last two items are not `#[test]` functions. They are **the code blocks inside the documentation comments.** `cargo test` takes the examples out of `///` comments, compiles them and runs them. These are called doc tests. A name is made from the file, the item the documentation belongs to, and the line the code block starts on.
+
+    The example starting on line 19 says that adding 10 percent tax gives `1010`. The function returns `1100`.
+
+    ```text
+    ---- src/lib.rs - with_tax (line 19) stdout ----
+    assertion `left == right` failed
+      left: 1100
+     right: 1010
+    ```
+
+    It is a typo in the documentation. Had this been an ordinary comment, nothing would have told anyone, and a reader of the docs would have trusted the wrong number. An example in a documentation comment is **documentation whose test fails when it disagrees with the code.**
+
+    `tests::tax_is_added` checks the same function against `1100`, so it passes. The function is right and the documentation is wrong. When a doc test fails, the first thing to settle is which of the two is wrong.

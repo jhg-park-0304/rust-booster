@@ -1,0 +1,173 @@
+id: api-fix-reexport
+kind: fix
+title:
+  ko: 구조는 그대로, 얼굴만 바꾸기
+  en: Same structure, a new face
+prompt:
+  ko: |-
+    `art`를 publish하기 전에 사용자가 쓸 코드를 `src/main.rs`에 써 보았더니 빌드되지 않습니다. `src/main.rs`는 고치지 않고, **`src/lib.rs`만 고쳐서** 이 프로그램이 `Orange`를 출력하게 하세요. `kinds`와 `utils`라는 module 구조는 그대로 둡니다.
+  en: |-
+    Before publishing `art`, the code a user would write was tried out in `src/main.rs`, and it does not build. Without touching `src/main.rs`, **fix only `src/lib.rs`** so that the program prints `Orange`. Keep the module structure, `kinds` and `utils`, as it is.
+files:
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "art"
+      version = "0.1.0"
+      edition = "2024"
+  - path: src/lib.rs
+    code: |
+      //! # Art
+      //!
+      //! A library for modeling artistic concepts.
+
+      pub mod kinds {
+          /// The primary colors according to the RYB color model.
+          #[derive(Debug)]
+          pub enum PrimaryColor {
+              Red,
+              Yellow,
+              Blue,
+          }
+
+          /// The secondary colors according to the RYB color model.
+          #[derive(Debug)]
+          pub enum SecondaryColor {
+              Orange,
+              Green,
+              Purple,
+          }
+      }
+
+      pub mod utils {
+          use crate::kinds::*;
+
+          /// Combines two primary colors in equal amounts to create
+          /// a secondary color.
+          pub fn mix(c1: PrimaryColor, c2: PrimaryColor) -> SecondaryColor {
+              match (c1, c2) {
+                  (PrimaryColor::Red, PrimaryColor::Yellow)
+                  | (PrimaryColor::Yellow, PrimaryColor::Red) => SecondaryColor::Orange,
+                  (PrimaryColor::Yellow, PrimaryColor::Blue)
+                  | (PrimaryColor::Blue, PrimaryColor::Yellow) => SecondaryColor::Green,
+                  _ => SecondaryColor::Purple,
+              }
+          }
+      }
+  - path: src/main.rs
+    code: |
+      use art::{PrimaryColor, mix};
+
+      fn main() {
+          let red = PrimaryColor::Red;
+          let yellow = PrimaryColor::Yellow;
+          println!("{:?}", mix(red, yellow));
+      }
+edit: src/lib.rs
+starter:
+  error: E0432
+runs:
+  - args: []
+    expect:
+      stdout: |
+        Orange
+      stderr: ""
+      exit: 0
+solution: |
+  //! # Art
+  //!
+  //! A library for modeling artistic concepts.
+
+  pub use self::kinds::PrimaryColor;
+  pub use self::kinds::SecondaryColor;
+  pub use self::utils::mix;
+
+  pub mod kinds {
+      /// The primary colors according to the RYB color model.
+      #[derive(Debug)]
+      pub enum PrimaryColor {
+          Red,
+          Yellow,
+          Blue,
+      }
+
+      /// The secondary colors according to the RYB color model.
+      #[derive(Debug)]
+      pub enum SecondaryColor {
+          Orange,
+          Green,
+          Purple,
+      }
+  }
+
+  pub mod utils {
+      use crate::kinds::*;
+
+      /// Combines two primary colors in equal amounts to create
+      /// a secondary color.
+      pub fn mix(c1: PrimaryColor, c2: PrimaryColor) -> SecondaryColor {
+          match (c1, c2) {
+              (PrimaryColor::Red, PrimaryColor::Yellow)
+              | (PrimaryColor::Yellow, PrimaryColor::Red) => SecondaryColor::Orange,
+              (PrimaryColor::Yellow, PrimaryColor::Blue)
+              | (PrimaryColor::Blue, PrimaryColor::Yellow) => SecondaryColor::Green,
+              _ => SecondaryColor::Purple,
+          }
+      }
+  }
+require:
+  - pattern: 'pub mod kinds\s*\{'
+    message:
+      ko: "module `kinds`는 `pub mod kinds`로 그대로 둡니다."
+      en: "Leave the module `kinds` as `pub mod kinds`."
+  - pattern: 'pub mod utils\s*\{'
+    message:
+      ko: "module `utils`는 `pub mod utils`로 그대로 둡니다."
+      en: "Leave the module `utils` as `pub mod utils`."
+explain:
+  ko: |-
+    ```rust
+    pub use self::kinds::PrimaryColor;
+    pub use self::kinds::SecondaryColor;
+    pub use self::utils::mix;
+    ```
+
+    세 줄을 root에 더했습니다. 정의는 한 줄도 옮기지 않았습니다.
+
+    | | 고치기 전 | 고친 뒤 |
+    |---|---|---|
+    | `art::kinds::PrimaryColor` | 된다 | 된다 |
+    | `art::utils::mix` | 된다 | 된다 |
+    | `art::PrimaryColor` | 없다 | **된다** |
+    | `art::mix` | 없다 | **된다** |
+
+    예전 경로가 모두 살아 있으므로 이미 쓰던 사람은 아무것도 고칠 필요가 없습니다. `cargo doc`이 만드는 문서의 첫 화면에는 **Re-exports**라는 목록이 생기고, 세 이름이 거기에 나옵니다. 처음 온 사용자가 module을 열어 보지 않아도 무엇이 있는지 알 수 있습니다.
+
+    `SecondaryColor`는 `src/main.rs`가 이름을 적지 않으므로 빼도 이 프로그램은 빌드됩니다. 그래도 함께 내보내는 것이 맞습니다. `mix`가 돌려주는 타입이고, 사용자가 함수의 signature에 그 타입을 적으려면 이름이 필요하기 때문입니다.
+
+    `pub use kinds::*;`처럼 glob으로 내보내도 통과합니다. 짧지만 권하지 않습니다. module에 `pub` 항목을 하나 더하는 순간 그것이 root에도 나타나서, **무엇을 공개하는지가 이 파일의 맨 위에서 읽히지 않게** 됩니다. 이름을 하나씩 적은 `pub use` 목록은 그 crate의 public API 목차입니다.
+
+    Book의 표현으로, `pub use`는 안쪽 구조와 사용자에게 보여 주는 구조를 떼어 놓습니다. 안쪽은 작성자가 일하기 좋게, 바깥쪽은 사용자가 찾기 좋게 따로 정할 수 있습니다.
+  en: |-
+    ```rust
+    pub use self::kinds::PrimaryColor;
+    pub use self::kinds::SecondaryColor;
+    pub use self::utils::mix;
+    ```
+
+    Three lines were added to the root. Not one line of a definition moved.
+
+    | | Before | After |
+    |---|---|---|
+    | `art::kinds::PrimaryColor` | works | works |
+    | `art::utils::mix` | works | works |
+    | `art::PrimaryColor` | absent | **works** |
+    | `art::mix` | absent | **works** |
+
+    Every old path is still alive, so people already using the crate have nothing to change. The front page of the docs `cargo doc` builds gains a list called **Re-exports**, and the three names appear there. A first-time user can see what is on offer without opening the modules.
+
+    `src/main.rs` never writes the name `SecondaryColor`, so the program builds without exporting it. Exporting it is still right: it is the type `mix` returns, and a user who wants to write that type in a function signature needs its name.
+
+    Exporting with a glob, as in `pub use kinds::*;`, passes too. It is shorter, and not recommended. The moment a `pub` item is added to the module it shows up in the root as well, so **what is public can no longer be read off the top of this file.** A list of `pub use` lines that names each item is the table of contents of the crate's public API.
+
+    In the Book's words, `pub use` decouples the internal structure from the structure presented to users. The inside can be arranged for the author's work, and the outside for the user's convenience.

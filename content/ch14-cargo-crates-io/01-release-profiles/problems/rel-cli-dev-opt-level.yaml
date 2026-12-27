@@ -1,0 +1,97 @@
+id: rel-cli-dev-opt-level
+kind: cli
+title:
+  ko: 최적화를 켠 dev
+  en: A dev build with optimization on
+prompt:
+  ko: |-
+    개발 중의 실행이 느려서 dev profile의 최적화 수준을 release와 같은 3으로 올렸습니다. `--release` 없이 실행합니다. 이 실행의 stdout, stderr, exit code를 예측하세요.
+  en: |-
+    Runs during development were slow, so the optimization level of the dev profile was raised to 3, the same as release. The program is run without `--release`. Predict stdout, stderr and the exit code of this run.
+notes:
+  ko: |-
+    `cfg!(debug_assertions)`는 `debug-assertions` 설정이 켜진 빌드에서 `true`, 꺼진 빌드에서 `false`가 되는 식입니다.
+  en: |-
+    `cfg!(debug_assertions)` is an expression that is `true` in a build with the `debug-assertions` setting on, and `false` in a build with it off.
+files:
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "stock"
+      version = "0.1.0"
+      edition = "2024"
+
+      [profile.dev]
+      opt-level = 3
+  - path: src/main.rs
+    code: |
+      use std::env;
+
+      fn total(quantities: &[u8]) -> u8 {
+          let mut sum: u8 = 0;
+          for q in quantities {
+              sum += q;
+          }
+          sum
+      }
+
+      fn main() {
+          if cfg!(debug_assertions) {
+              println!("checks: on");
+          } else {
+              println!("checks: off");
+          }
+          let quantities: Vec<u8> = env::args()
+              .skip(1)
+              .map(|arg| arg.parse().unwrap_or(0))
+              .collect();
+          println!("total: {}", total(&quantities));
+      }
+run:
+  args: ["200", "100"]
+expect:
+  stdout: |
+    checks: on
+  stderr: panic
+  exit: 101
+explain:
+  ko: |-
+    | | 내용 |
+    |---|---|
+    | stdout | `checks: on` |
+    | stderr | `attempt to add with overflow` panic |
+    | exit code | 101 |
+
+    최적화 수준을 release와 같게 올렸지만 overflow 검사는 그대로 켜져 있습니다.
+
+    profile은 **서로 독립인 설정 여러 개**의 묶음입니다. `opt-level`은 컴파일러가 코드를 얼마나 최적화할지를 정합니다. 검사를 넣을지는 다른 설정이 정합니다.
+
+    | 설정 | 정하는 것 | 이 package의 dev |
+    |---|---|---|
+    | `opt-level` | 최적화 수준. 0부터 3 | **3** (바꿨다) |
+    | `debug-assertions` | `debug_assert!`와 `cfg!(debug_assertions)` | true (dev 기본값) |
+    | `overflow-checks` | 정수 overflow에서 panic할지 | true (dev 기본값) |
+
+    "release는 빠르니까 검사가 없다"는 설명은 절반만 맞습니다. release가 빠른 것은 `opt-level = 3` 때문이고, 검사가 없는 것은 `debug-assertions`와 `overflow-checks`의 기본값이 false이기 때문입니다. 하나를 바꿔도 다른 것은 따라오지 않습니다.
+
+    Book은 `opt-level`을 이렇게 설명합니다. 0은 컴파일이 빠르고 실행이 느립니다. 3은 컴파일이 오래 걸리고 실행이 빠릅니다. 개발 중에는 자주 빌드하므로 dev의 기본값이 0이고, release는 한 번 빌드해서 여러 번 실행하므로 3입니다.
+  en: |-
+    | | Content |
+    |---|---|
+    | stdout | `checks: on` |
+    | stderr | an `attempt to add with overflow` panic |
+    | exit code | 101 |
+
+    The optimization level was raised to match release, and the overflow check is still on.
+
+    A profile is a set of **several settings that are independent of each other.** `opt-level` decides how much the compiler optimizes the code. Whether checks are put in is decided by other settings.
+
+    | Setting | What it decides | dev of this package |
+    |---|---|---|
+    | `opt-level` | optimization level, 0 to 3 | **3** (changed) |
+    | `debug-assertions` | `debug_assert!` and `cfg!(debug_assertions)` | true (dev default) |
+    | `overflow-checks` | whether integer overflow panics | true (dev default) |
+
+    "Release is fast, so it has no checks" is half right. Release is fast because of `opt-level = 3`, and it has no checks because `debug-assertions` and `overflow-checks` default to false there. Changing one does not bring the others along.
+
+    The Book describes `opt-level` this way. 0 compiles fast and runs slowly. 3 takes longer to compile and runs fast. During development you build often, so the dev default is 0; a release build is made once and run many times, so its default is 3.

@@ -1,0 +1,96 @@
+id: ws-probe-undeclared-member
+kind: compile
+title:
+  ko: 같은 workspace의 두 crate
+  en: Two crates in one workspace
+prompt:
+  ko: |-
+    하나의 폴더에 crate 두 개가 있습니다. 맨 위의 `Cargo.toml`이 둘을 한 workspace로 묶습니다. `adder`는 `add_one`의 함수를 부릅니다. workspace의 맨 위 폴더에서 `cargo build`를 실행하면 빌드될까요? 안 된다면 에러가 나는 파일과 줄을 고르세요.
+  en: |-
+    One folder holds two crates. The `Cargo.toml` at the top ties them into one workspace. `adder` calls a function of `add_one`. Run `cargo build` in the top folder of the workspace: does it build? If not, pick the file and line the error is on.
+files:
+  - path: Cargo.toml
+    code: |
+      [workspace]
+      resolver = "3"
+      members = ["adder", "add_one"]
+  - path: adder/Cargo.toml
+    code: |
+      [package]
+      name = "adder"
+      version = "0.1.0"
+      edition = "2024"
+
+      [dependencies]
+  - path: adder/src/main.rs
+    code: |
+      fn main() {
+          let num = 10;
+          println!("Hello, world! {num} plus one is {}!", add_one::add_one(num));
+      }
+  - path: add_one/Cargo.toml
+    code: |
+      [package]
+      name = "add_one"
+      version = "0.1.0"
+      edition = "2024"
+
+      [dependencies]
+  - path: add_one/src/lib.rs
+    code: |
+      pub fn add_one(x: i32) -> i32 {
+          x + 1
+      }
+test: true
+expect:
+  compiles: false
+  error: E0433
+  file: adder/src/main.rs
+  line: 3
+explain:
+  ko: |-
+    빌드되지 않습니다.
+
+    ```text
+    error[E0433]: cannot find module or crate `add_one` in this scope
+     --> adder/src/main.rs:3:53
+      |
+    3 |     println!("Hello, world! {num} plus one is {}!", add_one::add_one(num));
+      |                                                     ^^^^^^^ use of unresolved module or unlinked crate `add_one`
+    ```
+
+    `add_one`은 바로 옆 폴더에 있고 같은 workspace의 member입니다. 그래도 `adder`에게는 없는 crate입니다. **workspace는 crate들을 함께 빌드할 뿐, 서로를 쓸 수 있게 해 주지 않습니다.** 어떤 crate가 어떤 crate를 쓰는지는 각자의 `Cargo.toml`에 적어야 합니다.
+
+    `adder/Cargo.toml`의 비어 있는 `[dependencies]`에 한 줄이 필요합니다.
+
+    ```toml
+    [dependencies]
+    add_one = { path = "../add_one" }
+    ```
+
+    `path`는 이 `Cargo.toml`이 있는 폴더에서 본 상대 경로입니다. crates.io에서 받는 dependency는 version을 적고, 같은 workspace의 crate는 위치를 적습니다.
+
+    이것이 번거로운 규칙으로 보일 수 있지만, 리뷰하는 사람에게는 지도입니다. member마다 `[dependencies]`를 읽으면 **어느 crate가 어느 crate를 아는지**가 그대로 나옵니다. 여기서는 `adder`가 `add_one`을 알고 그 반대는 아니어야 합니다. 적지 않은 의존 관계는 컴파일러가 허락하지 않으므로, 이 그림은 코드와 어긋날 수 없습니다.
+  en: |-
+    It does not build.
+
+    ```text
+    error[E0433]: cannot find module or crate `add_one` in this scope
+     --> adder/src/main.rs:3:53
+      |
+    3 |     println!("Hello, world! {num} plus one is {}!", add_one::add_one(num));
+      |                                                     ^^^^^^^ use of unresolved module or unlinked crate `add_one`
+    ```
+
+    `add_one` sits in the folder next door and is a member of the same workspace. To `adder` it is still a crate that does not exist. **A workspace only builds crates together; it does not let them use each other.** Which crate uses which has to be written in each one's own `Cargo.toml`.
+
+    The empty `[dependencies]` in `adder/Cargo.toml` needs one line.
+
+    ```toml
+    [dependencies]
+    add_one = { path = "../add_one" }
+    ```
+
+    `path` is a relative path as seen from the folder this `Cargo.toml` is in. A dependency fetched from crates.io states a version; a crate in the same workspace states a location.
+
+    This may look like a fussy rule, but to a reviewer it is a map. Read `[dependencies]` member by member and **which crate knows which** comes straight out. Here `adder` should know `add_one`, and not the other way round. The compiler does not permit a dependency that is not written down, so this picture cannot drift from the code.

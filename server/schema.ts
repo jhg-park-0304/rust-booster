@@ -34,6 +34,8 @@ export const ENTRY_FILE = 'src/main.rs';
 /** Where the one file of a single-file problem goes when it is built by cargo. */
 export const LIB_FILE = 'src/lib.rs';
 export const MANIFEST_FILE = 'Cargo.toml';
+/** Stands in for the file of a test that comes from a documentation comment. */
+export const DOC_TESTS = 'doc-tests';
 
 /** What the learner would type after `cargo test`, e.g. `["add"]` or `["--", "--ignored"]`. */
 const CargoArgs = z.array(z.string().regex(/^[A-Za-z0-9_:=-]+$/)).max(6);
@@ -45,6 +47,10 @@ const CargoArgs = z.array(z.string().regex(/^[A-Za-z0-9_:=-]+$/)).max(6);
 const CommandLine = {
   args: z.array(z.string().min(1).max(80)).max(8).default([]),
   env: z.record(z.string().regex(/^[A-Z][A-Z0-9_]*$/), z.string().max(80)).default({}),
+  /** `cargo run --release`: the program is built with the release profile. */
+  release: z.boolean().optional(),
+  /** `cargo run -p <name>`: the member of a workspace whose program runs. */
+  package: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]*$/).optional(),
 };
 const Command = z.strictObject(CommandLine);
 
@@ -184,7 +190,10 @@ const Tests = z.strictObject({
   expect: z
     .array(
       z.strictObject({
-        /** The file of the test's crate. Only for packages of several files. */
+        /**
+         * The file of the test's crate, or `doc-tests` for an example in a
+         * documentation comment. Only for packages of several files.
+         */
         file: filePath.optional(),
         test: z.string().min(1),
         outcome: z.enum(['pass', 'fail', 'skip']),

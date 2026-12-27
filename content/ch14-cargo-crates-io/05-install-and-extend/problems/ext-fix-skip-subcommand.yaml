@@ -1,0 +1,96 @@
+id: ext-fix-skip-subcommand
+kind: fix
+title:
+  ko: 두 가지로 불리는 프로그램
+  en: A program called two ways
+prompt:
+  ko: |-
+    받은 단어의 개수를 출력하는 `cargo-count`입니다. `cargo-count a b`라고 직접 실행하면 `2`가 나옵니다. 그런데 `cargo count a b c`라고 실행하면 `4`가 나옵니다. cargo가 subcommand 이름 `count`를 첫 인자로 넘기기 때문입니다.
+
+    두 방법 모두에서 맞는 개수가 나오도록 고치세요. 첫 인자가 `count`이면 그것은 세지 않습니다. 오른쪽의 세 실행이 모두 맞아야 합니다.
+  en: |-
+    This is `cargo-count`, which prints how many words it was given. Run directly as `cargo-count a b`, it prints `2`. Run as `cargo count a b c`, it prints `4`, because cargo passes the subcommand name `count` as the first argument.
+
+    Fix it so that the count is right both ways. When the first argument is `count`, it is not counted. All three runs on the right must come out as stated.
+code: |
+  use std::env;
+
+  fn main() {
+      let words: Vec<String> = env::args().skip(1).collect();
+      println!("{}", words.len());
+  }
+starter: {}
+runs:
+  - args: [count, a, b, c]
+    expect:
+      stdout: |
+        3
+      stderr: ""
+      exit: 0
+  - args: [count]
+    expect:
+      stdout: |
+        0
+      stderr: ""
+      exit: 0
+  - args: [a, b]
+    expect:
+      stdout: |
+        2
+      stderr: ""
+      exit: 0
+solution: |
+  use std::env;
+
+  fn main() {
+      let mut words: Vec<String> = env::args().skip(1).collect();
+      if !words.is_empty() && words[0] == "count" {
+          words.remove(0);
+      }
+      println!("{}", words.len());
+  }
+explain:
+  ko: |-
+    ```rust
+    let mut words: Vec<String> = env::args().skip(1).collect();
+    if !words.is_empty() && words[0] == "count" {
+        words.remove(0);
+    }
+    println!("{}", words.len());
+    ```
+
+    프로그램 이름을 건너뛴 뒤, 첫 단어가 subcommand 이름이면 그것도 뺍니다.
+
+    | 실행 | 받은 인자 (프로그램 이름 뒤) | 고치기 전 | 고친 뒤 |
+    |---|---|---|---|
+    | `cargo count a b c` | `count`, `a`, `b`, `c` | 4 | 3 |
+    | `cargo count` | `count` | 1 | 0 |
+    | `cargo-count a b` | `a`, `b` | 2 | 2 |
+
+    `!words.is_empty()`를 먼저 확인하는 것에 유의하세요. 인자가 하나도 없을 때 `words[0]`은 panic합니다. `&&`는 왼쪽이 거짓이면 오른쪽을 계산하지 않습니다. `words.first()`를 써서 `Option`으로 다뤄도 됩니다.
+
+    `skip(2)`로 고치고 싶을 수 있습니다. 그러면 cargo를 거친 실행은 맞지만 직접 실행한 `cargo-count a b`가 `1`이 됩니다. 이 프로그램은 두 가지 방법으로 불릴 수 있으므로 **두 방법을 모두 실행해 본 뒤에** 고쳤다고 말할 수 있습니다.
+
+    이 고친 코드에도 타협이 있습니다. `cargo-count count`라고 직접 실행하면 단어 `count` 하나를 세어 달라는 뜻일 수도 있는데 `0`이 나옵니다. 프로그램은 자기가 어떻게 불렸는지 인자만으로는 구분할 수 없습니다. 그래서 "첫 인자가 자기 subcommand 이름이면 cargo가 넘긴 것으로 본다"는 약속을 정하고, 그 약속을 문서에 적어 둡니다.
+  en: |-
+    ```rust
+    let mut words: Vec<String> = env::args().skip(1).collect();
+    if !words.is_empty() && words[0] == "count" {
+        words.remove(0);
+    }
+    println!("{}", words.len());
+    ```
+
+    After skipping the program name, the first word is dropped as well when it is the subcommand name.
+
+    | Run | Arguments received (after the program name) | Before | After |
+    |---|---|---|---|
+    | `cargo count a b c` | `count`, `a`, `b`, `c` | 4 | 3 |
+    | `cargo count` | `count` | 1 | 0 |
+    | `cargo-count a b` | `a`, `b` | 2 | 2 |
+
+    Note that `!words.is_empty()` is checked first. With no arguments at all, `words[0]` panics. `&&` does not evaluate its right side when the left is false. Using `words.first()` and handling the `Option` works too.
+
+    It is tempting to fix this with `skip(2)`. Then the run through cargo is right, and `cargo-count a b`, run directly, gives `1`. This program can be called two ways, so you can say it is fixed only **after running it both ways.**
+
+    The fixed code has a compromise in it too. Run directly as `cargo-count count`, the request may be to count the one word `count`, and the answer is `0`. A program cannot tell from its arguments alone how it was called. So you settle on an agreement, "when the first argument is my own subcommand name, it came from cargo", and write that agreement down in the documentation.

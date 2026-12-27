@@ -174,6 +174,7 @@ const ko = {
   fixRunsGoal: '아래 명령마다 프로그램이 이렇게 동작해야 합니다.',
   fixRunsWrong: '컴파일은 되지만 목표와 다르게 동작한 실행이 있습니다.',
   sandboxArgs: 'cargo run -- 뒤에 붙일 인자',
+  sandboxRelease: '끄면 dev profile로 빌드합니다',
   sandboxLeadCli: '예측이 맞았는지 확인하는 가장 좋은 방법은 코드 한 줄이나 인자를 바꿔 보는 것입니다. 내 컴퓨터의 cargo로 실행됩니다.',
 
   panics: 'panic',
@@ -457,6 +458,7 @@ const en: typeof ko = {
   fixRunsGoal: 'The program must behave like this for each command below.',
   fixRunsWrong: 'It builds, but some runs do not behave as required.',
   sandboxArgs: 'Arguments after cargo run --',
+  sandboxRelease: 'Turn it off to build with the dev profile',
   sandboxLeadCli: 'The best way to check a prediction is to change one line, or the arguments. It runs with cargo on your own computer.',
 
   panics: 'panics',

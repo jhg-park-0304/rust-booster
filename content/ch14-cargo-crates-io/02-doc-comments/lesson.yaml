@@ -1,0 +1,15 @@
+id: ch14-doc-comments
+title:
+  ko: 문서 주석과 doc test
+  en: Documentation comments and doc tests
+book:
+  section: "14.2"
+  url: https://doc.rust-lang.org/book/ch14-02-publishing-to-crates-io.html
+probes:
+  - doc-probe-stale-example
+problems:
+  - doc-compile-docstring-position
+  - doc-compile-inner-after-item
+  - doc-tests-outside-view
+  - doc-tests-fence-annotations
+  - doc-fix-update-docs

@@ -346,6 +346,7 @@ export function createApp({ content, facts, ports }: AppDeps): Hono {
           .object({
             args: z.array(z.string().max(200)).max(16),
             env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().max(200)),
+            release: z.boolean().optional(),
           })
           .optional(),
       }),
