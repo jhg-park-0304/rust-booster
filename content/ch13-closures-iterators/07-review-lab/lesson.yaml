@@ -1,0 +1,14 @@
+id: ch13-review-lab
+title:
+  ko: 리뷰 실습
+  en: Review lab
+kind: lab
+book:
+  section: "13"
+  url: https://doc.rust-lang.org/book/ch13-00-functional-features.html
+problems:
+  - ilab-compare-notify
+  - ilab-compare-first-affordable
+  - ilab-review-summary
+  - ilab-design-retry-bound
+  - ilab-design-search-return

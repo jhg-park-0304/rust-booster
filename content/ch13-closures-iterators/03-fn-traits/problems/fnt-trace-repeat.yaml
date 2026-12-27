@@ -1,0 +1,87 @@
+id: fnt-trace-repeat
+kind: trace
+title:
+  ko: 세 번 불리는 closure
+  en: A closure called three times
+prompt:
+  ko: |-
+    `repeat`는 넘겨받은 closure를 `times`번 부릅니다. `main`이 넘긴 closure는 `n`과 `log`를 바꿉니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    `repeat` calls the closure it is given `times` times. The closure `main` passes changes `n` and `log`. Write this program's output.
+notes:
+  ko: |-
+    - `impl FnMut()`는 "인자를 받지 않고, 여러 번 부를 수 있으며, capture한 값을 바꿀 수 있는 closure"를 받는다는 뜻입니다.
+  en: |-
+    - `impl FnMut()` means the function takes "a closure with no arguments that can be called many times and may change the values it captured".
+code: |
+  fn repeat(times: u32, mut action: impl FnMut()) {
+      for _ in 0..times {
+          action();
+      }
+  }
+
+  fn main() {
+      let mut log = Vec::new();
+      let mut n = 0;
+
+      repeat(3, || {
+          n += 2;
+          log.push(n);
+      });
+
+      println!("{n} {log:?}");
+  }
+expect:
+  stdout: |
+    6 [2, 4, 6]
+explain:
+  ko: |-
+    ```text
+    6 [2, 4, 6]
+    ```
+
+    closure는 `n`과 `log`를 `&mut`로 capture합니다. `repeat` 안에서 세 번 불리고, 부를 때마다 **`main`의 `n`과 `log`가** 바뀝니다. 호출 사이에 상태가 이어집니다.
+
+    | 호출 | `n` | `log` |
+    |---|---|---|
+    | 1 | 2 | `[2]` |
+    | 2 | 4 | `[2, 4]` |
+    | 3 | 6 | `[2, 4, 6]` |
+
+    `repeat`는 `n`이나 `log`를 모릅니다. parameter는 `times`와 `action`뿐입니다. closure가 두 변수의 `&mut`을 안에 넣어서 들고 들어갔고, `repeat`는 그것을 부르기만 했습니다.
+
+    `repeat(...)`가 끝나면 closure가 사라지고 빌림도 끝납니다. 그래서 16번 줄에서 `main`이 `n`과 `log`를 다시 읽을 수 있습니다.
+
+    signature의 두 부분이 이 동작을 허락합니다.
+
+    | 부분 | 뜻 |
+    |---|---|
+    | `impl FnMut()` | 값을 바꾸는 closure를 받는다 |
+    | `mut action` | `repeat` 안에서 그 closure를 부른다. 부르는 일이 closure의 상태를 바꿀 수 있으므로 `mut`이 필요하다 |
+
+    bound가 `impl Fn()`이었다면 이 closure는 넘길 수 없습니다. `impl FnOnce()`였다면 `repeat`의 loop가 두 번째 호출에서 컴파일되지 않습니다.
+  en: |-
+    ```text
+    6 [2, 4, 6]
+    ```
+
+    The closure captures `n` and `log` by `&mut`. It is called three times inside `repeat`, and every call changes **`main`'s `n` and `log`.** State carries over from one call to the next.
+
+    | Call | `n` | `log` |
+    |---|---|---|
+    | 1 | 2 | `[2]` |
+    | 2 | 4 | `[2, 4]` |
+    | 3 | 6 | `[2, 4, 6]` |
+
+    `repeat` knows nothing of `n` or `log`. Its parameters are `times` and `action`. The closure carried the two `&mut`s in with it, and `repeat` only called it.
+
+    When `repeat(...)` ends, the closure is gone and the borrows end. That is why `main` can read `n` and `log` again on line 16.
+
+    Two parts of the signature allow this.
+
+    | Part | Meaning |
+    |---|---|
+    | `impl FnMut()` | accepts a closure that changes values |
+    | `mut action` | `repeat` calls that closure. Calling may change the closure's state, so `mut` is needed |
+
+    With a bound of `impl Fn()`, this closure could not be passed. With `impl FnOnce()`, the loop in `repeat` would not compile at its second call.

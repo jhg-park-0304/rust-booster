@@ -1,0 +1,88 @@
+id: clo-compile-two-types
+kind: compile
+title:
+  ko: 두 가지 타입으로 부른 closure
+  en: A closure called with two types
+prompt:
+  ko: |-
+    `show`는 받은 값을 그대로 돌려주는 closure입니다. parameter에 타입을 적지 않았습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `show` is a closure that returns what it is given. Its parameter has no type annotation. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn main() {
+      let show = |x| x;
+
+      let name = show(String::from("Ferris"));
+      let count = show(3);
+
+      println!("{name} {count}");
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 5
+explain:
+  ko: |-
+    컴파일되지 않습니다. 5번 줄에서 `E0308`입니다.
+
+    ```text
+    error[E0308]: mismatched types
+     --> src/main.rs:5:22
+      |
+    5 |     let count = show(3);
+      |                 ---- ^ expected `String`, found integer
+    ```
+
+    타입을 적지 않은 closure는 "어떤 타입이든 받는다"는 뜻이 아닙니다. "컴파일러가 하나를 추론한다"는 뜻입니다.
+
+    | 줄 | 컴파일러가 아는 것 |
+    |---|---|
+    | 2 | `x`의 타입을 아직 모른다 |
+    | 4 | `String`으로 불렸다. `x`는 `String`, return type도 `String`으로 **정해진다** |
+    | 5 | 정수로 불렀다. `String`이 와야 한다 |
+
+    에러 메시지의 note도 이 순서를 말해 줍니다. `expected because the closure was earlier called with an argument of type String`.
+
+    여러 타입에 대해 동작하는 코드가 필요하면 10장의 generic 함수를 씁니다.
+
+    ```rust
+    fn show<T>(x: T) -> T {
+        x
+    }
+    ```
+
+    generic 함수는 호출하는 타입마다 따로 만들어집니다. closure는 값 하나이고 타입도 하나입니다.
+
+    Python의 `lambda x: x`는 무엇으로 불러도 됩니다. Rust의 `|x| x`가 그것과 똑같이 생겨서 같은 것으로 읽기 쉽습니다.
+  en: |-
+    It does not compile. `E0308` on line 5.
+
+    ```text
+    error[E0308]: mismatched types
+     --> src/main.rs:5:22
+      |
+    5 |     let count = show(3);
+      |                 ---- ^ expected `String`, found integer
+    ```
+
+    A closure with no type annotation does not mean "accepts any type". It means "the compiler infers one".
+
+    | Line | What the compiler knows |
+    |---|---|
+    | 2 | the type of `x` is not known yet |
+    | 4 | called with a `String`. `x` **becomes** `String`, and so does the return type |
+    | 5 | called with an integer. A `String` is required |
+
+    The note in the error message tells the same order: `expected because the closure was earlier called with an argument of type String`.
+
+    Code that works for several types is a generic function, from chapter 10.
+
+    ```rust
+    fn show<T>(x: T) -> T {
+        x
+    }
+    ```
+
+    A generic function is built separately for every type it is called with. A closure is one value and has one type.
+
+    Python's `lambda x: x` can be called with anything. Rust's `|x| x` looks just like it, which makes it easy to read as the same thing.

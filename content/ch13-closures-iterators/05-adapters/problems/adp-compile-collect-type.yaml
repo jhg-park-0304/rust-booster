@@ -1,0 +1,113 @@
+id: adp-compile-collect-type
+kind: compile
+title:
+  ko: collect의 결과를 받는 변수
+  en: The variable that receives collect
+prompt:
+  ko: |-
+    각 항목에 1을 더한 값을 모아 `v2`에 담습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    Each item plus 1 is gathered into `v2`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn main() {
+      let v1 = vec![1, 2, 3];
+
+      let v2 = v1.iter().map(|x| x + 1).collect();
+
+      println!("{v2:?}");
+  }
+expect:
+  compiles: false
+  error: E0283
+  line: 4
+explain:
+  ko: |-
+    컴파일되지 않습니다. 4번 줄에서 `E0283`입니다.
+
+    ```text
+    error[E0283]: type annotations needed
+     --> src/main.rs:4:9
+      |
+    4 |     let v2 = v1.iter().map(|x| x + 1).collect();
+      |         ^^                            ------- type must be known at this point
+      |
+      = note: the type must implement `FromIterator<i32>`
+    help: consider giving `v2` an explicit type
+      |
+    4 |     let v2: Vec<_> = v1.iter().map(|x| x + 1).collect();
+      |           ++++++++
+    ```
+
+    `Vec`에서 출발했으니 `Vec`이 나올 것 같지만, `collect`는 그렇게 정해져 있지 않습니다. signature를 보면 돌려주는 타입 `B`가 generic입니다.
+
+    ```rust
+    fn collect<B: FromIterator<Self::Item>>(self) -> B
+    ```
+
+    "`i32`의 iterator로 만들 수 있는 타입이면 무엇이든"입니다. 후보가 여럿입니다.
+
+    ```rust
+    let a: Vec<i32> = v1.iter().map(|x| x + 1).collect();
+    let b: HashSet<i32> = v1.iter().map(|x| x + 1).collect();
+    let c: VecDeque<i32> = v1.iter().map(|x| x + 1).collect();
+    ```
+
+    iterator는 자기가 어떤 collection에서 왔는지 모릅니다. 항목을 하나씩 내줄 뿐입니다. 무엇으로 모을지는 받는 쪽이 정하고, 6번 줄의 `{v2:?}`는 그것을 정하는 데 도움이 되지 않습니다.
+
+    쓰는 방법은 둘입니다.
+
+    | | 코드 |
+    |---|---|
+    | 변수에 타입을 쓴다 | `let v2: Vec<i32> = ....collect();` |
+    | `collect`에 타입을 쓴다 | `let v2 = ....collect::<Vec<i32>>();` |
+
+    항목의 타입은 컴파일러가 알고 있으므로 `Vec<_>`라고 써도 됩니다. rustc의 help가 그렇게 제안합니다. `_`는 "이 자리는 추론해 달라"는 뜻입니다.
+
+    함수의 반환값으로 바로 쓸 때는 따로 적지 않아도 됩니다. `fn f(...) -> Vec<i32> { ....collect() }`에서는 반환 타입이 목적지를 정합니다.
+
+    Python은 `list(it)`, `set(it)`처럼 함수 이름으로 목적지를 고릅니다. Rust는 method가 하나이고 타입으로 고릅니다.
+  en: |-
+    It does not compile. `E0283` on line 4.
+
+    ```text
+    error[E0283]: type annotations needed
+     --> src/main.rs:4:9
+      |
+    4 |     let v2 = v1.iter().map(|x| x + 1).collect();
+      |         ^^                            ------- type must be known at this point
+      |
+      = note: the type must implement `FromIterator<i32>`
+    help: consider giving `v2` an explicit type
+      |
+    4 |     let v2: Vec<_> = v1.iter().map(|x| x + 1).collect();
+      |           ++++++++
+    ```
+
+    It started from a `Vec`, so a `Vec` seems the obvious result, but `collect` is not fixed that way. In its signature the returned type `B` is generic.
+
+    ```rust
+    fn collect<B: FromIterator<Self::Item>>(self) -> B
+    ```
+
+    That reads "any type that can be built from an iterator of `i32`". There are several candidates.
+
+    ```rust
+    let a: Vec<i32> = v1.iter().map(|x| x + 1).collect();
+    let b: HashSet<i32> = v1.iter().map(|x| x + 1).collect();
+    let c: VecDeque<i32> = v1.iter().map(|x| x + 1).collect();
+    ```
+
+    An iterator does not know what collection it came from. It only gives out items one by one. What to gather them into is decided by the receiving side, and `{v2:?}` on line 6 does not help decide it.
+
+    There are two ways to write it.
+
+    | | Code |
+    |---|---|
+    | A type on the variable | `let v2: Vec<i32> = ....collect();` |
+    | A type on `collect` | `let v2 = ....collect::<Vec<i32>>();` |
+
+    The compiler knows the item type, so `Vec<_>` is enough. rustc's help suggests exactly that. `_` means "infer this part".
+
+    When the chain is the return value of a function, nothing extra is needed. In `fn f(...) -> Vec<i32> { ....collect() }` the return type decides the destination.
+
+    Python chooses the destination by function name, as in `list(it)` and `set(it)`. Rust has one method and chooses by type.

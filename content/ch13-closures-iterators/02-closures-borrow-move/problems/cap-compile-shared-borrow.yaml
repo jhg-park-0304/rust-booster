@@ -1,0 +1,73 @@
+id: cap-compile-shared-borrow
+kind: compile
+title:
+  ko: 읽기만 하는 closure
+  en: A closure that only reads
+prompt:
+  ko: |-
+    앞 문제와 같은 모양인데, 이번 closure는 `list`를 출력하기만 합니다. closure를 만든 뒤와 부른 뒤에 `main`도 `list`를 출력합니다. 이 코드는 컴파일될까요? 된다면 출력을 쓰세요.
+  en: |-
+    The same shape as the previous problem, but this closure only prints `list`. `main` prints `list` too, after the closure is made and after it is called. Does this code compile? If so, write its output.
+code: |
+  fn main() {
+      let list = vec![1, 2, 3];
+
+      let show = || println!("closure: {list:?}");
+
+      println!("main: {list:?}");
+      show();
+      println!("main: {list:?}");
+  }
+expect:
+  compiles: true
+  stdout: |
+    main: [1, 2, 3]
+    closure: [1, 2, 3]
+    main: [1, 2, 3]
+explain:
+  ko: |-
+    컴파일됩니다.
+
+    ```text
+    main: [1, 2, 3]
+    closure: [1, 2, 3]
+    main: [1, 2, 3]
+    ```
+
+    이 closure의 body는 `list`를 읽기만 합니다. 그래서 closure는 `&list`, 곧 shared reference를 붙잡습니다. shared reference는 동시에 여러 개 있을 수 있으므로, closure가 `list`를 빌리고 있는 6번 줄에서 `main`이 `list`를 읽어도 됩니다.
+
+    앞 문제와 다른 것은 body 하나입니다.
+
+    | body | capture | 정의와 호출 사이에 `list`를 읽기 |
+    |---|---|---|
+    | `println!("closure: {list:?}")` | `&list` | 된다 |
+    | `list.push(7)` | `&mut list` | `E0502` |
+
+    두 closure의 정의는 둘 다 `|| ...` 모양이고, 무엇을 어떻게 빌릴지 적은 곳이 없습니다. Rust는 body를 보고 **필요한 것 가운데 가장 약한 방식**을 고릅니다. 읽기만 하면 `&`로 충분하므로 `&`입니다.
+
+    출력의 순서도 확인해 두세요. `closure: ...`는 4번 줄이 아니라 7번 줄에서 나옵니다. closure를 정의하는 것으로는 body가 실행되지 않습니다.
+
+    여기에도 제한은 하나 있습니다. closure가 `&list`를 들고 있는 동안에는 `main`이 `list`를 **바꿀** 수 없습니다. 6번 줄이 `list.push(4)`였다면 `E0502`입니다(그리고 `list`가 `mut`이어야 합니다).
+  en: |-
+    It compiles.
+
+    ```text
+    main: [1, 2, 3]
+    closure: [1, 2, 3]
+    main: [1, 2, 3]
+    ```
+
+    The body of this closure only reads `list`. So the closure captures `&list`, a shared reference. Any number of shared references can exist at once, so `main` may read `list` on line 6 while the closure is borrowing it.
+
+    What differs from the previous problem is the body alone.
+
+    | Body | Capture | Reading `list` between definition and call |
+    |---|---|---|
+    | `println!("closure: {list:?}")` | `&list` | allowed |
+    | `list.push(7)` | `&mut list` | `E0502` |
+
+    Both definitions have the shape `|| ...`, and neither says anywhere what is borrowed or how. Rust looks at the body and picks **the weakest way that is enough.** For reading, `&` is enough, so it is `&`.
+
+    Check the order of the output too. `closure: ...` comes from line 7, not line 4. Defining a closure does not run its body.
+
+    One restriction applies here as well. While the closure holds `&list`, `main` cannot **change** `list`. Had line 6 been `list.push(4)`, it would be `E0502` (and `list` would have to be `mut`).

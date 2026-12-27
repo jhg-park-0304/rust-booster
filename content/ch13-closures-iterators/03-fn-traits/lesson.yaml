@@ -1,0 +1,15 @@
+id: ch13-fn-traits
+title:
+  ko: FnOnce, FnMut, Fn
+  en: FnOnce, FnMut, Fn
+book:
+  section: "13.1"
+  url: https://doc.rust-lang.org/book/ch13-01-closures.html#moving-captured-values-out-of-closures
+probes:
+  - fnt-probe-push-label
+problems:
+  - fnt-trace-repeat
+  - fnt-compile-call-twice
+  - fnt-compile-fn-bound
+  - fnt-compile-once-accepts
+  - fnt-fix-for-each-word

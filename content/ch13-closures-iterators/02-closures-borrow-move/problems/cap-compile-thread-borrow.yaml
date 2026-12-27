@@ -1,0 +1,92 @@
+id: cap-compile-thread-borrow
+kind: compile
+title:
+  ko: 새 thread에 넘기는 closure
+  en: A closure handed to a new thread
+prompt:
+  ko: |-
+    `list`를 출력하는 일을 새 thread에 맡깁니다. closure는 `list`를 읽기만 합니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    Printing `list` is given to a new thread. The closure only reads `list`. Does this code compile? If not, pick the line rustc points at.
+notes:
+  ko: |-
+    - `thread::spawn(closure)`는 새 thread를 만들고 그 thread에서 closure를 실행합니다. thread는 16장에서 다룹니다.
+    - `handle.join()`은 그 thread가 끝날 때까지 기다립니다.
+  en: |-
+    - `thread::spawn(closure)` creates a new thread and runs the closure on it. Threads are covered in chapter 16.
+    - `handle.join()` waits until that thread finishes.
+code: |
+  use std::thread;
+
+  fn main() {
+      let list = vec![1, 2, 3];
+
+      let handle = thread::spawn(|| println!("from thread: {list:?}"));
+
+      handle.join().unwrap();
+  }
+expect:
+  compiles: false
+  error: E0373
+  line: 6
+explain:
+  ko: |-
+    컴파일되지 않습니다. 6번 줄에서 `E0373`입니다.
+
+    ```text
+    error[E0373]: closure may outlive the current function, but it borrows `list`, which is owned by the current function
+     --> src/main.rs:6:32
+      |
+    6 |     let handle = thread::spawn(|| println!("from thread: {list:?}"));
+      |                                ^^                         ---- `list` is borrowed here
+      |                                |
+      |                                may outlive borrowed value `list`
+    ...
+    help: to force the closure to take ownership of `list` (and any other referenced variables), use the `move` keyword
+    ```
+
+    body가 읽기만 하므로 closure는 `&list`를 빌립니다. 같은 함수 안에서 부르는 closure라면 그것으로 충분했습니다. 여기서는 closure가 **다른 thread에서** 실행됩니다.
+
+    새 thread가 언제 끝날지는 컴파일러가 알 수 없습니다. `main`이 먼저 끝나서 `list`가 drop된 뒤에도 thread가 돌고 있다면, closure가 가진 `&list`는 사라진 값을 가리킵니다. 그래서 `thread::spawn`은 넘겨받는 closure가 빌린 것을 들고 있지 않을 것을 요구합니다.
+
+    이 코드는 8번 줄에서 `join`으로 thread를 기다리므로 실제로는 `list`가 먼저 사라지지 않습니다. 컴파일러는 그것을 근거로 삼지 않습니다. `thread::spawn`의 signature만 봅니다.
+
+    고치는 방법은 rustc의 제안대로 `move`입니다.
+
+    ```rust
+    let handle = thread::spawn(move || println!("from thread: {list:?}"));
+    ```
+
+    `list`의 ownership이 closure로 옮겨지고, closure와 함께 새 thread로 갑니다. 이제 closure는 빌린 것이 없고, `list`는 thread가 끝날 때 drop됩니다.
+
+    두 문제 앞에서는 `move`가 필요 없는 자리에 있어서 문제였습니다. `move`가 필요한 것은 이런 경우입니다. **closure가 자기를 만든 함수보다 오래 살 수 있을 때.**
+  en: |-
+    It does not compile. `E0373` on line 6.
+
+    ```text
+    error[E0373]: closure may outlive the current function, but it borrows `list`, which is owned by the current function
+     --> src/main.rs:6:32
+      |
+    6 |     let handle = thread::spawn(|| println!("from thread: {list:?}"));
+      |                                ^^                         ---- `list` is borrowed here
+      |                                |
+      |                                may outlive borrowed value `list`
+    ...
+    help: to force the closure to take ownership of `list` (and any other referenced variables), use the `move` keyword
+    ```
+
+    The body only reads, so the closure borrows `&list`. For a closure called inside the same function, that was enough. Here the closure runs **on another thread.**
+
+    The compiler cannot know when the new thread will finish. If `main` ended first and `list` were dropped while the thread was still running, the closure's `&list` would point at a value that is gone. So `thread::spawn` requires that the closure it is given holds nothing borrowed.
+
+    This code waits for the thread with `join` on line 8, so in fact `list` does not go away first. The compiler does not reason from that. It looks only at the signature of `thread::spawn`.
+
+    The fix is `move`, as rustc suggests.
+
+    ```rust
+    let handle = thread::spawn(move || println!("from thread: {list:?}"));
+    ```
+
+    Ownership of `list` goes into the closure, and travels with the closure to the new thread. Now the closure has borrowed nothing, and `list` is dropped when the thread ends.
+
+    Two problems back, `move` was a problem because it sat where it was not needed. This is the kind of case that needs it: **when the closure may live longer than the function that made it.**

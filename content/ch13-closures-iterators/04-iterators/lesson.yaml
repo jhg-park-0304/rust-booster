@@ -1,0 +1,15 @@
+id: ch13-iterators
+title:
+  ko: Iterator와 next
+  en: Iterators and next
+book:
+  section: "13.2"
+  url: https://doc.rust-lang.org/book/ch13-02-iterators.html
+probes:
+  - iter-probe-next-state
+problems:
+  - iter-compile-next-needs-mut
+  - iter-compile-yields-refs
+  - iter-compile-sum-consumes
+  - iter-tests-next
+  - iter-fix-in-place

@@ -1,0 +1,134 @@
+id: iop-tests-take-while
+kind: tests
+title:
+  ko: chain으로 다시 쓴 search
+  en: search rewritten as a chain
+prompt:
+  ko: |-
+    `for` loop로 쓰여 있던 `search`를 iterator chain으로 다시 썼습니다. 테스트는 넷입니다. `cargo test`를 실행하면 각 테스트가 통과하는지 실패하는지 고르세요.
+  en: |-
+    `search`, which was written with a `for` loop, has been rewritten as an iterator chain. There are four tests. Decide whether each passes or fails under `cargo test`.
+notes:
+  ko: |-
+    - `take_while(p)`는 표준 library의 adapter입니다. 항목을 앞에서부터 내주다가, `p`가 처음으로 `false`를 돌려주면 거기서 **끝냅니다.** 그 뒤의 항목은 보지 않습니다.
+  en: |-
+    - `take_while(p)` is an adapter in the standard library. It gives out items from the front, and the first time `p` returns `false` it **ends** there. It does not look at the items after that.
+code: |
+  pub fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
+      contents
+          .lines()
+          .take_while(|line| line.contains(query))
+          .collect()
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      #[test]
+      fn first_line_matches() {
+          let contents = "duct tape\nscissors\nglue";
+
+          assert_eq!(search("duct", contents), vec!["duct tape"]);
+      }
+
+      #[test]
+      fn one_result() {
+          let contents = "\
+  Rust:
+  safe, fast, productive.
+  Pick three.";
+
+          assert_eq!(search("duct", contents), vec!["safe, fast, productive."]);
+      }
+
+      #[test]
+      fn no_result() {
+          let contents = "duct tape\nscissors\nglue";
+
+          assert_eq!(search("hammer", contents), Vec::<&str>::new());
+      }
+
+      #[test]
+      fn every_line_matches() {
+          let contents = "duct tape\nair duct";
+
+          assert_eq!(search("duct", contents), vec!["duct tape", "air duct"]);
+      }
+  }
+expect:
+  - test: tests::first_line_matches
+    outcome: pass
+  - test: tests::one_result
+    outcome: fail
+  - test: tests::no_result
+    outcome: pass
+  - test: tests::every_line_matches
+    outcome: pass
+explain:
+  ko: |-
+    | 테스트 | 결과 | 이유 |
+    |---|---|---|
+    | `first_line_matches` | 통과 | 첫 줄이 일치하고, 둘째 줄에서 멈춘다. 그 뒤에 일치하는 줄이 없다 |
+    | `one_result` | **실패** | 첫 줄 `Rust:`가 일치하지 않아 바로 끝난다 |
+    | `no_result` | 통과 | 첫 줄에서 끝나고 결과는 비어 있다 |
+    | `every_line_matches` | 통과 | 한 번도 `false`가 나오지 않는다 |
+
+    4번 줄이 `filter`가 아니라 `take_while`입니다.
+
+    | adapter | 조건이 `false`인 항목을 만나면 |
+    |---|---|
+    | `filter(p)` | 그 항목을 건너뛰고 **계속한다** |
+    | `take_while(p)` | 거기서 **끝낸다** |
+
+    이 `search`는 "일치하는 줄 전부"를 돌려주지 않습니다. "처음부터 연달아 일치하는 줄들"을 돌려줍니다. `one_result`의 실패 출력이 그것을 보여 줍니다.
+
+    ```text
+    assertion `left == right` failed
+      left: []
+     right: ["safe, fast, productive."]
+    ```
+
+    일치하는 줄은 둘째 줄인데, 첫 줄에서 iterator가 끝나서 거기까지 가지 못했습니다.
+
+    **테스트 넷 중 셋이 통과했습니다.** 그런데 이 함수는 파일 중간에 있는 줄을 하나도 찾지 못합니다. `grep`으로서는 쓸 수 없습니다. 통과한 세 테스트를 보면 이유가 있습니다.
+
+    - `first_line_matches`와 `every_line_matches`는 일치하는 줄이 **맨 앞에** 모여 있습니다. `filter`와 `take_while`이 같은 답을 내는 입력입니다.
+    - `no_result`는 빈 결과를 기대합니다. 일찍 끝내는 구현에게 가장 쉬운 테스트입니다.
+
+    두 구현을 가르는 것은 "일치하지 않는 줄 **뒤에** 일치하는 줄이 있는" 입력 하나였습니다. Book의 `one_result` 테스트가 바로 그 모양입니다.
+
+    loop를 chain으로 옮기는 변경을 리뷰할 때는 adapter의 이름을 한 글자씩 읽으세요. `filter`, `take_while`, `skip_while`은 같은 모양의 closure를 받고 같은 타입의 항목을 내줍니다. `skip(n)`과 `take(n)`도 그렇습니다. 서로 바꿔 써도 컴파일되므로 컴파일러는 이 차이를 알려 주지 않습니다.
+  en: |-
+    | Test | Result | Why |
+    |---|---|---|
+    | `first_line_matches` | passes | the first line matches, and it stops at the second. No line after that matches |
+    | `one_result` | **fails** | the first line, `Rust:`, does not match, so it ends at once |
+    | `no_result` | passes | it ends at the first line and the result is empty |
+    | `every_line_matches` | passes | `false` never comes up |
+
+    Line 4 is `take_while`, not `filter`.
+
+    | Adapter | On meeting an item for which the condition is `false` |
+    |---|---|
+    | `filter(p)` | skips that item and **carries on** |
+    | `take_while(p)` | **ends** there |
+
+    This `search` does not return "every matching line". It returns "the lines that match in an unbroken run from the start". The failure output of `one_result` shows it.
+
+    ```text
+    assertion `left == right` failed
+      left: []
+     right: ["safe, fast, productive."]
+    ```
+
+    The matching line is the second, and the iterator ended at the first, so it never got there.
+
+    **Three of the four tests passed.** Yet this function cannot find a single line in the middle of a file. As a `grep` it is useless. The three passing tests show why.
+
+    - `first_line_matches` and `every_line_matches` have their matching lines gathered **at the very front.** They are inputs for which `filter` and `take_while` give the same answer.
+    - `no_result` expects an empty result. It is the easiest test of all for an implementation that ends early.
+
+    The one input that tells the two implementations apart was one where "a matching line comes **after** a non-matching line". The Book's `one_result` test has exactly that shape.
+
+    When reviewing a change that moves a loop into a chain, read the adapter names letter by letter. `filter`, `take_while` and `skip_while` take a closure of the same shape and give items of the same type. So do `skip(n)` and `take(n)`. Swap one for another and the code still compiles, so the compiler does not report the difference.

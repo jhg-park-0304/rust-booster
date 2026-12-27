@@ -1,0 +1,86 @@
+id: iter-probe-next-state
+kind: trace
+title:
+  ko: next를 두 번 부른 뒤
+  en: After two calls to next
+prompt:
+  ko: |-
+    `v.iter()`로 만든 iterator에서 `next()`를 두 번 부르고, 그 iterator를 `collect()`로 `Vec`에 모읍니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    `next()` is called twice on the iterator made by `v.iter()`, and then that iterator is gathered into a `Vec` with `collect()`. Write this program's output.
+notes:
+  ko: |-
+    - `v.iter()`는 `v`의 항목을 차례로 내주는 **iterator**를 만듭니다. `v`는 그대로 있습니다.
+    - `it.next()`는 다음 항목을 `Some(...)`에 담아 돌려줍니다. 더 없으면 `None`입니다.
+    - `it.collect()`는 iterator에 남은 항목을 모두 꺼내 collection으로 만듭니다. 어떤 collection인지는 왼쪽의 타입 `Vec<&i32>`가 정합니다.
+  en: |-
+    - `v.iter()` makes an **iterator** that gives out the items of `v` one after another. `v` stays as it is.
+    - `it.next()` returns the next item wrapped in `Some(...)`, or `None` when there are no more.
+    - `it.collect()` takes every item left in the iterator and builds a collection. Which collection is decided by the type on the left, `Vec<&i32>`.
+code: |
+  fn main() {
+      let v = vec![10, 20, 30];
+      let mut it = v.iter();
+
+      println!("{:?}", it.next());
+      println!("{:?}", it.next());
+
+      let rest: Vec<&i32> = it.collect();
+      println!("{rest:?}");
+      println!("{v:?}");
+  }
+expect:
+  stdout: |
+    Some(10)
+    Some(20)
+    [30]
+    [10, 20, 30]
+explain:
+  ko: |-
+    ```text
+    Some(10)
+    Some(20)
+    [30]
+    [10, 20, 30]
+    ```
+
+    iterator는 **어디까지 내줬는지**를 기억하는 값입니다. `next()`는 항목 하나를 내주고 그 위치를 한 칸 옮깁니다.
+
+    | 줄 | 한 일 | `it`이 가리키는 곳 |
+    |---|---|---|
+    | 3 | `v.iter()` | 10 앞 |
+    | 5 | `next()`가 `Some(&10)`을 준다 | 20 앞 |
+    | 6 | `next()`가 `Some(&20)`을 준다 | 30 앞 |
+    | 8 | `collect()`가 남은 것을 모두 꺼낸다 | 끝 |
+
+    8번 줄의 `collect()`는 처음부터 다시 시작하지 않습니다. `it`이 가리키던 곳에서 이어 갑니다. 그래서 `rest`는 `[30]`입니다.
+
+    `v`는 바뀌지 않았습니다. `iter()`는 `v`를 빌려서 항목의 **reference**를 내줍니다. 5번 줄에서 꺼낸 것도 `10`이 아니라 `&10`입니다. `{:?}`가 reference를 따라가 값을 출력하므로 `Some(10)`으로 보일 뿐입니다. `rest`의 타입이 `Vec<&i32>`인 것이 그 흔적입니다.
+
+    3번 줄의 `mut`은 `next()` 때문에 필요합니다. `next`는 iterator 안의 위치를 바꾸므로 `&mut self`를 받습니다.
+
+    Python의 `it = iter(v)`, `next(it)`, `list(it)`과 똑같이 동작합니다. `list(it)`도 남은 것만 모읍니다.
+  en: |-
+    ```text
+    Some(10)
+    Some(20)
+    [30]
+    [10, 20, 30]
+    ```
+
+    An iterator is a value that remembers **how far it has given out.** `next()` gives one item and moves that position on by one.
+
+    | Line | What happens | Where `it` points |
+    |---|---|---|
+    | 3 | `v.iter()` | before 10 |
+    | 5 | `next()` gives `Some(&10)` | before 20 |
+    | 6 | `next()` gives `Some(&20)` | before 30 |
+    | 8 | `collect()` takes everything left | the end |
+
+    `collect()` on line 8 does not start over. It carries on from where `it` was pointing. So `rest` is `[30]`.
+
+    `v` has not changed. `iter()` borrows `v` and gives out **references** to its items. What line 5 takes out is `&10`, not `10`. It only looks like `Some(10)` because `{:?}` follows the reference and prints the value. The type of `rest`, `Vec<&i32>`, is the trace of that.
+
+    The `mut` on line 3 is there for `next()`. `next` changes the position inside the iterator, so it takes `&mut self`.
+
+    This behaves exactly like Python's `it = iter(v)`, `next(it)`, `list(it)`. `list(it)` gathers only what is left, too.

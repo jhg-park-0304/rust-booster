@@ -1,0 +1,120 @@
+id: iter-fix-in-place
+kind: fix
+title:
+  ko: 제자리에서 값 바꾸기
+  en: Changing values in place
+prompt:
+  ko: |-
+    모든 가격에 10을 더하려고 합니다. 컴파일되지 않습니다. `Vec`을 새로 만들지 말고 `prices`의 항목을 제자리에서 바꿔서, 컴파일되고 아래 출력이 나오게 하세요.
+  en: |-
+    Every price is to go up by 10. It does not compile. Without building a new `Vec`, change the items of `prices` in place so that the code compiles and prints the output below.
+code: |
+  fn main() {
+      let mut prices = vec![100, 200, 300];
+
+      for price in prices.iter() {
+          *price += 10;
+      }
+
+      let total: i32 = prices.iter().sum();
+      println!("{prices:?} {total}");
+  }
+starter:
+  error: E0594
+expect:
+  stdout: |
+    [110, 210, 310] 630
+solution: |
+  fn main() {
+      let mut prices = vec![100, 200, 300];
+
+      for price in prices.iter_mut() {
+          *price += 10;
+      }
+
+      let total: i32 = prices.iter().sum();
+      println!("{prices:?} {total}");
+  }
+require:
+  - pattern: 'vec!\[100, 200, 300\]'
+    message:
+      ko: "처음 값 `vec![100, 200, 300]`은 그대로 두세요."
+      en: "Keep the initial values `vec![100, 200, 300]`."
+forbid:
+  - pattern: '\.collect\('
+    message:
+      ko: "새 `Vec`을 만들지 말고 `prices`의 항목을 제자리에서 바꾸세요."
+      en: "Do not build a new `Vec`. Change the items of `prices` in place."
+explain:
+  ko: |-
+    ```rust
+    for price in prices.iter_mut() {
+        *price += 10;
+    }
+    ```
+
+    원래 코드의 에러는 고칠 곳을 직접 알려 줍니다.
+
+    ```text
+    error[E0594]: cannot assign to `*price`, which is behind a `&` reference
+     --> src/main.rs:5:9
+      |
+    4 |     for price in prices.iter() {
+      |                  -------------
+      |                  |      |
+      |                  |      help: use mutable method: `iter_mut()`
+      |                  this iterator yields `&` references
+    5 |         *price += 10;
+      |         ^^^^^^^^^^^^ `price` is a `&` reference, so it cannot be written to
+    ```
+
+    `iter()`가 내주는 `price`는 `&i32`입니다. shared reference 너머의 값은 바꿀 수 없습니다. `prices`가 `let mut`이어도 마찬가지입니다. `mut`은 `Vec`을 바꿀 수 있다는 뜻이고, 어떤 reference를 받을지는 iterator를 만드는 method가 정합니다.
+
+    | method | `price`의 타입 | `*price += 10` |
+    |---|---|---|
+    | `prices.iter()` | `&i32` | `E0594` |
+    | `prices.iter_mut()` | `&mut i32` | 된다 |
+
+    `for price in &mut prices`라고 써도 같습니다. `&mut prices`에 대한 `for`가 `iter_mut()`을 부릅니다.
+
+    loop가 끝나면 `iter_mut()`의 빌림이 끝나고, 8번 줄에서 `prices.iter()`로 다시 읽을 수 있습니다.
+
+    원래 코드에는 경고도 하나 있었습니다. `variable does not need to be mutable`. `iter()`만 쓰는 동안에는 `prices`를 바꾸는 코드가 없어서 `mut`이 쓸모없다는 뜻입니다. `iter_mut()`으로 고치면 `mut`이 필요해지고 경고도 사라집니다.
+
+    Python에서 `for price in prices: price += 10`은 에러 없이 실행되고 list는 그대로입니다. loop 변수에 새 값을 묶을 뿐이기 때문입니다. Rust의 `iter()` 버전이 컴파일되지 않는 것은 같은 실수를 막아 줍니다.
+  en: |-
+    ```rust
+    for price in prices.iter_mut() {
+        *price += 10;
+    }
+    ```
+
+    The error in the original code says directly what to change.
+
+    ```text
+    error[E0594]: cannot assign to `*price`, which is behind a `&` reference
+     --> src/main.rs:5:9
+      |
+    4 |     for price in prices.iter() {
+      |                  -------------
+      |                  |      |
+      |                  |      help: use mutable method: `iter_mut()`
+      |                  this iterator yields `&` references
+    5 |         *price += 10;
+      |         ^^^^^^^^^^^^ `price` is a `&` reference, so it cannot be written to
+    ```
+
+    The `price` that `iter()` gives out is an `&i32`. A value behind a shared reference cannot be changed, and `prices` being `let mut` makes no difference. `mut` means the `Vec` may be changed. Which kind of reference you get is decided by the method that makes the iterator.
+
+    | Method | Type of `price` | `*price += 10` |
+    |---|---|---|
+    | `prices.iter()` | `&i32` | `E0594` |
+    | `prices.iter_mut()` | `&mut i32` | allowed |
+
+    `for price in &mut prices` is the same. A `for` over `&mut prices` calls `iter_mut()`.
+
+    When the loop ends, the borrow of `iter_mut()` ends, and line 8 can read again with `prices.iter()`.
+
+    The original code also had a warning: `variable does not need to be mutable`. While only `iter()` was used, nothing changed `prices`, so the `mut` was useless. With `iter_mut()` the `mut` becomes necessary and the warning goes away.
+
+    In Python, `for price in prices: price += 10` runs with no error and leaves the list as it was, because it only binds a new value to the loop variable. That the `iter()` version does not compile in Rust stops the same mistake.

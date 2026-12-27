@@ -1,0 +1,88 @@
+id: adp-trace-next-twice
+kind: trace
+title:
+  ko: 두 개만 꺼내기
+  en: Taking only two
+prompt:
+  ko: |-
+    항목이 넷인 `Vec`에 `map`을 걸고, `next()`를 두 번만 부릅니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    A `map` is put on a `Vec` of four items, and `next()` is called only twice. Write this program's output.
+code: |
+  fn main() {
+      let v = vec![1, 2, 3, 4];
+
+      let mut squares = v.iter().map(|x| {
+          println!("squaring {x}");
+          x * x
+      });
+
+      let first = squares.next();
+      let second = squares.next();
+
+      println!("{first:?} {second:?}");
+  }
+expect:
+  stdout: |
+    squaring 1
+    squaring 2
+    Some(1) Some(4)
+explain:
+  ko: |-
+    ```text
+    squaring 1
+    squaring 2
+    Some(1) Some(4)
+    ```
+
+    `squaring 3`과 `squaring 4`는 나오지 않습니다. closure는 **요청받은 만큼만** 실행됩니다.
+
+    `squares.next()` 한 번은 `v.iter()`에서 항목 하나를 꺼내 closure에 한 번 넣습니다. 두 번 불렀으므로 closure도 두 번 실행됩니다. 3과 4는 아무도 요구하지 않았고, `main`이 끝날 때 `squares`는 그대로 버려집니다.
+
+    이것이 lazy한 iterator의 실용적인 이득입니다. 다음 코드는 조건에 맞는 첫 항목을 찾으면 거기서 멈춥니다.
+
+    ```rust
+    let first_big = v.iter().map(|x| expensive(x)).find(|y| *y > 100);
+    ```
+
+    `expensive`는 답이 나올 때까지만 호출됩니다. `Vec`에 항목이 백만 개 있어도 셋째에서 답이 나오면 세 번입니다. `take(10)`도 같습니다.
+
+    반대로 먼저 전부 계산해 두는 코드는 이 이득을 버립니다.
+
+    ```rust
+    let all: Vec<u64> = v.iter().map(|x| expensive(x)).collect();   // 백만 번
+    let first_big = all.iter().find(|y| **y > 100);
+    ```
+
+    리뷰에서 `collect()`로 만든 `Vec`이 바로 다음 줄에서 일부만 쓰이면, 그 `collect`가 필요한지 물어볼 만합니다.
+
+    4번 줄의 `mut`도 확인하세요. `map`이 돌려준 것도 iterator이고, `next`를 직접 부르려면 `mut`이 필요합니다.
+  en: |-
+    ```text
+    squaring 1
+    squaring 2
+    Some(1) Some(4)
+    ```
+
+    `squaring 3` and `squaring 4` never appear. The closure runs **only as much as is asked for.**
+
+    One `squares.next()` takes one item from `v.iter()` and puts it through the closure once. It was called twice, so the closure ran twice. Nobody asked for 3 and 4, and `squares` is simply thrown away when `main` ends.
+
+    This is the practical gain of lazy iterators. The following code stops as soon as it finds the first item that meets the condition.
+
+    ```rust
+    let first_big = v.iter().map(|x| expensive(x)).find(|y| *y > 100);
+    ```
+
+    `expensive` is called only until the answer turns up. With a million items in the `Vec`, an answer at the third means three calls. `take(10)` is the same.
+
+    Code that computes everything first throws this gain away.
+
+    ```rust
+    let all: Vec<u64> = v.iter().map(|x| expensive(x)).collect();   // a million calls
+    let first_big = all.iter().find(|y| **y > 100);
+    ```
+
+    In a review, when a `Vec` made by `collect()` is only partly used on the very next line, it is worth asking whether that `collect` is needed.
+
+    Check the `mut` on line 4 too. What `map` returns is an iterator as well, and calling `next` on it directly needs `mut`.

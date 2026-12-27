@@ -1,0 +1,94 @@
+id: iop-compile-item-type
+kind: compile
+title:
+  ko: Vec으로 query_of 불러 보기
+  en: Calling query_of with a Vec
+prompt:
+  ko: |-
+    `query_of`는 `String`을 내주는 iterator를 받습니다. 진짜 명령줄 대신 `Vec<String>`으로 불러 보려고 합니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `query_of` takes an iterator that gives `String`s. It is to be called with a `Vec<String>` in place of a real command line. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn query_of(mut args: impl Iterator<Item = String>) -> Option<String> {
+      args.next();
+      args.next()
+  }
+
+  fn main() {
+      let words = vec![String::from("minigrep"), String::from("needle")];
+
+      let query = query_of(words.iter());
+
+      println!("{query:?}");
+  }
+expect:
+  compiles: false
+  error: E0271
+  line: 9
+explain:
+  ko: |-
+    컴파일되지 않습니다. 9번 줄에서 `E0271`입니다.
+
+    ```text
+    error[E0271]: expected `Iter<'_, String>` to be an iterator that yields `String`, but it yields `&String`
+     --> src/main.rs:9:26
+      |
+    9 |     let query = query_of(words.iter());
+      |                 -------- ^^^^^^^^^^^^ expected `String`, found `&String`
+      |                 |
+      |                 required by a bound introduced by this call
+      |
+    note: required by a bound in `query_of`
+     --> src/main.rs:1:37
+      |
+    1 | fn query_of(mut args: impl Iterator<Item = String>) -> Option<String> {
+      |                                     ^^^^^^^^^^^^^ required by this bound in `query_of`
+    ```
+
+    `words.iter()`는 iterator가 맞습니다. 틀린 것은 **항목의 타입**입니다. `iter()`는 `&String`을 내주고, `query_of`는 `Item = String`을 요구합니다.
+
+    `impl Iterator<Item = String>`의 `Item = String`은 장식이 아니고 조건의 일부입니다. "iterator이면 된다"가 아니라 "`String`을 **값으로** 내주는 iterator여야 한다"입니다. 함수 본문이 `next()`의 결과를 `Option<String>`으로 그대로 돌려주므로, 빌린 `&String`으로는 그 약속을 지킬 수 없습니다.
+
+    | 넘기는 것 | 항목 | 컴파일 | `words`는 |
+    |---|---|---|---|
+    | `words.iter()` | `&String` | `E0271` | |
+    | `words.into_iter()` | `String` | 된다 | 옮겨져서 못 쓴다 |
+    | `words.iter().cloned()` | `String` | 된다 | 그대로. 항목이 복사된다 |
+    | `env::args()` | `String` | 된다 | |
+
+    이 signature가 주는 이득이 여기서 보입니다. `query_of`는 명령줄을 모릅니다. `String`을 내주는 것이면 무엇이든 받으므로, 테스트에서 `vec![...].into_iter()`로 원하는 인자 목록을 만들어 넘길 수 있습니다. `env::args()`를 함수 안에서 직접 부르는 코드는 그렇게 테스트할 수 없습니다.
+
+    에러가 난 곳이 9번 줄이라는 점도 보세요. 조건은 1번 줄에 있고, 어긴 것은 부르는 쪽입니다. rustc는 부른 자리를 가리키고 조건이 있는 곳을 note로 덧붙입니다.
+  en: |-
+    It does not compile. `E0271` on line 9.
+
+    ```text
+    error[E0271]: expected `Iter<'_, String>` to be an iterator that yields `String`, but it yields `&String`
+     --> src/main.rs:9:26
+      |
+    9 |     let query = query_of(words.iter());
+      |                 -------- ^^^^^^^^^^^^ expected `String`, found `&String`
+      |                 |
+      |                 required by a bound introduced by this call
+      |
+    note: required by a bound in `query_of`
+     --> src/main.rs:1:37
+      |
+    1 | fn query_of(mut args: impl Iterator<Item = String>) -> Option<String> {
+      |                                     ^^^^^^^^^^^^^ required by this bound in `query_of`
+    ```
+
+    `words.iter()` is an iterator all right. What is wrong is **the item type.** `iter()` gives `&String`, and `query_of` demands `Item = String`.
+
+    The `Item = String` in `impl Iterator<Item = String>` is not decoration. It is part of the condition. Not "any iterator will do", but "an iterator that gives `String`s **by value**". The function body returns the result of `next()` straight out as an `Option<String>`, and a borrowed `&String` cannot keep that promise.
+
+    | What is passed | Item | Compiles? | `words` |
+    |---|---|---|---|
+    | `words.iter()` | `&String` | `E0271` | |
+    | `words.into_iter()` | `String` | yes | moved, unusable |
+    | `words.iter().cloned()` | `String` | yes | untouched. The items are copied |
+    | `env::args()` | `String` | yes | |
+
+    The gain from this signature shows here. `query_of` knows nothing about the command line. It accepts anything that gives `String`s, so a test can build whatever argument list it wants with `vec![...].into_iter()` and pass it in. Code that calls `env::args()` itself inside the function cannot be tested that way.
+
+    Notice also that the error is on line 9. The condition is on line 1, and it is the caller that broke it. rustc points at the call and adds where the condition is as a note.

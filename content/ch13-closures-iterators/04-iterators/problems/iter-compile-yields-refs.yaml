@@ -1,0 +1,83 @@
+id: iter-compile-yields-refs
+kind: compile
+title:
+  ko: iter가 내주는 것
+  en: What iter gives out
+prompt:
+  ko: |-
+    `names`는 `Vec<String>`입니다. 첫 이름을 `Option<String>`으로 받으려고 합니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `names` is a `Vec<String>`. The first name is to be received as an `Option<String>`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn main() {
+      let names = vec![String::from("ferris"), String::from("corro")];
+
+      let first: Option<String> = names.iter().next();
+
+      println!("{first:?}");
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 4
+explain:
+  ko: |-
+    컴파일되지 않습니다. 4번 줄에서 `E0308`입니다.
+
+    ```text
+    error[E0308]: mismatched types
+     --> src/main.rs:4:33
+      |
+    4 |     let first: Option<String> = names.iter().next();
+      |                --------------   ^^^^^^^^^^^^^^^^^^^ expected `Option<String>`, found `Option<&String>`
+    ```
+
+    `iter()`는 collection을 **빌려서** 항목의 reference를 내줍니다. `Vec<String>`의 `iter()`가 주는 항목은 `String`이 아니라 `&String`입니다. `String`은 여전히 `names` 안에 있습니다.
+
+    | method | 항목 | `next()`의 타입 |
+    |---|---|---|
+    | `names.iter()` | `&String` | `Option<&String>` |
+    | `names.iter_mut()` | `&mut String` | `Option<&mut String>` |
+    | `names.into_iter()` | `String` | `Option<String>` |
+
+    고치는 방법은 무엇이 필요한지에 따라 셋입니다.
+
+    | 필요한 것 | 코드 | `names`는 |
+    |---|---|---|
+    | 읽기만 한다 | `let first: Option<&String> = names.iter().next();` | 그대로 |
+    | 내 것으로 갖는다. 원본도 쓴다 | `names.iter().next().cloned()` | 그대로. 첫 이름이 복사된다 |
+    | 내 것으로 갖는다. 원본은 필요 없다 | `names.into_iter().next()` | 옮겨져서 못 쓴다 |
+
+    rustc는 둘째인 `.cloned()`를 제안합니다. 컴파일러는 그 뒤에 `names`를 쓸 계획인지 모르므로 가장 안전한 것을 권합니다. 원본이 필요 없다면 `into_iter()`가 복사 없이 같은 일을 합니다.
+
+    Python에는 이 구별이 없습니다. `next(iter(names))`는 list 안의 그 문자열 객체를 그대로 줍니다. Rust에서는 "빌려 보는가, 가져가는가"를 iterator를 만드는 method의 이름으로 고릅니다.
+  en: |-
+    It does not compile. `E0308` on line 4.
+
+    ```text
+    error[E0308]: mismatched types
+     --> src/main.rs:4:33
+      |
+    4 |     let first: Option<String> = names.iter().next();
+      |                --------------   ^^^^^^^^^^^^^^^^^^^ expected `Option<String>`, found `Option<&String>`
+    ```
+
+    `iter()` **borrows** the collection and gives out references to its items. The items from `iter()` on a `Vec<String>` are `&String`, not `String`. The `String`s are still inside `names`.
+
+    | Method | Item | Type of `next()` |
+    |---|---|---|
+    | `names.iter()` | `&String` | `Option<&String>` |
+    | `names.iter_mut()` | `&mut String` | `Option<&mut String>` |
+    | `names.into_iter()` | `String` | `Option<String>` |
+
+    There are three fixes, depending on what is needed.
+
+    | What is needed | Code | `names` |
+    |---|---|---|
+    | only to read | `let first: Option<&String> = names.iter().next();` | untouched |
+    | to own it, and keep the original | `names.iter().next().cloned()` | untouched. The first name is copied |
+    | to own it, with no need of the original | `names.into_iter().next()` | moved, unusable |
+
+    rustc suggests the second, `.cloned()`. The compiler does not know whether you plan to use `names` afterwards, so it recommends the safest one. If the original is not needed, `into_iter()` does the same job with no copy.
+
+    Python has no such distinction. `next(iter(names))` gives that very string object in the list. In Rust, "look at it borrowed, or take it" is chosen by the name of the method that makes the iterator.

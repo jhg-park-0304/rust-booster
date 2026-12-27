@@ -1,0 +1,16 @@
+id: ch13-adapters
+title:
+  ko: Iterator adapter
+  en: Iterator adapters
+book:
+  section: "13.2"
+  url: https://doc.rust-lang.org/book/ch13-02-iterators.html#methods-that-produce-other-iterators
+probes:
+  - adp-probe-lazy-map
+problems:
+  - adp-trace-interleaved
+  - adp-trace-next-twice
+  - adp-trace-never-consumed
+  - adp-compile-collect-type
+  - adp-compile-filter-ref
+  - adp-fix-orders-over

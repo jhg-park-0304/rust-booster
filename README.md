@@ -8,7 +8,7 @@ When AI writes most of the code, the skill that matters is reviewing it: predict
 
 It is a web app you run on your own machine. Explanations are available in Korean (with Rust terms kept in English) and in English.
 
-> Status: prototype. Chapter 3 (variables, types, functions, control flow), chapter 4 (ownership, borrowing, slices), chapter 5 (structs, derive, methods) and chapter 6 (enums, `Option`, `match`, `if let`) are complete. Chapter 7 (packages, crates, modules) is complete as well, and is read inside real repositories. Chapter 8 (`Vec`, `String`, `HashMap`), chapter 9 (`panic!`, `Result`, `?`), chapter 10 (generics, traits, lifetimes), chapter 11 (tests, run with a real `cargo test`) and chapter 12 (a command line program: arguments, environment variables, stdout, stderr, exit code) are complete too. 337 problems in all. The other chapters are not written yet.
+> Status: prototype. Chapter 3 (variables, types, functions, control flow), chapter 4 (ownership, borrowing, slices), chapter 5 (structs, derive, methods) and chapter 6 (enums, `Option`, `match`, `if let`) are complete. Chapter 7 (packages, crates, modules) is complete as well, and is read inside real repositories. Chapter 8 (`Vec`, `String`, `HashMap`), chapter 9 (`panic!`, `Result`, `?`), chapter 10 (generics, traits, lifetimes), chapter 11 (tests, run with a real `cargo test`) chapter 12 (a command line program: arguments, environment variables, stdout, stderr, exit code) and chapter 13 (closures and what they capture, `FnOnce`/`FnMut`/`Fn`, iterators and lazy adapters, `minigrep` rewritten with iterators) are complete too. 379 problems in all. The other chapters are not written yet.
 
 ## How a lesson works
 

@@ -1,0 +1,94 @@
+id: fnt-compile-fn-bound
+kind: compile
+title:
+  ko: Fn을 요구하는 함수에 넘긴 카운터
+  en: A counter passed to a function that requires Fn
+prompt:
+  ko: |-
+    `call_twice`는 받은 closure를 두 번 부릅니다. bound는 `impl Fn()`입니다. `main`은 `count`를 올리는 closure를 넘깁니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `call_twice` calls the closure it is given twice. Its bound is `impl Fn()`. `main` passes a closure that increments `count`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn call_twice(action: impl Fn()) {
+      action();
+      action();
+  }
+
+  fn main() {
+      let mut count = 0;
+
+      call_twice(|| count += 1);
+
+      println!("{count}");
+  }
+expect:
+  compiles: false
+  error: E0594
+  line: 9
+explain:
+  ko: |-
+    컴파일되지 않습니다. 9번 줄에서 `E0594`입니다.
+
+    ```text
+    error[E0594]: cannot assign to `count`, as it is a captured variable in a `Fn` closure
+     --> src/main.rs:9:19
+      |
+    1 | fn call_twice(action: impl Fn()) {
+      |                       --------- change this to accept `FnMut` instead of `Fn`
+    ...
+    9 |     call_twice(|| count += 1);
+      |     ---------- -- ^^^^^^^^^^ cannot assign
+      |     |          |
+      |     |          in this closure
+      |     expects `Fn` instead of `FnMut`
+    ```
+
+    closure 자체에는 문제가 없습니다. `count += 1`은 capture한 값을 바꾸므로 이 closure는 `FnMut`이고, 두 번 부를 수 있습니다. 맞지 않는 것은 **받는 쪽의 bound**입니다.
+
+    `impl Fn()`은 "capture한 값을 바꾸지 않는 closure만 받는다"는 뜻입니다. `call_twice`의 body는 그 성질이 필요 없습니다. 두 번 부를 뿐입니다. 필요한 것보다 좁게 적은 bound가, 넘길 수 있는 closure를 줄였습니다.
+
+    rustc가 가리키는 줄은 9번이지만, 고칠 곳은 1번 줄입니다. 에러 메시지도 1번 줄에 `change this to accept FnMut instead of Fn`이라고 적어 줍니다.
+
+    ```rust
+    fn call_twice(mut action: impl FnMut()) {
+        action();
+        action();
+    }
+    ```
+
+    `FnMut`으로 바꾸면 parameter에 `mut`도 붙여야 합니다. 이렇게 고친 `call_twice`는 읽기만 하는 closure도 그대로 받습니다. `Fn`인 closure는 모두 `FnMut`이기도 하기 때문입니다. bound를 넓혀서 잃는 호출자는 없습니다.
+
+    `Fn`이 맞는 경우도 있습니다. closure를 여러 thread에서 동시에 부르거나, 호출이 서로 영향을 주지 않는다는 것을 함수가 전제로 할 때입니다. 그런 이유가 없으면 `FnMut`이 기본입니다.
+  en: |-
+    It does not compile. `E0594` on line 9.
+
+    ```text
+    error[E0594]: cannot assign to `count`, as it is a captured variable in a `Fn` closure
+     --> src/main.rs:9:19
+      |
+    1 | fn call_twice(action: impl Fn()) {
+      |                       --------- change this to accept `FnMut` instead of `Fn`
+    ...
+    9 |     call_twice(|| count += 1);
+      |     ---------- -- ^^^^^^^^^^ cannot assign
+      |     |          |
+      |     |          in this closure
+      |     expects `Fn` instead of `FnMut`
+    ```
+
+    Nothing is wrong with the closure itself. `count += 1` changes a captured value, so this closure is `FnMut`, and it can be called twice. What does not fit is **the bound on the receiving side.**
+
+    `impl Fn()` means "only closures that do not change what they captured". The body of `call_twice` has no need of that property. It just calls twice. A bound written narrower than needed has shrunk the set of closures that can be passed.
+
+    rustc points at line 9, and the place to fix is line 1. The error message says so too, on line 1: `change this to accept FnMut instead of Fn`.
+
+    ```rust
+    fn call_twice(mut action: impl FnMut()) {
+        action();
+        action();
+    }
+    ```
+
+    Changing to `FnMut` also takes a `mut` on the parameter. The fixed `call_twice` still accepts closures that only read, because every `Fn` closure is `FnMut` as well. Widening the bound loses no caller.
+
+    There are cases where `Fn` is right: when the closure is called from several threads at once, or when the function relies on calls not affecting one another. Without such a reason, `FnMut` is the default.

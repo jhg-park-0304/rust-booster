@@ -1,0 +1,287 @@
+id: ilab-review-summary
+kind: review
+title:
+  ko: 주문 요약과 감사 기록
+  en: An order summary with an audit log
+prompt:
+  ko: |-
+    AI가 작성한 코드입니다. 경고 없이 컴파일되고, 기존 테스트인 아래 `main`의 출력도 기대한 값과 같습니다. 요구사항은 다음과 같습니다.
+
+    - `summary`는 `total`이 `min` **이상**인 주문을 골라 개수, 평균 금액, 고객 이름 목록을 돌려준다.
+    - 고른 주문의 `id`는 **빠짐없이** `audit`에 기록되어야 한다. 감사 기록은 법적 요구사항이다.
+    - 조건에 맞는 주문이 하나도 없는 것은 흔하고 정상적인 일이다. 그때 평균은 0이다.
+    - `orders`는 호출한 쪽이 이 함수를 부른 뒤에도 계속 쓴다.
+
+    리뷰 코멘트를 작성하세요. 문제마다 어느 줄인지, 왜 문제인지, 어떻게 고칠지를 씁니다.
+  en: |-
+    An AI wrote this code. It compiles with no warnings, and the output of the existing test, the `main` below, is what was expected. The requirements are:
+
+    - `summary` picks the orders whose `total` is **at least** `min` and returns their count, their average total, and the list of customer names.
+    - The `id` of every picked order must be recorded in `audit`, **without exception.** The audit log is a legal requirement.
+    - No order meeting the condition is a common, normal case. The average is then 0.
+    - The caller goes on using `orders` after calling this function.
+
+    Write your review comments. For each problem say which line, why it is a problem, and how to fix it.
+code: |
+  struct Order {
+      id: u32,
+      customer: String,
+      total: u32,
+  }
+
+  struct Summary {
+      count: usize,
+      average: u32,
+      customers: Vec<String>,
+  }
+
+  /// Summarises the orders whose total is at least `min`.
+  /// The id of every selected order is appended to `audit`.
+  fn summary(orders: &[Order], min: u32, audit: &mut Vec<u32>) -> Summary {
+      let selected: Vec<&Order> = orders.iter().filter(|order| order.total > min).collect();
+
+      let _ = selected.iter().map(|order| audit.push(order.id));
+
+      let mut sum = 0;
+      for i in 0..selected.len() {
+          sum += selected[i].total;
+      }
+
+      let customers = selected.iter().map(|order| order.customer.clone()).collect();
+
+      Summary {
+          count: selected.len(),
+          average: sum / selected.len() as u32,
+          customers,
+      }
+  }
+harness: |
+  fn main() {
+      let orders = vec![
+          Order { id: 1, customer: String::from("kim"), total: 12_000 },
+          Order { id: 2, customer: String::from("lee"), total: 48_000 },
+          Order { id: 3, customer: String::from("park"), total: 30_000 },
+      ];
+      let mut audit = Vec::new();
+
+      let s = summary(&orders, 20_000, &mut audit);
+      println!("{} {} {:?}", s.count, s.average, s.customers);
+  }
+expect:
+  stdout: |
+    2 39000 ["lee", "park"]
+issues:
+  - id: audit-map-never-runs
+    severity: major
+    lines: [18]
+    title:
+      ko: "`map`이 소비되지 않아서 `audit`에 아무것도 기록되지 않는다"
+      en: "The `map` is never consumed, so nothing is recorded in `audit`"
+    detail:
+      ko: |-
+        18번째 줄의 `map`은 iterator를 만들 뿐이고, 그 iterator에서 항목을 꺼내는 코드가 없다. iterator는 lazy하므로 closure는 한 번도 실행되지 않고 `audit.push`도 일어나지 않는다. 함수가 끝난 뒤 `audit`은 비어 있다. 요구사항은 고른 주문의 `id`를 빠짐없이 기록하는 것이고 법적 요구사항이다. `let _ =`는 rustc의 `unused Map that must be used` 경고를 지우려고 붙인 것으로 보이는데, 경고만 사라지고 버그는 남았다. 기존 테스트는 `audit`을 출력하지 않아서 드러나지 않았다. `for order in &selected { audit.push(order.id); }`로 바꾼다. 부수 효과가 목적인 일은 `map`이 아니라 `for` loop로 쓴다.
+      en: |-
+        The `map` on line 18 only builds an iterator, and no code takes items out of it. Iterators are lazy, so the closure never runs and `audit.push` never happens. After the function ends, `audit` is empty. The requirement is to record the `id` of every picked order, and it is a legal one. The `let _ =` looks as if it was added to silence rustc's `unused Map that must be used` warning. The warning went away and the bug stayed. The existing test does not print `audit`, so it did not show. Change it to `for order in &selected { audit.push(order.id); }`. Work whose purpose is a side effect is written as a `for` loop, not a `map`.
+  - id: boundary-excluded
+    severity: major
+    lines: [16]
+    title:
+      ko: "`>`라서 `total`이 `min`과 같은 주문이 빠진다"
+      en: "With `>`, an order whose `total` equals `min` is left out"
+    detail:
+      ko: |-
+        16번째 줄의 조건은 `order.total > min`이다. 요구사항과 13번째 줄의 doc comment는 "`min` 이상"이라고 한다. `total`이 정확히 `min`인 주문이 고른 목록에서 빠진다. `min`을 30,000으로 부르면 30,000원짜리 `park`의 주문이 빠져서 개수는 1, 평균은 48000이 된다. 기존 테스트의 `min`인 20,000과 같은 금액의 주문이 데이터에 없어서 드러나지 않았다. `>=`로 고치고, 경계값과 같은 금액의 주문이 든 테스트를 더한다.
+      en: |-
+        The condition on line 16 is `order.total > min`. The requirements and the doc comment on line 13 say "at least `min`". An order whose `total` is exactly `min` drops out of the picked list. Called with a `min` of 30,000, `park`'s order of 30,000 is left out, so the count is 1 and the average 48000. The data has no order equal to 20,000, the `min` of the existing test, so it did not show. Change it to `>=` and add a test with an order equal to the boundary.
+  - id: divide-by-zero-when-empty
+    severity: major
+    lines: [29]
+    title:
+      ko: 고른 주문이 없으면 0으로 나누어 panic한다
+      en: With no picked order it divides by zero and panics
+    detail:
+      ko: |-
+        29번째 줄의 `sum / selected.len() as u32`는 `selected`가 비어 있으면 0으로 나눈다. 정수를 0으로 나누면 "attempt to divide by zero"로 panic한다. 요구사항은 조건에 맞는 주문이 없는 것이 흔하고 정상적인 경우이고 그때 평균은 0이라고 한다. `min`을 100,000으로 부르면 프로그램이 죽는다. `selected.is_empty()`이면 평균을 0으로 하고, 아닐 때만 나눈다.
+      en: |-
+        `sum / selected.len() as u32` on line 29 divides by zero when `selected` is empty. Dividing an integer by zero panics with "attempt to divide by zero". The requirements say that no order meeting the condition is a common, normal case and that the average is then 0. Called with a `min` of 100,000, the program dies. Make the average 0 when `selected.is_empty()`, and divide only otherwise.
+  - id: index-loop-for-sum
+    severity: minor
+    lines: [20, 21, 22]
+    title:
+      ko: 합계를 index loop로 구한다
+      en: The total is computed with an index loop
+    detail:
+      ko: |-
+        20–23번째 줄은 `0..selected.len()`을 돌며 `selected[i]`로 읽어 합계를 구한다. 동작은 맞다. 하지만 index `i`는 항목을 꺼내는 데만 쓰이고, 바꿔 가는 변수 `sum`과 index 계산이 읽는 사람이 확인할 것을 늘린다. `let sum: u32 = selected.iter().map(|order| order.total).sum();` 한 줄이 같은 일을 하고, 범위를 잘못 쓸 여지가 없다.
+      en: |-
+        Lines 20–23 go over `0..selected.len()` and read `selected[i]` to compute the total. It behaves correctly. But the index `i` is used only to get at the item, and the changing variable `sum` and the index arithmetic add things for a reader to check. The single line `let sum: u32 = selected.iter().map(|order| order.total).sum();` does the same job and leaves no room to get the range wrong.
+decoys:
+  - id: customer-clone-wasteful
+    severity: minor
+    lines: [25]
+    title:
+      ko: "customer.clone()은 낭비이므로 String을 옮겨야 한다는 지적"
+      en: "The claim that customer.clone() is wasteful and the String should be moved"
+    detail:
+      ko: |-
+        사실이 아니다. `orders`는 `&[Order]`로 빌린 것이고, 요구사항은 호출한 쪽이 `orders`를 계속 쓴다고 한다. 빌린 `Order`에서 `customer`를 꺼내 갈 수는 없다. `Summary`가 `Vec<String>`을 가지려면 복사가 필요하다. 복사를 없애려면 `Summary`가 `Vec<&str>`을 갖도록 타입을 바꿔야 하고, 그것은 lifetime이 따르는 다른 설계다. 이 코드의 결함은 아니다.
+      en: |-
+        Not true. `orders` is borrowed as `&[Order]`, and the requirements say the caller goes on using `orders`. A `customer` cannot be taken out of a borrowed `Order`. For `Summary` to hold a `Vec<String>`, a copy is needed. Removing the copy would mean changing the type so that `Summary` holds a `Vec<&str>`, which is a different design with a lifetime attached. It is not a defect of this code.
+  - id: iter-should-be-into-iter
+    severity: minor
+    lines: [16]
+    title:
+      ko: "orders.iter() 대신 into_iter()를 써야 reference가 아닌 값을 받는다는 지적"
+      en: "The claim that into_iter() should replace orders.iter() to get values, not references"
+    detail:
+      ko: |-
+        사실이 아니다. `orders`는 slice의 reference인 `&[Order]`다. 빌린 slice에 `into_iter()`를 불러도 항목은 `&Order`다. `iter()`와 달라지는 것이 없고, 바꿔도 같은 출력으로 컴파일된다. `into_iter()`가 값을 내주는 것은 `Vec<Order>`처럼 collection 자체를 가지고 있을 때다.
+      en: |-
+        Not true. `orders` is `&[Order]`, a reference to a slice. Calling `into_iter()` on a borrowed slice still gives `&Order` items. Nothing differs from `iter()`, and the code compiles to the same output when swapped. `into_iter()` gives values when you own the collection itself, as with a `Vec<Order>`.
+  - id: double-reference-field
+    severity: major
+    lines: [16]
+    title:
+      ko: "filter의 order는 &&Order라서 order.total 비교가 틀리거나 컴파일되지 않는다는 지적"
+      en: "The claim that order in filter is an &&Order, so comparing order.total is wrong or does not compile"
+    detail:
+      ko: |-
+        사실이 아니다. `order`가 `&&Order`인 것은 맞다. 하지만 field 접근의 `.`은 reference를 필요한 만큼 자동으로 따라가므로 `order.total`은 `u32` 값이다. `*`를 직접 써야 하는 것은 `x > 1`처럼 reference 자체를 연산자에 넣을 때다. 이 코드는 그대로 컴파일되고 `total`의 값을 비교한다.
+      en: |-
+        Not true. `order` is indeed an `&&Order`. But the `.` of field access follows references automatically, as many as needed, so `order.total` is a `u32` value. You write `*` yourself when the reference itself goes into an operator, as in `x > 1`. This code compiles as it is and compares the value of `total`.
+  - id: collect-needs-type
+    severity: major
+    lines: [25]
+    title:
+      ko: "collect()에 타입이 없어서 무엇으로 모을지 알 수 없다는 지적"
+      en: "The claim that collect() has no type, so what to collect into is unknown"
+    detail:
+      ko: |-
+        사실이 아니다. `customers`는 30번째 줄에서 `Summary`의 `customers` field에 들어가고, 그 field의 타입은 `Vec<String>`이다. rustc는 거기서 목적지 타입을 추론한다. `collect`에 타입을 적어야 하는 것은 추론할 근거가 어디에도 없을 때다.
+      en: |-
+        Not true. `customers` goes into the `customers` field of `Summary` on line 30, and that field's type is `Vec<String>`. rustc infers the destination type from there. A type has to be written on `collect` when there is nothing anywhere to infer it from.
+improved:
+  code: |
+    struct Order {
+        id: u32,
+        customer: String,
+        total: u32,
+    }
+
+    struct Summary {
+        count: usize,
+        average: u32,
+        customers: Vec<String>,
+    }
+
+    /// Summarises the orders whose total is at least `min`.
+    /// The id of every selected order is appended to `audit`.
+    /// With no selected order the average is 0.
+    fn summary(orders: &[Order], min: u32, audit: &mut Vec<u32>) -> Summary {
+        let selected: Vec<&Order> = orders.iter().filter(|order| order.total >= min).collect();
+
+        for order in &selected {
+            audit.push(order.id);
+        }
+
+        let sum: u32 = selected.iter().map(|order| order.total).sum();
+        let average = if selected.is_empty() {
+            0
+        } else {
+            sum / selected.len() as u32
+        };
+        let customers = selected.iter().map(|order| order.customer.clone()).collect();
+
+        Summary {
+            count: selected.len(),
+            average,
+            customers,
+        }
+    }
+  harness: |
+    fn main() {
+        let orders = vec![
+            Order { id: 1, customer: String::from("kim"), total: 12_000 },
+            Order { id: 2, customer: String::from("lee"), total: 48_000 },
+            Order { id: 3, customer: String::from("park"), total: 30_000 },
+        ];
+        let mut audit = Vec::new();
+
+        let s = summary(&orders, 30_000, &mut audit);
+        println!("{} {} {:?}", s.count, s.average, s.customers);
+        println!("audit {audit:?}");
+
+        let s = summary(&orders, 100_000, &mut audit);
+        println!("{} {} {:?}", s.count, s.average, s.customers);
+    }
+  expect:
+    stdout: |
+      2 39000 ["lee", "park"]
+      audit [2, 3]
+      0 0 []
+  note:
+    ko: |-
+      고친 코드의 `main`은 원래 테스트가 건드리지 않던 세 가지를 확인합니다.
+
+      | 확인하는 것 | 원래 코드에서는 |
+      |---|---|
+      | `min`을 30,000으로 부른다. `park`의 주문이 정확히 30,000이다 | `park`가 빠져서 `1 48000 ["lee"]`가 나온다 |
+      | `audit`을 출력한다 | `audit []`가 나온다 |
+      | 조건에 맞는 주문이 없는 100,000으로 부른다 | "attempt to divide by zero"로 panic한다 |
+
+      `selected`를 `Vec`으로 모아 둔 것은 그대로 두었습니다. 기록, 합계, 고객 목록, 개수에 **네 번** 쓰이기 때문입니다. iterator는 한 번만 지나갈 수 있으므로 여러 번 쓸 결과는 모아 두는 것이 맞습니다.
+    en: |-
+      The `main` of the fixed code checks three things the original test did not touch.
+
+      | What it checks | In the original code |
+      |---|---|
+      | calls with a `min` of 30,000. `park`'s order is exactly 30,000 | `park` drops out, and it prints `1 48000 ["lee"]` |
+      | prints `audit` | prints `audit []` |
+      | calls with 100,000, which no order meets | panics with "attempt to divide by zero" |
+
+      `selected` is still gathered into a `Vec`. It is used **four times,** for the log, the total, the customer list and the count. An iterator can be gone through only once, so a result used several times is rightly gathered.
+explain:
+  ko: |-
+    이 코드의 결함 셋은 모두 **기존 테스트의 데이터가 건드리지 않는 곳**에 있습니다.
+
+    | 결함 | 드러나는 입력 | 기존 테스트에서 가려진 이유 |
+    |---|---|---|
+    | 감사 기록이 비어 있다 | 모든 입력 | `audit`을 확인하지 않는다 |
+    | 경계값이 빠진다 | `total == min`인 주문 | 20,000원짜리 주문이 없다 |
+    | 0으로 나눈다 | 고른 주문이 없을 때 | 고른 주문이 둘 있다 |
+
+    가장 무거운 것은 18번째 줄입니다.
+
+    ```rust
+    let _ = selected.iter().map(|order| audit.push(order.id));
+    ```
+
+    이 줄은 읽으면 "고른 주문마다 `id`를 `audit`에 넣는다"로 보입니다. 실제로는 아무 일도 하지 않습니다. `map`은 iterator를 만들고, `let _`가 그것을 받아 바로 버립니다. `next`를 부르는 쪽이 없습니다.
+
+    `let _ =`가 없었다면 rustc가 `unused Map that must be used`와 `iterators are lazy and do nothing unless consumed`로 알려 주었을 것입니다. 그 경고의 help가 `let _ = ...`를 제안하고, 제안을 그대로 받아들이면 이 코드가 됩니다. **경고를 없앤 코드와 경고의 원인을 고친 코드는 다릅니다.** 리뷰에서 `let _ =`를 만나면 무엇을 버리는지 확인하세요.
+
+    고친 코드는 같은 일을 `for` loop로 합니다. 항목마다 바깥의 `audit`을 바꾸는 것이 목적이므로 `for`가 맞습니다. 합계는 반대입니다. 값을 하나로 줄이는 일이므로 `map`과 `sum`이 index loop보다 낫습니다. 한 함수 안에서 loop와 chain이 각각 맞는 자리에 쓰였습니다.
+
+    decoy 넷은 모두 "iterator를 쓸 때 헷갈리기 쉬운 곳"입니다. `&&Order`의 field 접근, 빌린 slice의 `into_iter()`, 목적지가 정해진 `collect()`, 빌린 값에서 꺼내 갈 수 없어서 필요한 `clone`입니다. 넷 다 이 코드에서는 올바릅니다.
+  en: |-
+    The three defects of this code all sit **where the data of the existing test does not reach.**
+
+    | Defect | Input that shows it | Why the existing test hid it |
+    |---|---|---|
+    | The audit log is empty | every input | it does not check `audit` |
+    | The boundary value is left out | an order with `total == min` | there is no order of 20,000 |
+    | It divides by zero | when no order is picked | two orders are picked |
+
+    The heaviest is line 18.
+
+    ```rust
+    let _ = selected.iter().map(|order| audit.push(order.id));
+    ```
+
+    Read, this line looks like "for each picked order, put its `id` into `audit`". In fact it does nothing. `map` builds an iterator, and `let _` receives it and drops it at once. Nobody calls `next`.
+
+    Without the `let _ =`, rustc would have reported it with `unused Map that must be used` and `iterators are lazy and do nothing unless consumed`. The help of that warning suggests `let _ = ...`, and taking the suggestion as given produces this code. **Code with the warning silenced and code with the cause of the warning fixed are different things.** When you meet `let _ =` in a review, check what is being thrown away.
+
+    The fixed code does the same job with a `for` loop. The purpose is to change the outside `audit` for each item, so `for` is right. The total is the opposite case. It reduces values to one, so `map` and `sum` beat the index loop. Within one function, a loop and a chain are each used where they fit.
+
+    All four decoys are "places that are easy to get confused about when using iterators": field access through an `&&Order`, `into_iter()` on a borrowed slice, a `collect()` whose destination is already decided, and a `clone` that is needed because nothing can be taken out of a borrowed value. All four are correct in this code.

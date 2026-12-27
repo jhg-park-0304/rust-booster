@@ -1,0 +1,93 @@
+id: iop-compile-index-iterator
+kind: compile
+title:
+  ko: iterator를 받고 index로 읽기
+  en: Taking an iterator and reading by index
+prompt:
+  ko: |-
+    인자의 타입을 `impl Iterator<Item = String>`으로 바꾸고, 본문은 그대로 두었습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    The parameter type was changed to `impl Iterator<Item = String>`, and the body was left as it was. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn query_of(args: impl Iterator<Item = String>) -> String {
+      args[1].clone()
+  }
+
+  fn main() {
+      let words = vec![String::from("minigrep"), String::from("needle")];
+
+      println!("{}", query_of(words.into_iter()));
+  }
+expect:
+  compiles: false
+  error: E0608
+  line: 2
+explain:
+  ko: |-
+    컴파일되지 않습니다. 2번 줄에서 `E0608`입니다.
+
+    ```text
+    error[E0608]: cannot index into a value of type `impl Iterator<Item = String>`
+     --> src/main.rs:2:9
+      |
+    2 |     args[1].clone()
+      |         ^^^
+    ```
+
+    iterator에는 index가 없습니다. iterator가 할 줄 아는 것은 "다음 항목을 달라"는 요청에 답하는 것 하나입니다. 1번 항목이 어디 있는지 모르고, 항목이 모두 몇 개인지도 모릅니다. `args.len()`도 컴파일되지 않습니다.
+
+    | | slice (`&[String]`) | iterator |
+    |---|---|---|
+    | 임의의 위치 읽기 | `args[1]` | 없다 |
+    | 개수 | `args.len()` | 없다. 끝까지 가 봐야 안다 |
+    | 같은 항목 두 번 읽기 | 된다 | 안 된다. 지나간 항목은 돌아오지 않는다 |
+    | 항목의 ownership | 빌려 볼 뿐이다 | `next()`가 값을 준다 |
+
+    잃은 것과 얻은 것이 있습니다. 임의 접근을 잃었고, 항목을 **가져갈 수 있게** 되었습니다. 그래서 본문은 이렇게 바뀝니다.
+
+    ```rust
+    fn query_of(mut args: impl Iterator<Item = String>) -> Option<String> {
+        args.next();
+        args.next()
+    }
+    ```
+
+    위치는 `next()`를 몇 번 불렀는가로 정해집니다. `clone()`은 필요 없습니다. `next()`가 준 `String`이 이미 내 것입니다. 그리고 항목이 없을 수 있다는 사실이 `Option`으로 드러납니다. `args[1]`은 항목이 없으면 panic했습니다.
+
+    n번째 항목이 필요하면 `args.nth(1)`이 있습니다. 앞의 항목들을 꺼내 버리고 그 항목을 `Option`으로 줍니다. index처럼 보이지만 iterator를 그만큼 **소비합니다.**
+
+    signature만 바꾸고 본문을 그대로 두는 것은 리팩터링에서 흔한 중간 상태입니다. 이 경우에는 컴파일러가 남은 일을 정확히 짚어 줍니다.
+  en: |-
+    It does not compile. `E0608` on line 2.
+
+    ```text
+    error[E0608]: cannot index into a value of type `impl Iterator<Item = String>`
+     --> src/main.rs:2:9
+      |
+    2 |     args[1].clone()
+      |         ^^^
+    ```
+
+    An iterator has no index. The one thing an iterator knows how to do is answer the request "give me the next item". It does not know where item 1 is, nor how many items there are in all. `args.len()` does not compile either.
+
+    | | Slice (`&[String]`) | Iterator |
+    |---|---|---|
+    | Reading any position | `args[1]` | not there |
+    | Count | `args.len()` | not there. You find out by going to the end |
+    | Reading the same item twice | works | does not. An item that has gone by does not come back |
+    | Ownership of items | only a borrowed look | `next()` gives the value |
+
+    Something is lost and something gained. Random access is lost, and items can now be **taken.** So the body becomes this.
+
+    ```rust
+    fn query_of(mut args: impl Iterator<Item = String>) -> Option<String> {
+        args.next();
+        args.next()
+    }
+    ```
+
+    Position is decided by how many times `next()` has been called. No `clone()` is needed: the `String` that `next()` gave is already mine. And the fact that an item may be missing shows up as an `Option`. `args[1]` panicked when there was no item.
+
+    When the nth item is wanted there is `args.nth(1)`. It takes out and drops the items before it and gives that item as an `Option`. It looks like an index, but it **consumes** the iterator that far.
+
+    Changing only the signature and leaving the body is a common halfway state in a refactoring. Here the compiler points out exactly what is left to do.

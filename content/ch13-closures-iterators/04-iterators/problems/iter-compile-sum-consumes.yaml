@@ -1,0 +1,106 @@
+id: iter-compile-sum-consumes
+kind: compile
+title:
+  ko: 합계와 개수
+  en: A total and a count
+prompt:
+  ko: |-
+    iterator 하나로 합계와 개수를 둘 다 구하려고 합니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    One iterator is to give both a total and a count. Does this code compile? If not, pick the line rustc points at.
+notes:
+  ko: |-
+    - `it.sum()`은 iterator의 모든 항목을 더합니다. 결과의 타입은 왼쪽에 적어 줍니다.
+    - `it.count()`는 iterator의 항목이 몇 개인지 셉니다.
+  en: |-
+    - `it.sum()` adds up every item of the iterator. The result type is written on the left.
+    - `it.count()` counts how many items the iterator has.
+code: |
+  fn main() {
+      let v = vec![1, 2, 3];
+      let it = v.iter();
+
+      let total: i32 = it.sum();
+      let count = it.count();
+
+      println!("{total} {count}");
+  }
+expect:
+  compiles: false
+  error: E0382
+  line: 6
+explain:
+  ko: |-
+    컴파일되지 않습니다. 6번 줄에서 `E0382`입니다.
+
+    ```text
+    error[E0382]: use of moved value: `it`
+     --> src/main.rs:6:17
+      |
+    5 |     let total: i32 = it.sum();
+      |                         ----- `it` moved due to this method call
+    6 |     let count = it.count();
+      |                 ^^ value used here after move
+      |
+    note: `std::iter::Iterator::sum` takes ownership of the receiver `self`, which moves `it`
+    ```
+
+    `sum`의 signature는 `fn sum<S>(self) -> S`입니다. `&self`가 아니라 `self`입니다. `sum`은 iterator를 **가져가서** `None`이 나올 때까지 `next`를 부르고, 다 쓴 iterator를 버립니다. Book은 이런 method를 consuming adapter라고 부릅니다.
+
+    5번 줄 뒤에 `it`은 없습니다. 6번 줄은 옮겨진 값을 쓰려는 것입니다.
+
+    이 에러는 실제 버그를 막고 있습니다. 컴파일된다고 가정해 보면, `sum`이 끝까지 간 iterator에서 `count`가 셀 수 있는 것은 0개입니다. Python에서 같은 코드는 그렇게 동작합니다.
+
+    ```python
+    it = iter([1, 2, 3])
+    total = sum(it)          # 6
+    count = len(list(it))    # 0
+    ```
+
+    고치는 방법은 iterator를 **두 번 만드는** 것입니다.
+
+    ```rust
+    let total: i32 = v.iter().sum();
+    let count = v.iter().count();
+    ```
+
+    `v.iter()`는 `v`를 빌려 시작 위치를 가리키는 값을 만들 뿐이라 비용이 거의 없습니다. iterator를 변수에 담아 두고 돌려쓰려는 생각이 이 에러의 원인입니다. iterator는 보관해 두는 값이 아니고, 쓸 때마다 만드는 값입니다.
+
+    rustc의 help는 `it.clone().sum()`을 제안하고, "원하는 동작이 아닐 수 있다"고 덧붙입니다. 이 경우에는 동작하지만 `v.iter()`를 다시 부르는 쪽이 읽기 쉽습니다.
+  en: |-
+    It does not compile. `E0382` on line 6.
+
+    ```text
+    error[E0382]: use of moved value: `it`
+     --> src/main.rs:6:17
+      |
+    5 |     let total: i32 = it.sum();
+      |                         ----- `it` moved due to this method call
+    6 |     let count = it.count();
+      |                 ^^ value used here after move
+      |
+    note: `std::iter::Iterator::sum` takes ownership of the receiver `self`, which moves `it`
+    ```
+
+    The signature of `sum` is `fn sum<S>(self) -> S`. It is `self`, not `&self`. `sum` **takes** the iterator, calls `next` until `None`, and throws the used-up iterator away. The Book calls such methods consuming adapters.
+
+    After line 5 there is no `it`. Line 6 tries to use a moved value.
+
+    This error is stopping a real bug. Suppose it compiled: on an iterator that `sum` has run to its end, `count` could count 0 items. The same code in Python behaves that way.
+
+    ```python
+    it = iter([1, 2, 3])
+    total = sum(it)          # 6
+    count = len(list(it))    # 0
+    ```
+
+    The fix is to **make the iterator twice.**
+
+    ```rust
+    let total: i32 = v.iter().sum();
+    let count = v.iter().count();
+    ```
+
+    `v.iter()` only borrows `v` and builds a value pointing at the start, so it costs next to nothing. The idea of keeping an iterator in a variable to reuse it is what caused this error. An iterator is not a value to keep. It is a value to make each time it is used.
+
+    rustc's help suggests `it.clone().sum()` and adds that it "might not be your desired behavior". It works here, and calling `v.iter()` again reads better.

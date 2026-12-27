@@ -1,0 +1,162 @@
+id: adp-fix-orders-over
+kind: fix
+title:
+  ko: 기준 금액 이상인 주문
+  en: Orders at or above a minimum
+prompt:
+  ko: |-
+    `orders_over`는 주문 목록을 넘겨받아 `total`이 `min` 이상인 주문만 돌려줍니다. 컴파일되지 않습니다. 함수의 signature와 `main`은 그대로 두고, `filter`를 쓰는 chain을 유지하면서, `Order`를 복사하지 않고 고치세요.
+  en: |-
+    `orders_over` takes a list of orders and returns only those whose `total` is at least `min`. It does not compile. Keep the function's signature and `main` as they are, keep a chain that uses `filter`, and fix it without copying any `Order`.
+code: |
+  struct Order {
+      id: u32,
+      total: u32,
+  }
+
+  fn orders_over(orders: Vec<Order>, min: u32) -> Vec<Order> {
+      orders.iter().filter(|order| order.total >= min).collect()
+  }
+
+  fn main() {
+      let orders = vec![
+          Order { id: 1, total: 12_000 },
+          Order { id: 2, total: 48_000 },
+          Order { id: 3, total: 30_000 },
+      ];
+
+      let large = orders_over(orders, 30_000);
+
+      for order in &large {
+          println!("order {} ({})", order.id, order.total);
+      }
+      println!("{} orders", large.len());
+  }
+starter:
+  error: E0277
+expect:
+  stdout: |
+    order 2 (48000)
+    order 3 (30000)
+    2 orders
+solution: |
+  struct Order {
+      id: u32,
+      total: u32,
+  }
+
+  fn orders_over(orders: Vec<Order>, min: u32) -> Vec<Order> {
+      orders.into_iter().filter(|order| order.total >= min).collect()
+  }
+
+  fn main() {
+      let orders = vec![
+          Order { id: 1, total: 12_000 },
+          Order { id: 2, total: 48_000 },
+          Order { id: 3, total: 30_000 },
+      ];
+
+      let large = orders_over(orders, 30_000);
+
+      for order in &large {
+          println!("order {} ({})", order.id, order.total);
+      }
+      println!("{} orders", large.len());
+  }
+require:
+  - pattern: 'fn orders_over\(orders: Vec<Order>, min: u32\) -> Vec<Order>'
+    message:
+      ko: "`orders_over`의 signature는 그대로 두세요."
+      en: "Keep the signature of `orders_over` as it is."
+  - pattern: 'let large = orders_over\(orders, 30_000\);'
+    message:
+      ko: "`main`의 호출은 그대로 두세요."
+      en: "Keep the call in `main` as it is."
+  - pattern: '\.filter\('
+    message:
+      ko: "`filter`를 쓰는 chain을 유지하세요."
+      en: "Keep a chain that uses `filter`."
+forbid:
+  - pattern: '[Cc]lone'
+    message:
+      ko: "`Order`를 복사하지 마세요. `orders`는 이 함수의 것입니다."
+      en: "Do not copy any `Order`. `orders` belongs to this function."
+explain:
+  ko: |-
+    ```rust
+    fn orders_over(orders: Vec<Order>, min: u32) -> Vec<Order> {
+        orders.into_iter().filter(|order| order.total >= min).collect()
+    }
+    ```
+
+    바꾼 것은 `iter()`를 `into_iter()`로 고친 것 하나입니다.
+
+    원래 코드의 에러입니다.
+
+    ```text
+    error[E0277]: a value of type `Vec<Order>` cannot be built from an iterator over elements of type `&Order`
+     --> src/main.rs:7:54
+      |
+    7 |     orders.iter().filter(|order| order.total >= min).collect()
+      |                                                      ^^^^^^^ value of type `Vec<Order>` cannot be built from `std::iter::Iterator<Item=&Order>`
+      |
+    note: the method call chain might not have had the expected associated types
+      |
+    7 |     orders.iter().filter(|order| order.total >= min).collect()
+      |     ------ ^^^^^^ ---------------------------------- `Iterator::Item` remains `&Order` here
+      |     |      |
+      |     |      `Iterator::Item` is `&Order` here
+      |     this expression has type `Vec<Order>`
+    ```
+
+    note가 chain을 단계별로 짚어 줍니다. `iter()`에서 항목이 `&Order`가 되었고, `filter`는 항목의 타입을 바꾸지 않으므로 끝까지 `&Order`입니다. `&Order`를 모으면 `Vec<&Order>`가 되지 `Vec<Order>`가 되지 않습니다. reference를 모아서는 값을 만들 수 없습니다.
+
+    | 출발 | 항목 | `collect`의 결과 | `orders`는 |
+    |---|---|---|---|
+    | `orders.iter()` | `&Order` | `Vec<&Order>` | 그대로 남는다 |
+    | `orders.into_iter()` | `Order` | `Vec<Order>` | 옮겨져서 없어진다 |
+
+    이 함수는 `orders: Vec<Order>`를 **값으로** 받았습니다. `orders`는 함수의 것이고 함수가 끝나면 버려집니다. 그러니 `into_iter()`로 항목을 꺼내 가도 잃는 것이 없습니다. 통과한 `Order`는 새 `Vec`으로 옮겨지고, 통과하지 못한 `Order`는 그 자리에서 버려집니다. 복사는 한 번도 일어나지 않습니다.
+
+    `Order`에 `#[derive(Clone)]`을 붙이고 `orders.iter().filter(...).cloned().collect()`라고 써도 컴파일되고 출력도 같습니다. 하지만 통과한 주문을 전부 복사한 다음 원본을 버리는 코드입니다. 컴파일러의 에러를 `clone`으로 지운 흔적이고, 리뷰에서 자주 보게 됩니다.
+
+    closure도 확인하세요. `|order| order.total >= min`의 `min`은 closure의 인자가 아닙니다. `orders_over`의 인자를 **capture**한 것입니다. `filter`는 closure에 항목 하나만 넘기므로, 기준값은 capture 말고는 들어올 길이 없습니다. 그리고 `order`는 `&Order`이지만 `order.total`은 `*` 없이 그대로 쓸 수 있습니다.
+  en: |-
+    ```rust
+    fn orders_over(orders: Vec<Order>, min: u32) -> Vec<Order> {
+        orders.into_iter().filter(|order| order.total >= min).collect()
+    }
+    ```
+
+    The one change is `iter()` to `into_iter()`.
+
+    The error in the original code:
+
+    ```text
+    error[E0277]: a value of type `Vec<Order>` cannot be built from an iterator over elements of type `&Order`
+     --> src/main.rs:7:54
+      |
+    7 |     orders.iter().filter(|order| order.total >= min).collect()
+      |                                                      ^^^^^^^ value of type `Vec<Order>` cannot be built from `std::iter::Iterator<Item=&Order>`
+      |
+    note: the method call chain might not have had the expected associated types
+      |
+    7 |     orders.iter().filter(|order| order.total >= min).collect()
+      |     ------ ^^^^^^ ---------------------------------- `Iterator::Item` remains `&Order` here
+      |     |      |
+      |     |      `Iterator::Item` is `&Order` here
+      |     this expression has type `Vec<Order>`
+    ```
+
+    The note walks through the chain step by step. At `iter()` the items became `&Order`, and `filter` does not change the item type, so they stay `&Order` to the end. Gathering `&Order`s makes a `Vec<&Order>`, not a `Vec<Order>`. Values cannot be made by gathering references.
+
+    | Start | Item | Result of `collect` | `orders` |
+    |---|---|---|---|
+    | `orders.iter()` | `&Order` | `Vec<&Order>` | stays as it is |
+    | `orders.into_iter()` | `Order` | `Vec<Order>` | is moved and gone |
+
+    This function received `orders: Vec<Order>` **by value.** `orders` belongs to the function and is dropped when the function ends. So taking the items out with `into_iter()` loses nothing. An `Order` that passes moves into the new `Vec`, and one that does not is dropped on the spot. Not one copy is made.
+
+    Putting `#[derive(Clone)]` on `Order` and writing `orders.iter().filter(...).cloned().collect()` also compiles and prints the same. But that code copies every passing order and then throws the originals away. It is the trace of a compiler error wiped out with `clone`, and you will see it often in reviews.
+
+    Check the closure too. The `min` in `|order| order.total >= min` is not an argument of the closure. It is the parameter of `orders_over`, **captured.** `filter` hands the closure one item and nothing else, so the threshold has no way in except capture. And although `order` is an `&Order`, `order.total` works as written, with no `*`.

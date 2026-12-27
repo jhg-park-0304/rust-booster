@@ -1,0 +1,86 @@
+id: fnt-compile-call-twice
+kind: compile
+title:
+  ko: 가진 것을 내주는 closure
+  en: A closure that gives away what it holds
+prompt:
+  ko: |-
+    `take_name`은 capture한 `name`을 그대로 돌려주는 closure입니다. 두 번 호출합니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `take_name` is a closure that returns the `name` it captured. It is called twice. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn main() {
+      let name = String::from("Ferris");
+
+      let take_name = move || name;
+
+      let first = take_name();
+      let second = take_name();
+
+      println!("{first} {second}");
+  }
+expect:
+  compiles: false
+  error: E0382
+  line: 7
+explain:
+  ko: |-
+    컴파일되지 않습니다. 7번 줄에서 `E0382`입니다.
+
+    ```text
+    error[E0382]: use of moved value: `take_name`
+     --> src/main.rs:7:18
+      |
+    6 |     let first = take_name();
+      |                 ----------- `take_name` moved due to this call
+    7 |     let second = take_name();
+      |                  ^^^^^^^^^ value used here after move
+      |
+    note: closure cannot be invoked more than once because it moves the variable `name` out of its environment
+    ```
+
+    body가 `name`입니다. `String`을 돌려준다는 것은 closure 안에 있던 `String`을 **호출한 쪽으로 옮긴다**는 뜻입니다. 6번 줄의 호출이 끝나면 `String`은 `first`에 있고, closure 안에는 아무것도 없습니다.
+
+    그래서 이 closure는 `FnOnce`만 구현합니다. `FnOnce`인 closure를 부르는 것은 closure 자체를 써 버리는 일입니다. 에러가 "use of moved value: `take_name`"이라고, `name`이 아니라 **closure의 이름**을 말하는 것이 그 때문입니다.
+
+    여기서 호출 횟수를 정한 것은 `move`가 아닙니다.
+
+    | closure | 값이 들어오는 방식 | body가 하는 일 | 부를 수 있는 횟수 |
+    |---|---|---|---|
+    | `move \|\| name` | 옮겨 들어온다 | 밖으로 옮긴다 | 한 번 |
+    | `move \|\| name.len()` | 옮겨 들어온다 | 읽는다 | 여러 번 |
+    | `move \|\| name.clone()` | 옮겨 들어온다 | 읽고 복사본을 내준다 | 여러 번 |
+
+    `move`를 지워도 결과는 같습니다. body가 `name`을 값으로 돌려주려면 어차피 값을 가져야 하므로, 컴파일러가 `name`을 옮겨서 capture합니다.
+
+    두 번 받아야 한다면 body를 `name.clone()`으로 바꿉니다. 한 번만 받으면 되는 것이었다면 7번 줄이 실수입니다.
+  en: |-
+    It does not compile. `E0382` on line 7.
+
+    ```text
+    error[E0382]: use of moved value: `take_name`
+     --> src/main.rs:7:18
+      |
+    6 |     let first = take_name();
+      |                 ----------- `take_name` moved due to this call
+    7 |     let second = take_name();
+      |                  ^^^^^^^^^ value used here after move
+      |
+    note: closure cannot be invoked more than once because it moves the variable `name` out of its environment
+    ```
+
+    The body is `name`. Returning a `String` means **moving** the `String` that was inside the closure **to the caller.** After the call on line 6 the `String` is in `first`, and the closure holds nothing.
+
+    So this closure implements only `FnOnce`. Calling an `FnOnce` closure uses up the closure itself. That is why the error says "use of moved value: `take_name`", naming **the closure**, not `name`.
+
+    It is not `move` that set the number of calls here.
+
+    | Closure | How the value gets in | What the body does | How many calls |
+    |---|---|---|---|
+    | `move \|\| name` | moved in | moves it out | one |
+    | `move \|\| name.len()` | moved in | reads it | many |
+    | `move \|\| name.clone()` | moved in | reads it and hands out a copy | many |
+
+    Deleting `move` gives the same result. For the body to return `name` by value the closure must own the value anyway, so the compiler captures `name` by moving it.
+
+    If two values are needed, change the body to `name.clone()`. If one was all that was needed, line 7 is the mistake.

@@ -1,0 +1,315 @@
+id: iop-fix-build-iterator
+kind: fix
+title:
+  ko: clone 없는 Config::build
+  en: Config::build without clone
+prompt:
+  ko: |-
+    12장을 마친 `minigrep`입니다. `Config::build`는 `&[String]`을 받아 `clone()`을 두 번 하고, 인자가 모자라면 어느 것이 빠졌는지 구별하지 않고 `not enough arguments`라고만 합니다.
+
+    `src/main.rs`를 고쳐서 `build`가 `env::args()`의 iterator를 직접 받게 하세요. `clone()`도, `Vec`으로 모으는 `collect()`도 없어야 합니다. 그리고 아래 세 실행이 목표대로 동작해야 합니다.
+  en: |-
+    This is `minigrep` as chapter 12 left it. `Config::build` takes a `&[String]` and calls `clone()` twice, and when arguments are missing it says only `not enough arguments`, without telling which one.
+
+    Change `src/main.rs` so that `build` takes the iterator from `env::args()` directly. There must be no `clone()` and no `collect()` into a `Vec`. And the three runs below must behave as required.
+files:
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "minigrep"
+      version = "0.1.0"
+      edition = "2024"
+  - path: src/main.rs
+    code: |
+      use std::env;
+      use std::error::Error;
+      use std::fs;
+      use std::process;
+
+      use minigrep::{search, search_case_insensitive};
+
+      fn main() {
+          let args: Vec<String> = env::args().collect();
+
+          let config = Config::build(&args).unwrap_or_else(|err| {
+              eprintln!("Problem parsing arguments: {err}");
+              process::exit(1);
+          });
+
+          if let Err(e) = run(config) {
+              eprintln!("Application error: {e}");
+              process::exit(1);
+          }
+      }
+
+      pub struct Config {
+          pub query: String,
+          pub file_path: String,
+          pub ignore_case: bool,
+      }
+
+      impl Config {
+          fn build(args: &[String]) -> Result<Config, &'static str> {
+              if args.len() < 3 {
+                  return Err("not enough arguments");
+              }
+
+              let query = args[1].clone();
+              let file_path = args[2].clone();
+
+              let ignore_case = env::var("IGNORE_CASE").is_ok();
+
+              Ok(Config {
+                  query,
+                  file_path,
+                  ignore_case,
+              })
+          }
+      }
+
+      fn run(config: Config) -> Result<(), Box<dyn Error>> {
+          let contents = fs::read_to_string(config.file_path)?;
+
+          let results = if config.ignore_case {
+              search_case_insensitive(&config.query, &contents)
+          } else {
+              search(&config.query, &contents)
+          };
+
+          for line in results {
+              println!("{line}");
+          }
+
+          Ok(())
+      }
+  - path: src/lib.rs
+    code: |
+      pub fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
+          contents
+              .lines()
+              .filter(|line| line.contains(query))
+              .collect()
+      }
+
+      pub fn search_case_insensitive<'a>(
+          query: &str,
+          contents: &'a str,
+      ) -> Vec<&'a str> {
+          let query = query.to_lowercase();
+
+          contents
+              .lines()
+              .filter(|line| line.to_lowercase().contains(&query))
+              .collect()
+      }
+  - path: poem.txt
+    code: |
+      I'm nobody! Who are you?
+      Are you nobody, too?
+      Then there's a pair of us - don't tell!
+      They'd banish us, you know.
+
+      How dreary to be somebody!
+      How public, like a frog
+      To tell your name the livelong day
+      To an admiring bog!
+edit: src/main.rs
+starter: {}
+runs:
+  - args: [to, poem.txt]
+    expect:
+      stdout: |
+        Are you nobody, too?
+        How dreary to be somebody!
+      stderr: ""
+      exit: 0
+  - args: []
+    expect:
+      stdout: ""
+      stderr: |
+        Problem parsing arguments: Didn't get a query string
+      exit: 1
+  - args: [to]
+    expect:
+      stdout: ""
+      stderr: |
+        Problem parsing arguments: Didn't get a file path
+      exit: 1
+require:
+  - pattern: 'impl\s+Iterator<\s*Item\s*=\s*String\s*>'
+    message:
+      ko: "`build`가 `impl Iterator<Item = String>`을 받아야 합니다."
+      en: "`build` must take an `impl Iterator<Item = String>`."
+  - pattern: 'Config::build\(\s*env::args\(\)\s*\)'
+    message:
+      ko: "`main`에서 `Config::build(env::args())`로 iterator를 그대로 넘기세요."
+      en: "In `main`, pass the iterator straight in with `Config::build(env::args())`."
+forbid:
+  - pattern: '\.clone\(\)|\.cloned\(\)|\.to_owned\(\)|\.to_string\(\)'
+    message:
+      ko: "문자열을 복사하지 마세요. iterator가 내주는 `String`을 그대로 옮기면 됩니다."
+      en: "Do not copy the strings. Move the `String`s the iterator gives as they are."
+  - pattern: '\.collect\('
+    message:
+      ko: "인자를 `Vec`으로 모으지 마세요."
+      en: "Do not collect the arguments into a `Vec`."
+  - pattern: 'panic!|\.unwrap\(\)|\.expect\('
+    message:
+      ko: "`panic!`, `unwrap()`, `expect()`를 쓰지 마세요."
+      en: "Do not use `panic!`, `unwrap()` or `expect()`."
+solution: |
+  use std::env;
+  use std::error::Error;
+  use std::fs;
+  use std::process;
+
+  use minigrep::{search, search_case_insensitive};
+
+  fn main() {
+      let config = Config::build(env::args()).unwrap_or_else(|err| {
+          eprintln!("Problem parsing arguments: {err}");
+          process::exit(1);
+      });
+
+      if let Err(e) = run(config) {
+          eprintln!("Application error: {e}");
+          process::exit(1);
+      }
+  }
+
+  pub struct Config {
+      pub query: String,
+      pub file_path: String,
+      pub ignore_case: bool,
+  }
+
+  impl Config {
+      fn build(
+          mut args: impl Iterator<Item = String>,
+      ) -> Result<Config, &'static str> {
+          args.next();
+
+          let query = match args.next() {
+              Some(arg) => arg,
+              None => return Err("Didn't get a query string"),
+          };
+
+          let file_path = match args.next() {
+              Some(arg) => arg,
+              None => return Err("Didn't get a file path"),
+          };
+
+          let ignore_case = env::var("IGNORE_CASE").is_ok();
+
+          Ok(Config {
+              query,
+              file_path,
+              ignore_case,
+          })
+      }
+  }
+
+  fn run(config: Config) -> Result<(), Box<dyn Error>> {
+      let contents = fs::read_to_string(config.file_path)?;
+
+      let results = if config.ignore_case {
+          search_case_insensitive(&config.query, &contents)
+      } else {
+          search(&config.query, &contents)
+      };
+
+      for line in results {
+          println!("{line}");
+      }
+
+      Ok(())
+  }
+explain:
+  ko: |-
+    바뀌는 곳은 `main`의 두 줄과 `build`입니다.
+
+    ```rust
+    // main
+    let config = Config::build(env::args()).unwrap_or_else(|err| {
+
+    // Config
+    fn build(
+        mut args: impl Iterator<Item = String>,
+    ) -> Result<Config, &'static str> {
+        args.next();
+
+        let query = match args.next() {
+            Some(arg) => arg,
+            None => return Err("Didn't get a query string"),
+        };
+
+        let file_path = match args.next() {
+            Some(arg) => arg,
+            None => return Err("Didn't get a file path"),
+        };
+    ```
+
+    | | 전 | 후 |
+    |---|---|---|
+    | `main` | `env::args().collect()`로 `Vec<String>`을 만들고 `&args`를 넘긴다 | `env::args()`를 그대로 넘긴다 |
+    | `build`의 인자 | `args: &[String]`. 빌린 것 | `mut args: impl Iterator<Item = String>`. 자기 것 |
+    | 값을 꺼내는 방법 | `args[1].clone()` | `args.next()`가 준 `String`을 옮긴다 |
+    | 모자란 인자 | `args.len() < 3` 하나로 검사 | `None` 갈래가 인자마다 따로 알린다 |
+
+    **`clone`이 사라진 이유.** 전에는 `build`가 `args`를 빌렸습니다. 빌린 slice에서 `String`을 꺼내 갈 수는 없으므로, `Config`가 자기 `String`을 가지려면 복사해야 했습니다. 지금은 `build`가 iterator를 가지고 있고, `next()`는 `String`을 값으로 내줍니다. 그 값을 `Config`의 field로 옮기면 끝입니다. `main`에 있던 `Vec<String>`도 필요 없어졌습니다. 그 `Vec`은 `build`에 빌려주려고 만든 것이었습니다.
+
+    **`args.next();`** 첫 줄은 프로그램 이름을 버립니다. 결과를 쓰지 않으므로 `let` 없이 부릅니다. 이 줄을 빠뜨리면 첫째 실행이 틀립니다.
+
+    **`mut args`.** `next()`는 `&mut self`를 받으므로 `mut`이 필요합니다. `main`에는 `mut`이 없습니다. `env::args()`가 만든 값이 변수에 담기지 않고 바로 `build`로 옮겨지기 때문입니다.
+
+    `match` 대신 `ok_or`를 써도 됩니다.
+
+    ```rust
+    let query = args.next().ok_or("Didn't get a query string")?;
+    ```
+
+    `Option`을 `Result`로 바꾸고 `?`로 `Err`를 돌려줍니다. Book은 `match`로 쓰고, 둘은 같은 일을 합니다.
+  en: |-
+    Two lines of `main` change, and `build`.
+
+    ```rust
+    // main
+    let config = Config::build(env::args()).unwrap_or_else(|err| {
+
+    // Config
+    fn build(
+        mut args: impl Iterator<Item = String>,
+    ) -> Result<Config, &'static str> {
+        args.next();
+
+        let query = match args.next() {
+            Some(arg) => arg,
+            None => return Err("Didn't get a query string"),
+        };
+
+        let file_path = match args.next() {
+            Some(arg) => arg,
+            None => return Err("Didn't get a file path"),
+        };
+    ```
+
+    | | Before | After |
+    |---|---|---|
+    | `main` | builds a `Vec<String>` with `env::args().collect()` and passes `&args` | passes `env::args()` as it is |
+    | `build`'s parameter | `args: &[String]`. Borrowed | `mut args: impl Iterator<Item = String>`. Its own |
+    | Getting a value out | `args[1].clone()` | moves the `String` that `args.next()` gives |
+    | Missing arguments | one check, `args.len() < 3` | a `None` arm reports each argument separately |
+
+    **Why `clone` is gone.** Before, `build` borrowed `args`. A `String` cannot be taken out of a borrowed slice, so for `Config` to have its own `String`s, they had to be copied. Now `build` owns the iterator, and `next()` gives each `String` by value. Moving that value into a field of `Config` is all there is to do. The `Vec<String>` in `main` is not needed any more either. That `Vec` was built only to be lent to `build`.
+
+    **`args.next();`** The first line throws the program name away. Its result is unused, so it is called with no `let`. Leave this line out and the first run goes wrong.
+
+    **`mut args`.** `next()` takes `&mut self`, so `mut` is needed. `main` has no `mut`, because the value `env::args()` makes is never held in a variable. It moves straight into `build`.
+
+    `ok_or` works in place of the `match`.
+
+    ```rust
+    let query = args.next().ok_or("Didn't get a query string")?;
+    ```
+
+    It turns the `Option` into a `Result`, and `?` returns the `Err`. The Book writes the `match`, and the two do the same thing.

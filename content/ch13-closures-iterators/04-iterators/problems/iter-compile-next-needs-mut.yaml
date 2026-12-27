@@ -1,0 +1,88 @@
+id: iter-compile-next-needs-mut
+kind: compile
+title:
+  ko: 첫 항목만 꺼내기
+  en: Taking only the first item
+prompt:
+  ko: |-
+    iterator를 만들고 `next()`를 한 번 불러 첫 항목을 꺼냅니다. `v`를 바꾸는 코드는 없습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    An iterator is made and `next()` is called once to take the first item. No code changes `v`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn main() {
+      let v = vec![10, 20, 30];
+      let it = v.iter();
+
+      let first = it.next();
+
+      println!("{first:?}");
+  }
+expect:
+  compiles: false
+  error: E0596
+  line: 5
+explain:
+  ko: |-
+    컴파일되지 않습니다. 5번 줄에서 `E0596`입니다.
+
+    ```text
+    error[E0596]: cannot borrow `it` as mutable, as it is not declared as mutable
+     --> src/main.rs:5:17
+      |
+    5 |     let first = it.next();
+      |                 ^^ cannot borrow as mutable
+      |
+    help: consider changing this to be mutable
+      |
+    3 |     let mut it = v.iter();
+      |         +++
+    ```
+
+    `v`는 바뀌지 않습니다. 바뀌는 것은 **iterator 자신**입니다. `next`의 signature가 그것을 말합니다.
+
+    ```rust
+    fn next(&mut self) -> Option<Self::Item>;
+    ```
+
+    `next`를 부르면 iterator 안의 "다음은 어디인가"가 한 칸 움직입니다. 값을 바꾸는 method이므로 `it`이 `mut`이어야 합니다.
+
+    여기서 `mut`이 붙는 대상을 구별해 두세요.
+
+    | | 바뀌는가 | `mut`이 필요한가 |
+    |---|---|---|
+    | `v` (`Vec`) | 아니다. `iter()`는 `&v`를 빌린다 | 필요 없다 |
+    | `it` (iterator) | `next()`마다 위치가 바뀐다 | 필요하다 |
+
+    `for x in v.iter()`나 `v.iter().sum()`에는 `mut`을 쓴 적이 없습니다. 이 둘은 iterator의 **ownership을 가져가서** 안에서 `next`를 부르기 때문입니다. 자기 것이 된 값은 `mut`으로 다룰 수 있습니다. `mut`이 필요한 것은 이 문제처럼 iterator를 변수에 담아 두고 `next`를 직접 부를 때입니다.
+  en: |-
+    It does not compile. `E0596` on line 5.
+
+    ```text
+    error[E0596]: cannot borrow `it` as mutable, as it is not declared as mutable
+     --> src/main.rs:5:17
+      |
+    5 |     let first = it.next();
+      |                 ^^ cannot borrow as mutable
+      |
+    help: consider changing this to be mutable
+      |
+    3 |     let mut it = v.iter();
+      |         +++
+    ```
+
+    `v` does not change. What changes is **the iterator itself.** The signature of `next` says so.
+
+    ```rust
+    fn next(&mut self) -> Option<Self::Item>;
+    ```
+
+    Calling `next` moves the iterator's "where is next" on by one. It is a method that changes a value, so `it` has to be `mut`.
+
+    Keep apart what the `mut` belongs to.
+
+    | | Does it change? | Is `mut` needed? |
+    |---|---|---|
+    | `v` (the `Vec`) | no. `iter()` borrows `&v` | no |
+    | `it` (the iterator) | its position changes on every `next()` | yes |
+
+    `for x in v.iter()` and `v.iter().sum()` never needed a `mut`. Both **take ownership** of the iterator and call `next` inside. A value that has become your own can be treated as `mut`. `mut` is needed when an iterator is kept in a variable and `next` is called on it directly, as in this problem.

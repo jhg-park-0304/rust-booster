@@ -1,0 +1,97 @@
+id: adp-compile-filter-ref
+kind: compile
+title:
+  ko: 1보다 큰 것만
+  en: Only those greater than 1
+prompt:
+  ko: |-
+    `v`에서 1보다 큰 항목만 골라 모읍니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    Only the items of `v` greater than 1 are picked and gathered. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn main() {
+      let v = vec![1, 2, 3];
+
+      let big: Vec<&i32> = v.iter().filter(|x| x > 1).collect();
+
+      println!("{big:?}");
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 4
+explain:
+  ko: |-
+    컴파일되지 않습니다. 4번 줄에서 `E0308`입니다.
+
+    ```text
+    error[E0308]: mismatched types
+     --> src/main.rs:4:50
+      |
+    4 |     let big: Vec<&i32> = v.iter().filter(|x| x > 1).collect();
+      |                                                  ^ expected `&&_`, found integer
+    ```
+
+    `expected &&_`가 핵심입니다. closure 안의 `x`는 `&&i32`입니다. reference가 **두 겹**입니다.
+
+    | 어디서 생기는가 | 타입 |
+    |---|---|
+    | `v.iter()`가 내주는 항목 | `&i32` |
+    | `filter`가 closure에 넘기는 것 | 항목의 reference, 곧 `&&i32` |
+
+    `filter`가 reference를 넘기는 데는 이유가 있습니다. `filter`는 항목을 보고 통과시킬지 정한 뒤, 통과한 항목을 **그대로** 다음 단계에 넘겨야 합니다. closure에 항목을 줘 버리면 넘길 것이 남지 않습니다. 그래서 빌려주기만 합니다. `map`은 항목을 다른 값으로 바꾸는 것이 일이므로 closure에 항목을 그대로 줍니다.
+
+    `>`는 양쪽이 같은 타입이어야 합니다. `&&i32`와 `1`은 비교할 수 없습니다. 고치는 방법은 셋이고 모두 흔히 쓰입니다.
+
+    ```rust
+    v.iter().filter(|x| **x > 1)     // 두 겹을 벗긴다
+    v.iter().filter(|&&x| x > 1)     // pattern으로 벗긴다. x는 i32
+    v.iter().filter(|x| x > &&1)     // 오른쪽을 맞춘다. 잘 쓰지 않는다
+    ```
+
+    reference가 몇 겹인지는 chain이 어디서 출발했는지에 달려 있습니다.
+
+    | chain | `filter`의 `x` | 비교 |
+    |---|---|---|
+    | `v.iter().filter(...)` | `&&i32` | `**x > 1` |
+    | `v.into_iter().filter(...)` | `&i32` | `*x > 1` |
+    | `v.iter().map(\|x\| x * 10).filter(...)` | `&i32` | `*x > 10` |
+
+    field 접근과 method 호출에서는 신경 쓰지 않아도 됩니다. `orders.iter().filter(|o| o.total > 100)`은 그대로 컴파일됩니다. `.`은 reference를 필요한 만큼 자동으로 따라갑니다. `*`를 직접 써야 하는 것은 `>`, `==` 같은 연산자를 쓸 때입니다.
+  en: |-
+    It does not compile. `E0308` on line 4.
+
+    ```text
+    error[E0308]: mismatched types
+     --> src/main.rs:4:50
+      |
+    4 |     let big: Vec<&i32> = v.iter().filter(|x| x > 1).collect();
+      |                                                  ^ expected `&&_`, found integer
+    ```
+
+    `expected &&_` is the key. Inside the closure, `x` is an `&&i32`. There are **two layers** of reference.
+
+    | Where it comes from | Type |
+    |---|---|
+    | the item `v.iter()` gives | `&i32` |
+    | what `filter` hands its closure | a reference to the item, so `&&i32` |
+
+    There is a reason `filter` hands over a reference. `filter` looks at an item, decides whether it passes, and then has to hand a passing item on to the next step **as it is.** If it gave the item away to the closure, nothing would be left to hand on. So it only lends. `map`'s job is to turn the item into another value, so it gives its closure the item itself.
+
+    `>` needs the same type on both sides. An `&&i32` and `1` cannot be compared. There are three fixes, and all are common.
+
+    ```rust
+    v.iter().filter(|x| **x > 1)     // peel off two layers
+    v.iter().filter(|&&x| x > 1)     // peel with a pattern. x is an i32
+    v.iter().filter(|x| x > &&1)     // match the right side. Rarely written
+    ```
+
+    How many layers there are depends on where the chain started.
+
+    | Chain | `x` in `filter` | Comparison |
+    |---|---|---|
+    | `v.iter().filter(...)` | `&&i32` | `**x > 1` |
+    | `v.into_iter().filter(...)` | `&i32` | `*x > 1` |
+    | `v.iter().map(\|x\| x * 10).filter(...)` | `&i32` | `*x > 10` |
+
+    With field access and method calls there is nothing to think about. `orders.iter().filter(|o| o.total > 100)` compiles as written. The `.` follows references automatically, as many as needed. You write `*` yourself when using operators such as `>` and `==`.

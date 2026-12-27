@@ -1,0 +1,73 @@
+id: clo-trace-shadowed-base
+kind: trace
+title:
+  ko: closure를 만든 뒤에 바뀐 이름
+  en: A name that changed after the closure was made
+prompt:
+  ko: |-
+    3번 줄에서 closure를 만들고, 5번 줄에서 `base`라는 이름에 다른 값을 줍니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    Line 3 makes a closure, and line 5 gives the name `base` a different value. Write this program's output.
+code: |
+  fn main() {
+      let base = 10;
+      let add_base = |x| x + base;
+
+      let base = 100;
+
+      println!("{}", add_base(1));
+      println!("{}", base + 1);
+  }
+expect:
+  stdout: |
+    11
+    101
+explain:
+  ko: |-
+    `add_base(1)`은 `11`입니다. closure는 2번 줄의 `base`를 봅니다.
+
+    5번 줄의 `let base = 100;`은 값을 바꾸는 것이 아니라 **같은 이름의 새 변수를 만드는** shadowing입니다. 이 줄 뒤로 `main`에는 `base`가 둘 있습니다.
+
+    | 변수 | 값 | 누가 보는가 |
+    |---|---|---|
+    | 2번 줄의 `base` | 10 | 3번 줄에서 만들어진 closure |
+    | 5번 줄의 `base` | 100 | 5번 줄 아래에서 `base`라고 쓴 코드 (8번 줄) |
+
+    closure는 정의되는 순간 body에 나오는 `base`가 어느 변수인지 정하고, 그 변수에 묶입니다. 이름을 기억해 두었다가 호출될 때 다시 찾는 것이 아닙니다. 그래서 7번 줄에서 호출될 때도 10을 씁니다.
+
+    Python에서 같은 모양의 코드는 다르게 동작합니다.
+
+    ```python
+    base = 10
+    add_base = lambda x: x + base
+    base = 100
+    print(add_base(1))   # 101
+    ```
+
+    Python의 `base = 100`은 같은 변수에 새 값을 넣는 것이고, lambda는 호출될 때 `base`의 현재 값을 찾습니다.
+
+    Rust에서 Python처럼 같은 변수의 값을 바꾸려면 `let mut base = 10;`과 `base = 100;`이 필요합니다. 그 코드는 closure가 `base`를 빌리고 있는 동안에는 컴파일되지 않습니다. closure가 보는 값이 모르는 사이에 바뀌는 길은 양쪽 모두 막혀 있습니다.
+  en: |-
+    `add_base(1)` is `11`. The closure looks at the `base` of line 2.
+
+    `let base = 100;` on line 5 does not change a value. It is shadowing: it **makes a new variable with the same name.** After that line, `main` has two variables called `base`.
+
+    | Variable | Value | Who looks at it |
+    |---|---|---|
+    | `base` of line 2 | 10 | the closure made on line 3 |
+    | `base` of line 5 | 100 | code below line 5 that says `base` (line 8) |
+
+    At the moment it is defined, a closure settles which variable the `base` in its body is, and is tied to that variable. It does not remember the name and look it up again when called. So when it is called on line 7, it still uses 10.
+
+    Code of the same shape behaves differently in Python.
+
+    ```python
+    base = 10
+    add_base = lambda x: x + base
+    base = 100
+    print(add_base(1))   # 101
+    ```
+
+    Python's `base = 100` puts a new value into the same variable, and the lambda looks up the current value of `base` when it is called.
+
+    To change the value of the same variable in Rust, as Python does, you need `let mut base = 10;` and `base = 100;`. That code does not compile while the closure is borrowing `base`. Both routes by which the value a closure sees could change behind your back are closed.

@@ -1,0 +1,124 @@
+id: cap-fix-make-adder
+kind: fix
+title:
+  ko: closure를 돌려주는 함수
+  en: A function that returns a closure
+prompt:
+  ko: |-
+    `make_adder(n)`은 "받은 수에 `n`을 더하는 closure"를 만들어 돌려주는 함수입니다. 컴파일되지 않습니다. 컴파일되고 아래 출력이 나오게 고치세요. `main`은 바꾸지 않습니다.
+  en: |-
+    `make_adder(n)` builds and returns "a closure that adds `n` to the number it is given". It does not compile. Fix it so that it compiles and prints the output below. Do not change `main`.
+notes:
+  ko: |-
+    - return type `impl Fn(i32) -> i32`는 "`i32`를 받아 `i32`를 돌려주는, 여러 번 부를 수 있는 closure"라는 뜻입니다. closure의 타입에는 이름이 없어서 `impl Trait`으로 적습니다(10.2). `Fn`은 다음 단원에서 다룹니다.
+  en: |-
+    - The return type `impl Fn(i32) -> i32` means "a closure that takes an `i32`, returns an `i32`, and can be called many times". A closure's type has no name, so it is written with `impl Trait` (10.2). `Fn` is the subject of the next lesson.
+code: |
+  fn make_adder(n: i32) -> impl Fn(i32) -> i32 {
+      |x| x + n
+  }
+
+  fn main() {
+      let add_five = make_adder(5);
+      let add_ten = make_adder(10);
+
+      println!("{}", add_five(1));
+      println!("{}", add_ten(1));
+      println!("{}", add_five(add_ten(100)));
+  }
+starter:
+  error: E0373
+expect:
+  stdout: |
+    6
+    11
+    115
+solution: |
+  fn make_adder(n: i32) -> impl Fn(i32) -> i32 {
+      move |x| x + n
+  }
+
+  fn main() {
+      let add_five = make_adder(5);
+      let add_ten = make_adder(10);
+
+      println!("{}", add_five(1));
+      println!("{}", add_ten(1));
+      println!("{}", add_five(add_ten(100)));
+  }
+require:
+  - pattern: 'let add_five = make_adder\(5\);\s*let add_ten = make_adder\(10\);'
+    message:
+      ko: "`main`은 바꾸지 마세요."
+      en: "Do not change `main`."
+explain:
+  ko: |-
+    ```rust
+    fn make_adder(n: i32) -> impl Fn(i32) -> i32 {
+        move |x| x + n
+    }
+    ```
+
+    원래 코드의 에러는 thread 문제와 같은 `E0373`입니다.
+
+    ```text
+    error[E0373]: closure may outlive the current function, but it borrows `n`, which is owned by the current function
+     --> src/main.rs:2:5
+      |
+    2 |     |x| x + n
+      |     ^^^     - `n` is borrowed here
+      |     |
+      |     may outlive borrowed value `n`
+      |
+    note: closure is returned here
+    ```
+
+    `|x| x + n`의 body는 `n`을 읽기만 합니다. 그래서 closure는 `&n`을 빌립니다. `n`은 `make_adder`의 parameter이고, 함수가 return하면 사라집니다. 돌려준 closure는 사라진 `n`을 가리키게 됩니다. 4장에서 본 "지역 변수의 reference를 돌려주는 함수"와 같은 문제이고, reference가 closure 안에 들어 있다는 점만 다릅니다.
+
+    `move`를 붙이면 closure가 `n`의 값을 안에 넣어서 나갑니다. `n`은 `i32`이므로 복사됩니다.
+
+    | 호출 | closure 안의 `n` |
+    |---|---|
+    | `make_adder(5)` | 5 |
+    | `make_adder(10)` | 10 |
+
+    `add_five`와 `add_ten`은 같은 코드에 서로 다른 값을 넣어 둔 두 closure입니다. 마지막 줄은 `add_ten(100)`이 110, 거기에 `add_five`가 5를 더해 115입니다.
+
+    앞 문제에서 `move`와 `Copy` 타입의 조합은 버그의 원인이었습니다. 여기서는 정확히 원하는 동작입니다. 차이는 의도입니다. 값을 closure에 **넣어 보내려는** 것인지, 바깥 변수를 **바꾸려는** 것인지를 봅니다.
+
+    Python의 `def make_adder(n): return lambda x: x + n`과 같은 코드입니다. Python에서는 `n`이 closure와 함께 살아남도록 runtime이 처리합니다. Rust에서는 그 일을 `move`라고 직접 적습니다.
+  en: |-
+    ```rust
+    fn make_adder(n: i32) -> impl Fn(i32) -> i32 {
+        move |x| x + n
+    }
+    ```
+
+    The error in the original code is `E0373`, the same as in the thread problem.
+
+    ```text
+    error[E0373]: closure may outlive the current function, but it borrows `n`, which is owned by the current function
+     --> src/main.rs:2:5
+      |
+    2 |     |x| x + n
+      |     ^^^     - `n` is borrowed here
+      |     |
+      |     may outlive borrowed value `n`
+      |
+    note: closure is returned here
+    ```
+
+    The body of `|x| x + n` only reads `n`, so the closure borrows `&n`. `n` is a parameter of `make_adder` and is gone when the function returns. The returned closure would point at an `n` that no longer exists. It is the same problem as "a function that returns a reference to a local variable" from chapter 4. The only difference is that the reference sits inside a closure.
+
+    With `move`, the closure leaves with the value of `n` inside it. `n` is an `i32`, so it is copied.
+
+    | Call | `n` inside the closure |
+    |---|---|
+    | `make_adder(5)` | 5 |
+    | `make_adder(10)` | 10 |
+
+    `add_five` and `add_ten` are two closures with the same code and different values stored inside. On the last line `add_ten(100)` is 110, and `add_five` adds 5 to make 115.
+
+    In the previous problem, `move` together with a `Copy` type was the cause of a bug. Here it is exactly the behaviour wanted. The difference is intent: whether the value is meant to be **sent along** inside the closure, or an outer variable is meant to be **changed.**
+
+    This is the same code as Python's `def make_adder(n): return lambda x: x + n`. In Python the runtime sees to it that `n` survives with the closure. In Rust you write that yourself, as `move`.

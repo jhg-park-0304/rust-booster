@@ -1,0 +1,119 @@
+id: fnt-fix-for-each-word
+kind: fix
+title:
+  ko: 필요보다 좁은 bound
+  en: A bound narrower than needed
+prompt:
+  ko: |-
+    `for_each_word`는 글의 낱말마다 `action`을 부릅니다. `main`은 낱말의 길이를 `lengths`에 모으는 closure를 넘기는데, 컴파일되지 않습니다.
+
+    `main`은 그대로 두고 `for_each_word`를 고쳐서, 컴파일되고 아래 출력이 나오게 하세요.
+  en: |-
+    `for_each_word` calls `action` for each word of a text. `main` passes a closure that collects the lengths of the words into `lengths`, and it does not compile.
+
+    Leave `main` as it is and change `for_each_word` so that the code compiles and prints the output below.
+code: |
+  fn for_each_word(text: &str, action: impl Fn(&str)) {
+      for word in text.split_whitespace() {
+          action(word);
+      }
+  }
+
+  fn main() {
+      let mut lengths = Vec::new();
+
+      for_each_word("safe fast productive", |word| lengths.push(word.len()));
+
+      println!("{lengths:?}");
+  }
+starter:
+  error: E0596
+expect:
+  stdout: |
+    [4, 4, 10]
+solution: |
+  fn for_each_word(text: &str, mut action: impl FnMut(&str)) {
+      for word in text.split_whitespace() {
+          action(word);
+      }
+  }
+
+  fn main() {
+      let mut lengths = Vec::new();
+
+      for_each_word("safe fast productive", |word| lengths.push(word.len()));
+
+      println!("{lengths:?}");
+  }
+require:
+  - pattern: 'for_each_word\("safe fast productive", \|word\| lengths\.push\(word\.len\(\)\)\);'
+    message:
+      ko: "`main`은 바꾸지 마세요."
+      en: "Do not change `main`."
+explain:
+  ko: |-
+    ```rust
+    fn for_each_word(text: &str, mut action: impl FnMut(&str)) {
+    ```
+
+    바뀐 것은 두 군데입니다. `Fn`이 `FnMut`이 되었고, parameter에 `mut`이 붙었습니다.
+
+    원래 코드의 에러는 이것입니다.
+
+    ```text
+    error[E0596]: cannot borrow `lengths` as mutable, as it is a captured variable in a `Fn` closure
+      --> src/main.rs:10:50
+       |
+     1 | fn for_each_word(text: &str, action: impl Fn(&str)) {
+       |                                      ------------- change this to accept `FnMut` instead of `Fn`
+    ...
+    10 |     for_each_word("safe fast productive", |word| lengths.push(word.len()));
+       |                                                  ^^^^^^^ cannot borrow as mutable
+    ```
+
+    에러가 가리키는 곳은 `main`의 10번 줄이지만, closure는 틀리지 않았습니다. `lengths.push(...)`는 capture한 `Vec`을 바꾸므로 이 closure는 `FnMut`입니다. `for_each_word`가 `Fn`만 받겠다고 적은 것이 문제였습니다.
+
+    `for_each_word`의 body를 보면 `Fn`이어야 할 이유가 없습니다. 낱말마다 한 번씩, 차례로 부를 뿐입니다.
+
+    | bound | 이 함수에 맞는가 |
+    |---|---|
+    | `FnOnce(&str)` | 맞지 않는다. loop에서 여러 번 부른다 |
+    | `FnMut(&str)` | 맞는다. 여러 번 부르고, closure가 상태를 가져도 된다 |
+    | `Fn(&str)` | 필요 이상으로 좁다. 결과를 모으는 closure를 넘길 수 없다 |
+
+    **`mut action`을 빠뜨리면** `E0596: cannot borrow action as mutable`이 납니다. `FnMut`인 closure를 부르는 것은 그 closure를 `&mut`로 쓰는 일이기 때문입니다.
+
+    "항목마다 불리는 callback"은 결과를 모으거나 세는 데 쓰이는 일이 많습니다. 그런 callback을 받는 함수의 bound는 `FnMut`이 기본입니다. 표준 library의 `Iterator::for_each`, `map`, `filter`도 모두 `FnMut`을 받습니다.
+  en: |-
+    ```rust
+    fn for_each_word(text: &str, mut action: impl FnMut(&str)) {
+    ```
+
+    Two places changed. `Fn` became `FnMut`, and the parameter got a `mut`.
+
+    The error in the original code is this.
+
+    ```text
+    error[E0596]: cannot borrow `lengths` as mutable, as it is a captured variable in a `Fn` closure
+      --> src/main.rs:10:50
+       |
+     1 | fn for_each_word(text: &str, action: impl Fn(&str)) {
+       |                                      ------------- change this to accept `FnMut` instead of `Fn`
+    ...
+    10 |     for_each_word("safe fast productive", |word| lengths.push(word.len()));
+       |                                                  ^^^^^^^ cannot borrow as mutable
+    ```
+
+    The error points at line 10 in `main`, and the closure is not wrong. `lengths.push(...)` changes the captured `Vec`, so this closure is `FnMut`. The problem was that `for_each_word` said it accepts only `Fn`.
+
+    The body of `for_each_word` gives no reason for `Fn`. It calls once per word, one after another.
+
+    | Bound | Does it fit this function? |
+    |---|---|
+    | `FnOnce(&str)` | no. The loop calls it many times |
+    | `FnMut(&str)` | yes. Many calls, and the closure may hold state |
+    | `Fn(&str)` | narrower than needed. A closure that collects results cannot be passed |
+
+    **Leaving out `mut action`** gives `E0596: cannot borrow action as mutable`, because calling an `FnMut` closure uses that closure through `&mut`.
+
+    A "callback called for every item" is very often used to collect or to count. For a function that takes such a callback, `FnMut` is the default bound. `Iterator::for_each`, `map` and `filter` in the standard library all take `FnMut`.

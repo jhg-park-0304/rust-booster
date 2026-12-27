@@ -1,0 +1,191 @@
+id: ilab-compare-first-affordable
+kind: compare
+title:
+  ko: 살 수 있는 상품 셋
+  en: Three products within budget
+prompt:
+  ko: |-
+    상품 목록에서 재고가 있고 예산 안에 드는 상품의 이름을 **앞에서부터 셋** 돌려주는 함수입니다. 요구사항은 다음과 같습니다.
+
+    - 목록에는 상품이 수십만 개 있고, 이 함수는 검색 요청마다 불린다.
+    - 결과는 목록의 순서를 따른다.
+    - `products`는 호출한 쪽의 것이고, 함수는 빌려서 읽기만 한다.
+    - A는 "단계마다 이름을 붙여 읽기 쉽게" 쓴 버전입니다.
+
+    두 구현은 아래 데이터에서 같은 결과를 출력합니다. 이 요구사항에 맞는 쪽을 고르고 이유를 쓰세요.
+  en: |-
+    This function returns the names of **the first three** products in a list that are in stock and within a budget. The requirements are:
+
+    - The list holds hundreds of thousands of products, and this function is called for every search request.
+    - The result follows the order of the list.
+    - `products` belongs to the caller. The function borrows it and only reads.
+    - A was written "with a name for each step, to be easy to read".
+
+    Both implementations print the same result on the data below. Pick the one that fits these requirements and say why.
+notes:
+  ko: |-
+    - `take(3)`은 앞에서부터 항목을 최대 셋 내주고 끝나는 adapter입니다.
+  en: |-
+    - `take(3)` is an adapter that gives at most three items from the front and then ends.
+variants:
+  - id: A
+    code: |
+      struct Product {
+          name: String,
+          price: u32,
+          stock: u32,
+      }
+
+      fn first_affordable(products: &[Product], budget: u32) -> Vec<String> {
+          let in_stock: Vec<&Product> = products.iter().filter(|p| p.stock > 0).collect();
+          let affordable: Vec<&Product> = in_stock.into_iter().filter(|p| p.price <= budget).collect();
+          let names: Vec<String> = affordable.iter().map(|p| p.name.clone()).collect();
+          names.into_iter().take(3).collect()
+      }
+
+      fn main() {
+          let products = [
+              Product { name: String::from("pen"), price: 1_500, stock: 40 },
+              Product { name: String::from("desk"), price: 180_000, stock: 2 },
+              Product { name: String::from("pad"), price: 3_200, stock: 0 },
+              Product { name: String::from("ink"), price: 9_000, stock: 7 },
+              Product { name: String::from("clip"), price: 800, stock: 300 },
+              Product { name: String::from("tape"), price: 2_100, stock: 15 },
+          ];
+
+          println!("{:?}", first_affordable(&products, 10_000));
+      }
+  - id: B
+    code: |
+      struct Product {
+          name: String,
+          price: u32,
+          stock: u32,
+      }
+
+      fn first_affordable(products: &[Product], budget: u32) -> Vec<String> {
+          products
+              .iter()
+              .filter(|p| p.stock > 0)
+              .filter(|p| p.price <= budget)
+              .take(3)
+              .map(|p| p.name.clone())
+              .collect()
+      }
+
+      fn main() {
+          let products = [
+              Product { name: String::from("pen"), price: 1_500, stock: 40 },
+              Product { name: String::from("desk"), price: 180_000, stock: 2 },
+              Product { name: String::from("pad"), price: 3_200, stock: 0 },
+              Product { name: String::from("ink"), price: 9_000, stock: 7 },
+              Product { name: String::from("clip"), price: 800, stock: 300 },
+              Product { name: String::from("tape"), price: 2_100, stock: 15 },
+          ];
+
+          println!("{:?}", first_affordable(&products, 10_000));
+      }
+expect:
+  stdout: |
+    ["pen", "ink", "clip"]
+best: B
+rubric:
+  - id: stops-after-three
+    point:
+      ko: |-
+        B는 셋째 상품을 찾으면 멈춘다. iterator는 lazy하므로 `take(3)`이 항목을 셋 받은 뒤에는 앞 단계에 더 요구하지 않고, 목록의 나머지는 읽히지도 않는다. A는 단계마다 목록 전체를 끝까지 처리한 다음 마지막 줄에서 셋만 남긴다. 상품이 수십만 개이고 요청마다 불리는 함수에서는 이 차이가 크다.
+      en: |-
+        B stops once it has found the third product. Iterators are lazy, so after `take(3)` has received three items it asks the earlier steps for no more, and the rest of the list is not even read. A processes the whole list to the end at every step and keeps three on the last line. With hundreds of thousands of products and a call per request, that difference is large.
+  - id: intermediate-vecs
+    point:
+      ko: |-
+        A는 `in_stock`, `affordable`, `names`라는 `Vec`을 세 개 만든다. 각각 한 번 쓰이고 버려지는데, 크기는 조건에 맞는 상품 수만큼이다. B에서 만들어지는 collection은 결과인 `Vec<String>` 하나이고 길이는 최대 3이다.
+      en: |-
+        A builds three `Vec`s, `in_stock`, `affordable` and `names`. Each is used once and dropped, and each is as large as the number of products meeting its condition. In B the only collection built is the result, a `Vec<String>` of length 3 at most.
+  - id: clones-every-name
+    point:
+      ko: |-
+        A는 예산 안에 드는 **모든** 상품의 이름을 `clone`한 뒤 셋만 남기고 나머지를 버린다. B는 `take(3)`을 통과한 셋만 `map`에 도달하므로 정확히 셋만 복사한다. `String`의 복사는 할당이 따르는 일이므로, 버릴 이름까지 복사하는 것은 순수한 낭비다.
+      en: |-
+        A clones the names of **all** the products within budget, keeps three and throws the rest away. In B only the three that get through `take(3)` reach `map`, so exactly three are copied. Copying a `String` involves an allocation, so copying names that will be thrown away is pure waste.
+  - id: same-result-same-order
+    point:
+      ko: |-
+        두 구현의 결과는 같고 순서도 목록의 순서다. B는 요구사항을 하나도 잃지 않으면서 일을 줄였다. 단계가 위에서 아래로 한 줄씩 읽히므로 읽기도 어렵지 않다.
+      en: |-
+        The two give the same result, in list order. B does less work while giving up none of the requirements. Its steps read one per line from top to bottom, so it is not hard to read either.
+  - id: names-without-collecting
+    core: false
+    point:
+      ko: |-
+        단계에 이름을 붙이고 싶다면 `collect` 없이도 된다. `let in_stock = products.iter().filter(|p| p.stock > 0);`처럼 iterator를 변수에 담고 다음 줄에서 `in_stock.filter(...)`로 이어 쓰면 이름은 남고 lazy한 성질도 그대로다.
+      en: |-
+        If names for the steps are wanted, they can be had without `collect`. Hold the iterator in a variable, as in `let in_stock = products.iter().filter(|p| p.stock > 0);`, and carry on from `in_stock.filter(...)` on the next line. The name stays, and so does the laziness.
+  - id: collecting-is-right-when-reused
+    core: false
+    point:
+      ko: |-
+        중간 결과를 `Vec`으로 모으는 것이 언제나 틀린 것은 아니다. 같은 결과를 두 번 이상 쓰거나 개수를 먼저 알아야 할 때는 모아야 한다. iterator는 한 번만 지나갈 수 있다. A의 세 `Vec`은 각각 한 번만 쓰이므로 여기에 해당하지 않는다.
+      en: |-
+        Gathering an intermediate result into a `Vec` is not always wrong. When the same result is used twice or more, or its length has to be known first, it has to be gathered. An iterator can be gone through only once. A's three `Vec`s are each used once, so that does not apply here.
+explain:
+  ko: |-
+    **B가 맞습니다.** 두 구현은 같은 답을 내지만 하는 일의 양이 다릅니다.
+
+    예시 데이터 여섯 개에서 세어 보면 이렇습니다.
+
+    | | A | B |
+    |---|---|---|
+    | 살펴본 상품 | 6 | 5 |
+    | 복사한 이름 | 4 (`pen`, `ink`, `clip`, `tape`) | 3 |
+    | 만든 `Vec` | 4 | 1 |
+
+    B는 `clip`에서 셋을 채우고 끝났습니다. `tape`는 읽히지도 않았습니다. 여섯 개에서는 차이가 작지만, 앞쪽에 조건에 맞는 상품이 있는 수십만 개짜리 목록에서는 B가 몇 개만 보고 끝나는 동안 A는 목록을 끝까지 처리하고 조건에 맞는 모든 상품의 이름을 복사합니다.
+
+    이 차이는 5단원에서 본 두 가지에서 나옵니다.
+
+    - **항목은 하나씩 chain 전체를 지나간다.** B에서 `pen`은 두 `filter`를 통과하고 `take`를 지나 `map`에서 복사된 뒤에야 `desk`가 출발합니다.
+    - **요청받은 만큼만 일한다.** `take(3)`이 셋을 받으면 `None`을 주고, 앞의 `filter`들은 더 불리지 않습니다.
+
+    A의 `collect()`는 줄마다 이 흐름을 끊습니다. `collect`는 소비자이므로 그 줄에서 목록을 끝까지 처리합니다. `take(3)`이 마지막 줄에 있어도 그때는 이미 모든 일이 끝난 뒤입니다.
+
+    B에서 adapter의 **순서**도 보세요.
+
+    ```rust
+    .take(3)
+    .map(|p| p.name.clone())
+    ```
+
+    이 두 줄을 바꿔도 결과는 같고, lazy하므로 복사 횟수도 같습니다. 하지만 "셋을 고른 다음 이름을 꺼낸다"는 순서가 코드에 그대로 적혀 있는 쪽이 읽는 사람에게 분명합니다. 반대로 `collect` 뒤에 `take`가 오면 순서가 실제 비용을 바꿉니다. A가 그 경우입니다.
+
+    리뷰에서 `collect()` 바로 다음 줄이 `.iter()`나 `.into_iter()`로 시작하면, 그 `Vec`이 필요한지 물어보세요. 한 번만 쓰인다면 chain을 이어 쓰면 됩니다.
+  en: |-
+    **B is right.** The two give the same answer and do different amounts of work.
+
+    Counting on the six sample items gives this.
+
+    | | A | B |
+    |---|---|---|
+    | Products looked at | 6 | 5 |
+    | Names copied | 4 (`pen`, `ink`, `clip`, `tape`) | 3 |
+    | `Vec`s built | 4 | 1 |
+
+    B filled its three at `clip` and ended. `tape` was not even read. With six items the difference is small. On a list of hundreds of thousands with matching products near the front, B looks at a handful and ends while A processes the list to the end and copies the name of every product that qualifies.
+
+    The difference comes from two things seen in lesson 5.
+
+    - **Items go through the whole chain one at a time.** In B, `pen` passes both `filter`s, goes through `take` and is copied in `map` before `desk` even sets off.
+    - **Only as much work as is asked for is done.** Once `take(3)` has received three it gives `None`, and the `filter`s before it are called no more.
+
+    A's `collect()` cuts this flow on every line. `collect` is a consumer, so on that line it processes the list to the end. `take(3)` may be on the last line, but by then all the work is already done.
+
+    Look at the **order** of the adapters in B too.
+
+    ```rust
+    .take(3)
+    .map(|p| p.name.clone())
+    ```
+
+    Swap these two lines and the result is the same, and since the chain is lazy the number of copies is the same too. But the version that writes down "pick three, then take their names" in that order is the clearer one to a reader. When `take` comes after a `collect`, on the other hand, the order changes the real cost. A is that case.
+
+    In a review, when the line right after a `collect()` starts with `.iter()` or `.into_iter()`, ask whether that `Vec` is needed. If it is used only once, the chain can simply carry on.

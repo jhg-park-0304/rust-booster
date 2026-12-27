@@ -1,0 +1,220 @@
+id: ilab-design-search-return
+kind: design
+title:
+  ko: search가 돌려주는 것
+  en: What search returns
+prompt:
+  ko: |-
+    로그 파일에서 줄을 찾는 library 함수 `search`의 signature를 정하려 합니다.
+
+    - 로그 파일은 수백 MB이고, 호출한 쪽이 `contents`로 읽어 들여 가지고 있다.
+    - 이 함수를 쓰는 곳은 셋이다. **처음 10줄만** 화면에 보여 주는 CLI, 일치하는 줄의 **개수만** 세는 통계, 일치하는 줄을 **전부** 파일에 쓰는 내보내기.
+    - library는 직접 출력하지 않는다.
+    - 일치한 줄의 글자를 복사하지 않는다.
+
+    각 안의 `main`은 처음 두 줄만 보여 주려는 CLI가 그 `search`를 쓰는 모습입니다. 가장 적절한 설계를 고르고 이유를 쓰세요. 고르지 않은 안이 왜 맞지 않는지도 함께 쓰면 좋습니다.
+  en: |-
+    The signature of `search`, a library function that finds lines in a log file, is to be decided.
+
+    - Log files are hundreds of MB, and the caller has read one into `contents` and holds it.
+    - Three places use this function: a CLI that shows **only the first 10 lines** on screen, statistics that **only count** the matching lines, and an export that writes **all** the matching lines to a file.
+    - The library does not print anything itself.
+    - The text of matching lines is not copied.
+
+    The `main` of each option shows a CLI that wants to show only the first two lines using that `search`. Pick the most suitable design and say why. It helps to also say why the ones you did not pick do not fit.
+notes:
+  ko: |-
+    - 반환 타입 자리의 `impl Iterator<Item = &'a str>`은 "`&'a str`을 내주는 어떤 iterator"를 돌려준다는 뜻입니다. 부르는 쪽은 구체적인 타입을 모르고, iterator로 쓸 수 있다는 것만 압니다.
+    - B의 closure에 붙은 `move`는 `query`를 closure 안으로 옮깁니다. 돌려준 iterator가 함수가 끝난 뒤에도 `query`를 써야 하기 때문입니다.
+  en: |-
+    - `impl Iterator<Item = &'a str>` in return position means the function returns "some iterator that gives `&'a str`". The caller does not know the concrete type, only that it can be used as an iterator.
+    - The `move` on B's closure moves `query` into the closure, because the returned iterator has to use `query` after the function has ended.
+options:
+  - id: A
+    title:
+      ko: "일치한 줄을 Vec에 모아 돌려준다"
+      en: "Return the matching lines gathered in a Vec"
+    compiles: true
+    code: |
+      fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
+          contents
+              .lines()
+              .filter(|line| line.contains(query))
+              .collect()
+      }
+
+      fn main() {
+          let contents = "error: disk\nok\nerror: net\nerror: cpu";
+
+          for line in search("error", contents).iter().take(2) {
+              println!("{line}");
+          }
+      }
+  - id: B
+    title:
+      ko: "iterator를 돌려준다"
+      en: "Return an iterator"
+    compiles: true
+    code: |
+      fn search<'a>(query: &str, contents: &'a str) -> impl Iterator<Item = &'a str> {
+          contents.lines().filter(move |line| line.contains(query))
+      }
+
+      fn main() {
+          let contents = "error: disk\nok\nerror: net\nerror: cpu";
+
+          for line in search("error", contents).take(2) {
+              println!("{line}");
+          }
+      }
+  - id: C
+    title:
+      ko: "일치한 줄을 String으로 복사해 돌려준다"
+      en: "Return the matching lines copied into Strings"
+    compiles: true
+    code: |
+      fn search(query: &str, contents: &str) -> Vec<String> {
+          contents
+              .lines()
+              .filter(|line| line.contains(query))
+              .map(|line| line.to_string())
+              .collect()
+      }
+
+      fn main() {
+          let contents = "error: disk\nok\nerror: net\nerror: cpu";
+
+          for line in search("error", contents).iter().take(2) {
+              println!("{line}");
+          }
+      }
+  - id: D
+    title:
+      ko: "함수 안에서 출력한다"
+      en: "Print inside the function"
+    compiles: true
+    code: |
+      fn search(query: &str, contents: &str) {
+          for line in contents.lines().filter(|line| line.contains(query)) {
+              println!("{line}");
+          }
+      }
+
+      fn main() {
+          let contents = "error: disk\nok\nerror: net\nerror: cpu";
+
+          search("error", contents);
+      }
+best: B
+rubric:
+  - id: caller-decides-how-much
+    point:
+      ko: |-
+        B는 일을 하지 않고 계획을 돌려준다. 얼마나 할지는 부르는 쪽이 정한다. CLI는 `search(q, c).take(10)`으로 열째 줄에서 멈추고, 수백 MB의 나머지는 읽지 않는다. 통계는 `.count()`로 `Vec`을 만들지 않고 센다. 내보내기는 `for`로 돌며 쓰거나 `.collect()`로 모은다. 함수 하나가 세 사용처를 모두 받고, 각자 쓴 만큼만 값을 치른다.
+      en: |-
+        B does no work and returns a plan. How much to do is decided by the caller. The CLI stops at the tenth line with `search(q, c).take(10)` and never reads the rest of the hundreds of MB. The statistics count with `.count()` and build no `Vec`. The export loops with `for` and writes, or gathers with `.collect()`. One function serves all three users, and each pays only for what it uses.
+  - id: vec-always-does-everything
+    point:
+      ko: |-
+        A는 부르는 쪽이 무엇을 원하든 파일 전체를 훑고 일치한 줄을 모두 담은 `Vec`을 만든다. 10줄만 보여 주려는 CLI도, 개수만 필요한 통계도 그 비용을 전부 낸다. 수백 MB짜리 로그에서 일치하는 줄이 많으면 `Vec`도 그만큼 커진다.
+      en: |-
+        A sweeps the whole file and builds a `Vec` holding every matching line, whatever the caller wants. The CLI that shows 10 lines and the statistics that need only a count both pay that whole cost. In a log of hundreds of MB with many matching lines, the `Vec` grows to match.
+  - id: string-copies-the-text
+    point:
+      ko: |-
+        C는 일치한 줄마다 `to_string()`으로 글자를 복사한다. "복사하지 않는다"는 요구사항을 어긴다. `contents`는 호출한 쪽이 가지고 있으므로 `&'a str`로 빌려주면 충분하다. A의 비용에 줄마다의 할당이 더해진다.
+      en: |-
+        C copies the text of every matching line with `to_string()`. That breaks the requirement "not copied". The caller holds `contents`, so lending `&'a str` is enough. A's costs, plus an allocation per line.
+  - id: printing-inside-serves-one-caller
+    point:
+      ko: |-
+        D는 library가 직접 출력한다. 요구사항을 어기고, 개수를 세는 쪽과 파일에 쓰는 쪽은 이 함수를 쓸 수 없다. 12장에서 본 대로 출력하는 함수는 테스트하기도 어렵다. 값을 돌려주고 출력은 부르는 쪽이 정해야 한다.
+      en: |-
+        In D the library prints directly. That breaks a requirement, and the side that counts and the side that writes to a file cannot use this function. As chapter 12 showed, a function that prints is hard to test too. It should return values and leave printing to the caller.
+  - id: iterator-borrows-query-too
+    core: false
+    point:
+      ko: |-
+        B에는 값이 따른다. 돌려준 iterator가 `query`를 쓰고 있으므로, 부르는 쪽은 iterator를 다 쓸 때까지 `query`를 살려 두어야 한다. 검색어를 먼저 버리면 `E0597`이 된다. A는 함수가 끝날 때 `query`를 다 썼으므로 그런 제약이 없다. 일을 미루면 일에 필요한 것도 그때까지 빌려 두어야 한다.
+      en: |-
+        B has a price. The returned iterator uses `query`, so the caller has to keep `query` alive until it has finished with the iterator. Dropping the search word first gives `E0597`. A is done with `query` when the function ends, so it has no such constraint. Putting work off means that what the work needs stays borrowed until then.
+  - id: vec-fits-small-and-reused
+    core: false
+    point:
+      ko: |-
+        iterator는 한 번만 지나갈 수 있고 `len()`도 index도 없다. 결과를 두 번 쓰거나 개수를 먼저 알아야 하는 쪽은 `collect()`해야 한다. 입력이 작고 부르는 쪽이 언제나 전체를 쓴다면 A가 더 단순하고 충분하다. Book의 `minigrep`이 그 경우다. 여기서 B를 고르게 하는 것은 "수백 MB"와 "처음 10줄"이다.
+      en: |-
+        An iterator can be gone through only once and has neither `len()` nor an index. A caller that uses the result twice, or has to know the count first, must `collect()`. When inputs are small and callers always use everything, A is simpler and enough. The Book's `minigrep` is that case. What makes B the choice here is "hundreds of MB" and "the first 10 lines".
+explain:
+  ko: |-
+    **B가 맞습니다.** 네 안의 차이는 "일을 **언제**, **얼마나** 하는가"입니다.
+
+    | 안 | 처음 10줄 | 개수만 | 전부 | 글자 복사 | library가 출력 |
+    |---|---|---|---|---|---|
+    | A. `Vec<&str>` | 전체를 훑고 모두 모은 뒤 10개를 쓴다 | 전체를 모은 뒤 `len()` | 맞는다 | 없다 | 안 한다 |
+    | B. `impl Iterator` | 열째에서 멈춘다 | 모으지 않고 센다 | `collect()`하거나 `for`로 돈다 | 없다 | 안 한다 |
+    | C. `Vec<String>` | A와 같고, 줄마다 복사한다 | A와 같고, 줄마다 복사한다 | 복사한다 | **있다** | 안 한다 |
+    | D. 출력 | 할 수 없다 | 할 수 없다 | 화면으로만 | 없다 | **한다** |
+
+    B를 쓰는 세 곳의 코드입니다.
+
+    ```rust
+    for line in search(query, &contents).take(10) { println!("{line}"); }
+
+    let n = search(query, &contents).count();
+
+    let all: Vec<&str> = search(query, &contents).collect();
+    ```
+
+    `Vec`을 돌려주는 함수는 **이미 한 일**을 돌려줍니다. iterator를 돌려주는 함수는 **할 일의 계획**을 돌려줍니다. 부르는 쪽이 결과의 일부만 쓸 수 있을 때는 계획을 돌려주는 쪽이 낭비가 없습니다. 5단원에서 본 lazy한 성질을 함수의 경계 너머로 넘겨주는 것입니다.
+
+    Book도 13.3에서 `search`가 `collect()` 없이 iterator를 돌려주도록 바꿀 수 있다고 언급합니다.
+
+    **B의 값.** 미룬 일에는 그 일에 필요한 것이 붙어 다닙니다.
+
+    ```rust
+    let matches;
+    {
+        let query = String::from("error");
+        matches = search(&query, &contents);
+    }                       // query가 여기서 사라진다
+    matches.count();        // E0597: `query` does not live long enough
+    ```
+
+    A는 같은 코드가 컴파일됩니다. 함수가 돌아올 때 검색이 끝나 있으므로 `query`는 더 필요하지 않습니다. 또 iterator는 한 번만 지나갈 수 있고 `len()`이 없습니다. 이 불편함을 감수할 만한지는 요구사항이 정합니다. 여기서는 "수백 MB"와 "처음 10줄만"이 B 쪽으로 기울게 합니다.
+  en: |-
+    **B is right.** The four options differ in **when** the work is done, and **how much.**
+
+    | Option | First 10 lines | Count only | Everything | Copies text | Library prints |
+    |---|---|---|---|---|---|
+    | A. `Vec<&str>` | sweeps everything, gathers all, then uses 10 | gathers all, then `len()` | fits | no | no |
+    | B. `impl Iterator` | stops at the tenth | counts without gathering | `collect()`, or loop with `for` | no | no |
+    | C. `Vec<String>` | as A, and copies every line | as A, and copies every line | copies | **yes** | no |
+    | D. Prints | cannot | cannot | to the screen only | no | **yes** |
+
+    Here is the code at the three places that use B.
+
+    ```rust
+    for line in search(query, &contents).take(10) { println!("{line}"); }
+
+    let n = search(query, &contents).count();
+
+    let all: Vec<&str> = search(query, &contents).collect();
+    ```
+
+    A function that returns a `Vec` returns **work already done.** A function that returns an iterator returns **a plan of work to do.** When callers may use only part of the result, returning the plan wastes nothing. It hands the laziness seen in lesson 5 across the function's boundary.
+
+    The Book too mentions in 13.3 that `search` could be changed to return an iterator with no `collect()`.
+
+    **B's price.** Work put off carries with it whatever that work needs.
+
+    ```rust
+    let matches;
+    {
+        let query = String::from("error");
+        matches = search(&query, &contents);
+    }                       // query goes away here
+    matches.count();        // E0597: `query` does not live long enough
+    ```
+
+    With A the same code compiles. The search is finished when the function returns, so `query` is no longer needed. Also, an iterator can be gone through only once and has no `len()`. Whether this inconvenience is worth bearing is settled by the requirements. Here "hundreds of MB" and "only the first 10 lines" tip it toward B.

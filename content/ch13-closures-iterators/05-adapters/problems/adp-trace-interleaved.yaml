@@ -1,0 +1,102 @@
+id: adp-trace-interleaved
+kind: trace
+title:
+  ko: map 다음에 filter
+  en: map, then filter
+prompt:
+  ko: |-
+    `map`과 `filter`의 closure가 각각 한 줄씩 출력합니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    The closures of `map` and `filter` each print a line. Write this program's output.
+code: |
+  fn main() {
+      let v = vec![1, 2, 3];
+
+      let big: Vec<i32> = v
+          .iter()
+          .map(|x| {
+              println!("map {x}");
+              x * 10
+          })
+          .filter(|x| {
+              println!("filter {x}");
+              *x > 10
+          })
+          .collect();
+
+      println!("{big:?}");
+  }
+expect:
+  stdout: |
+    map 1
+    filter 10
+    map 2
+    filter 20
+    map 3
+    filter 30
+    [20, 30]
+explain:
+  ko: |-
+    ```text
+    map 1
+    filter 10
+    map 2
+    filter 20
+    map 3
+    filter 30
+    [20, 30]
+    ```
+
+    `map`이 세 번 나온 뒤에 `filter`가 세 번 나오지 않습니다. **항목 하나가 chain 전체를 지나간 뒤에 다음 항목이 출발합니다.**
+
+    `collect`가 항목 하나를 요구할 때 일어나는 일입니다.
+
+    1. `collect`가 `filter`에게 `next`를 부른다.
+    2. `filter`가 `map`에게 `next`를 부른다.
+    3. `map`이 `v.iter()`에게 `next`를 부르고, 받은 `&1`을 closure에 넣어 `10`을 만든다. `map 1`
+    4. `filter`가 `10`을 closure로 검사한다. `filter 10`. 통과하지 못했으므로 `map`에게 `next`를 **다시** 부른다.
+    5. `map 2`, `filter 20`. 통과했으므로 `20`을 `collect`에게 준다.
+
+    요청은 뒤에서 앞으로 가고, 항목은 앞에서 뒤로 옵니다.
+
+    | 항목 | `map`의 결과 | `filter` | `big`에 들어가는가 |
+    |---|---|---|---|
+    | 1 | 10 | `10 > 10`은 거짓 | 아니다 |
+    | 2 | 20 | 참 | 들어간다 |
+    | 3 | 30 | 참 | 들어간다 |
+
+    이 구조 때문에 `map`이 만든 `[10, 20, 30]`이라는 **중간 `Vec`은 어디에도 없습니다.** 메모리에 만들어지는 collection은 `collect`의 결과 하나입니다. 단계를 다섯 개 이어도 마찬가지입니다.
+
+    12번 줄의 `*x`도 보세요. `map`이 내주는 항목은 `i32`이고, `filter`는 closure에 항목의 **reference**를 넘깁니다. 그래서 `x`는 `&i32`이고, 숫자와 비교하려면 `*`로 한 겹을 벗깁니다.
+  en: |-
+    ```text
+    map 1
+    filter 10
+    map 2
+    filter 20
+    map 3
+    filter 30
+    [20, 30]
+    ```
+
+    It is not three `map` lines followed by three `filter` lines. **One item goes through the whole chain before the next one sets off.**
+
+    This is what happens when `collect` asks for one item.
+
+    1. `collect` calls `next` on `filter`.
+    2. `filter` calls `next` on `map`.
+    3. `map` calls `next` on `v.iter()`, and puts the `&1` it gets through the closure to make `10`. `map 1`
+    4. `filter` tests `10` with its closure. `filter 10`. It did not pass, so `filter` calls `next` on `map` **again.**
+    5. `map 2`, `filter 20`. It passed, so `20` is given to `collect`.
+
+    Requests travel from back to front, and items come from front to back.
+
+    | Item | Result of `map` | `filter` | Goes into `big`? |
+    |---|---|---|---|
+    | 1 | 10 | `10 > 10` is false | no |
+    | 2 | 20 | true | yes |
+    | 3 | 30 | true | yes |
+
+    Because of this structure, the **`Vec` in between,** the `[10, 20, 30]` that `map` made, exists nowhere. The only collection built in memory is the result of `collect`. Chain five steps and it is still so.
+
+    Look at the `*x` on line 12 too. The items `map` gives are `i32`, and `filter` hands its closure a **reference** to the item. So `x` is an `&i32`, and comparing it with a number takes one `*` to peel a layer off.

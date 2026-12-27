@@ -1,0 +1,14 @@
+id: ch13-closures-capture
+title:
+  ko: Closure, 환경을 붙잡는 함수
+  en: "Closures: functions that capture their environment"
+book:
+  section: "13.1"
+  url: https://doc.rust-lang.org/book/ch13-01-closures.html
+probes:
+  - clo-probe-lazy-default
+problems:
+  - clo-trace-shadowed-base
+  - clo-compile-two-types
+  - clo-compile-method-needs-type
+  - clo-fix-fn-capture

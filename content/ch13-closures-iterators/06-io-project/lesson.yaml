@@ -1,0 +1,16 @@
+id: ch13-io-project
+title:
+  ko: minigrep을 iterator로 고치기
+  en: Improving minigrep with iterators
+book:
+  section: "13.3–13.4"
+  url: https://doc.rust-lang.org/book/ch13-03-improving-our-io-project.html
+probes:
+  - iop-probe-missing-path
+problems:
+  - iop-compile-move-out-of-slice
+  - iop-compile-index-iterator
+  - iop-compile-item-type
+  - iop-cli-forgot-skip
+  - iop-tests-take-while
+  - iop-fix-build-iterator

@@ -2,6 +2,63 @@
   "rustc": "rustc 1.96.1 (31fca3adb 2026-06-26)",
   "edition": "2024",
   "problems": {
+    "adp-compile-collect-type": {
+      "hash": "bfdc2de6ee23d164",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0283",
+        "primaryLine": 4,
+        "relatedLines": [],
+        "rendered": "error[E0283]: type annotations needed\n    --> main.rs:4:9\n     |\n   4 |     let v2 = v1.iter().map(|x| x + 1).collect();\n     |         ^^                            ------- type must be known at this point\n     |\n     = note: the type must implement `FromIterator<i32>`\nnote: required by a bound in `collect`\n    --> <rust-src>/library/core/src/iter/traits/iterator.rs:2079:19\n     |\n2079 |     fn collect<B: FromIterator<Self::Item>>(self) -> B\n     |                   ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Iterator::collect`\nhelp: consider giving `v2` an explicit type\n     |\n   4 |     let v2: Vec<_> = v1.iter().map(|x| x + 1).collect();\n     |           ++++++++"
+      }
+    },
+    "adp-compile-filter-ref": {
+      "hash": "8444d6497b3afc58",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 4,
+        "relatedLines": [],
+        "rendered": "error[E0308]: mismatched types\n --> main.rs:4:50\n  |\n4 |     let big: Vec<&i32> = v.iter().filter(|x| x > 1).collect();\n  |                                                  ^ expected `&&_`, found integer\n  |\n  = note: expected reference `&&_`\n                  found type `{integer}`"
+      }
+    },
+    "adp-fix-orders-over": {
+      "hash": "05e60f45168bf6f5",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0277]: a value of type `Vec<Order>` cannot be built from an iterator over elements of type `&Order`\n    --> main.rs:7:54\n     |\n   7 |     orders.iter().filter(|order| order.total >= min).collect()\n     |                                                      ^^^^^^^ value of type `Vec<Order>` cannot be built from `std::iter::Iterator<Item=&Order>`\n     |\nhelp: the trait `FromIterator<&Order>` is not implemented for `Vec<Order>`\n      but trait `FromIterator<Order>` is implemented for it\n    --> <rust-src>/library/alloc/src/vec/mod.rs:3888:1\n     |\n3888 | impl<T> FromIterator<T> for Vec<T> {\n     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n     = help: for that trait implementation, expected `Order`, found `&Order`\nnote: the method call chain might not have had the expected associated types\n    --> main.rs:7:12\n     |\n   7 |     orders.iter().filter(|order| order.total >= min).collect()\n     |     ------ ^^^^^^ ---------------------------------- `Iterator::Item` remains `&Order` here\n     |     |      |\n     |     |      `Iterator::Item` is `&Order` here\n     |     this expression has type `Vec<Order>`\nnote: required by a bound in `collect`\n    --> <rust-src>/library/core/src/iter/traits/iterator.rs:2079:19\n     |\n2079 |     fn collect<B: FromIterator<Self::Item>>(self) -> B\n     |                   ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Iterator::collect`"
+      }
+    },
+    "adp-probe-lazy-map": {
+      "hash": "d3f5b92d7785320c",
+      "facts": {
+        "kind": "trace",
+        "stdout": "map called\ndoubling 1\ndoubling 2\ndoubling 3\n[2, 4, 6]"
+      }
+    },
+    "adp-trace-interleaved": {
+      "hash": "6ff7aeaf588b861b",
+      "facts": {
+        "kind": "trace",
+        "stdout": "map 1\nfilter 10\nmap 2\nfilter 20\nmap 3\nfilter 30\n[20, 30]"
+      }
+    },
+    "adp-trace-never-consumed": {
+      "hash": "323f7a4c98fa5548",
+      "facts": {
+        "kind": "trace",
+        "stdout": "0"
+      }
+    },
+    "adp-trace-next-twice": {
+      "hash": "95316e985a681548",
+      "facts": {
+        "kind": "trace",
+        "stdout": "squaring 1\nsquaring 2\nSome(1) Some(4)"
+      }
+    },
     "arg-cli-count": {
       "hash": "007e6b71a58a52c2",
       "facts": {
@@ -271,6 +328,88 @@
         "stdout": "9\npear\n3\nNaN"
       }
     },
+    "cap-compile-move-then-use": {
+      "hash": "146fec50fa2ea1f3",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 7,
+        "relatedLines": [
+          {
+            "line": 4,
+            "label": "value moved into closure here"
+          },
+          {
+            "line": 4,
+            "label": "variable moved due to use in closure"
+          },
+          {
+            "line": 2,
+            "label": "move occurs because `list` has type `Vec<i32>`, which does not implement the `Copy` trait"
+          }
+        ],
+        "rendered": "error[E0382]: borrow of moved value: `list`\n --> main.rs:7:22\n  |\n2 |     let list = vec![1, 2, 3];\n  |         ---- move occurs because `list` has type `Vec<i32>`, which does not implement the `Copy` trait\n3 |\n4 |     let show = move || println!(\"closure: {list:?}\");\n  |                -------                     ---- variable moved due to use in closure\n  |                |\n  |                value moved into closure here\n...\n7 |     println!(\"main: {list:?}\");\n  |                      ^^^^ value borrowed here after move\n  |\nhelp: consider cloning the value before moving it into the closure\n  |\n4 ~     let value = list.clone();\n5 ~     let show = move || println!(\"closure: {value:?}\");\n  |"
+      }
+    },
+    "cap-compile-shared-borrow": {
+      "hash": "940f9379b497ae1a",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "main: [1, 2, 3]\nclosure: [1, 2, 3]\nmain: [1, 2, 3]"
+      }
+    },
+    "cap-compile-thread-borrow": {
+      "hash": "ab0281286df0884c",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0373",
+        "primaryLine": 6,
+        "relatedLines": [],
+        "rendered": "error[E0373]: closure may outlive the current function, but it borrows `list`, which is owned by the current function\n --> main.rs:6:32\n  |\n6 |     let handle = thread::spawn(|| println!(\"from thread: {list:?}\"));\n  |                                ^^                         ---- `list` is borrowed here\n  |                                |\n  |                                may outlive borrowed value `list`\n  |\nnote: function requires argument type to outlive `'static`\n --> main.rs:6:18\n  |\n6 |     let handle = thread::spawn(|| println!(\"from thread: {list:?}\"));\n  |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nhelp: to force the closure to take ownership of `list` (and any other referenced variables), use the `move` keyword\n  |\n6 |     let handle = thread::spawn(move || println!(\"from thread: {list:?}\"));\n  |                                ++++"
+      }
+    },
+    "cap-fix-make-adder": {
+      "hash": "392f7c5687bb4cdb",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0373]: closure may outlive the current function, but it borrows `n`, which is owned by the current function\n --> main.rs:2:5\n  |\n2 |     |x| x + n\n  |     ^^^     - `n` is borrowed here\n  |     |\n  |     may outlive borrowed value `n`\n  |\nnote: closure is returned here\n --> main.rs:2:5\n  |\n2 |     |x| x + n\n  |     ^^^^^^^^^\nhelp: to force the closure to take ownership of `n` (and any other referenced variables), use the `move` keyword\n  |\n2 |     move |x| x + n\n  |     ++++"
+      }
+    },
+    "cap-probe-print-between": {
+      "hash": "4f1f3ab1c5bef655",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0502",
+        "primaryLine": 6,
+        "relatedLines": [
+          {
+            "line": 4,
+            "label": "mutable borrow occurs here"
+          },
+          {
+            "line": 4,
+            "label": "first borrow occurs due to use of `list` in closure"
+          },
+          {
+            "line": 7,
+            "label": "mutable borrow later used here"
+          }
+        ],
+        "rendered": "error[E0502]: cannot borrow `list` as immutable because it is also borrowed as mutable\n --> main.rs:6:24\n  |\n4 |     let mut add_seven = || list.push(7);\n  |                         -- ---- first borrow occurs due to use of `list` in closure\n  |                         |\n  |                         mutable borrow occurs here\n5 |\n6 |     println!(\"before: {list:?}\");\n  |                        ^^^^ immutable borrow occurs here\n7 |     add_seven();\n  |     --------- mutable borrow later used here"
+      }
+    },
+    "cap-trace-move-copy": {
+      "hash": "e8a426b2b50dbde3",
+      "facts": {
+        "kind": "trace",
+        "stdout": "inside: 1\ninside: 2\noutside: 0"
+      }
+    },
     "cfg-cli-off-by-one": {
       "hash": "be70b5f4affb9387",
       "facts": {
@@ -359,6 +498,49 @@
       "hash": "cc60ea62182e9b5b",
       "facts": {
         "kind": "review"
+      }
+    },
+    "clo-compile-method-needs-type": {
+      "hash": "7f66c9d4ba8dc1ad",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0282",
+        "primaryLine": 2,
+        "relatedLines": [],
+        "rendered": "error[E0282]: type annotations needed\n --> main.rs:2:19\n  |\n2 |     let length = |text| text.len();\n  |                   ^^^^  ---- type must be known at this point\n  |\nhelp: consider giving this closure parameter an explicit type\n  |\n2 |     let length = |text: /* Type */| text.len();\n  |                       ++++++++++++"
+      }
+    },
+    "clo-compile-two-types": {
+      "hash": "fecdda0443629c48",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 5,
+        "relatedLines": [],
+        "rendered": "error[E0308]: mismatched types\n --> main.rs:5:22\n  |\n5 |     let count = show(3);\n  |                 ---- ^ expected `String`, found integer\n  |                 |\n  |                 arguments to this function are incorrect\n  |\nnote: expected because the closure was earlier called with an argument of type `String`\n --> main.rs:4:21\n  |\n4 |     let name = show(String::from(\"Ferris\"));\n  |                ---- ^^^^^^^^^^^^^^^^^^^^^^ expected because this argument is of type `String`\n  |                |\n  |                in this closure call\nnote: closure parameter defined here\n --> main.rs:2:17\n  |\n2 |     let show = |x| x;\n  |                 ^\nhelp: try using a conversion method\n  |\n5 |     let count = show(3.to_string());\n  |                       ++++++++++++"
+      }
+    },
+    "clo-fix-fn-capture": {
+      "hash": "0c26533fcac400b4",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0434]: can't capture dynamic environment in a fn item\n --> main.rs:5:25\n  |\n5 |         price + price * tax_rate / 100\n  |                         ^^^^^^^^\n  |\n  = help: use the `|| { ... }` closure form instead"
+      }
+    },
+    "clo-probe-lazy-default": {
+      "hash": "3fadd59b3f1846dd",
+      "facts": {
+        "kind": "trace",
+        "stdout": "fallback called\nfallback called\n5 5 0"
+      }
+    },
+    "clo-trace-shadowed-base": {
+      "hash": "8600a6ec7b1457bc",
+      "facts": {
+        "kind": "trace",
+        "stdout": "11\n101"
       }
     },
     "colls-lab-compare-remove": {
@@ -981,6 +1163,89 @@
         "stdout": "log 3\n()"
       }
     },
+    "fnt-compile-call-twice": {
+      "hash": "db1c9d776e0c8fdd",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 7,
+        "relatedLines": [
+          {
+            "line": 6,
+            "label": "`take_name` moved due to this call"
+          }
+        ],
+        "rendered": "error[E0382]: use of moved value: `take_name`\n --> main.rs:7:18\n  |\n6 |     let first = take_name();\n  |                 ----------- `take_name` moved due to this call\n7 |     let second = take_name();\n  |                  ^^^^^^^^^ value used here after move\n  |\nnote: closure cannot be invoked more than once because it moves the variable `name` out of its environment\n --> main.rs:4:29\n  |\n4 |     let take_name = move || name;\n  |                             ^^^^\nnote: this value implements `FnOnce`, which causes it to be moved when called\n --> main.rs:6:17\n  |\n6 |     let first = take_name();\n  |                 ^^^^^^^^^"
+      }
+    },
+    "fnt-compile-fn-bound": {
+      "hash": "b6cc5b515e1047c0",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0594",
+        "primaryLine": 9,
+        "relatedLines": [
+          {
+            "line": 7,
+            "label": "`count` declared here, outside the closure"
+          },
+          {
+            "line": 1,
+            "label": "change this to accept `FnMut` instead of `Fn`"
+          }
+        ],
+        "rendered": "error[E0594]: cannot assign to `count`, as it is a captured variable in a `Fn` closure\n --> main.rs:9:19\n  |\n1 | fn call_twice(action: impl Fn()) {\n  |                       --------- change this to accept `FnMut` instead of `Fn`\n...\n7 |     let mut count = 0;\n  |         --------- `count` declared here, outside the closure\n8 |\n9 |     call_twice(|| count += 1);\n  |     ---------- -- ^^^^^^^^^^ cannot assign\n  |     |          |\n  |     |          in this closure\n  |     expects `Fn` instead of `FnMut`"
+      }
+    },
+    "fnt-compile-once-accepts": {
+      "hash": "150d131673074958",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "hello / call 1 / hello"
+      }
+    },
+    "fnt-fix-for-each-word": {
+      "hash": "c7d568b8933c0cd2",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0596]: cannot borrow `lengths` as mutable, as it is a captured variable in a `Fn` closure\n  --> main.rs:10:50\n   |\n 1 | fn for_each_word(text: &str, action: impl Fn(&str)) {\n   |                                      ------------- change this to accept `FnMut` instead of `Fn`\n...\n 8 |     let mut lengths = Vec::new();\n   |         ----------- `lengths` declared here, outside the closure\n 9 |\n10 |     for_each_word(\"safe fast productive\", |word| lengths.push(word.len()));\n   |     -------------                         ------ ^^^^^^^ cannot borrow as mutable\n   |     |                                     |\n   |     |                                     in this closure\n   |     expects `Fn` instead of `FnMut`"
+      }
+    },
+    "fnt-probe-push-label": {
+      "hash": "d9369caa39ee8d0e",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0507",
+        "primaryLine": 17,
+        "relatedLines": [
+          {
+            "line": 14,
+            "label": "captured outer variable"
+          },
+          {
+            "line": 16,
+            "label": "captured by this `FnMut` closure"
+          },
+          {
+            "line": 14,
+            "label": "move occurs because `label` has type `String`, which does not implement the `Copy` trait"
+          }
+        ],
+        "rendered": "error[E0507]: cannot move out of `label`, a captured variable in an `FnMut` closure\n   --> main.rs:17:18\n    |\n 14 |     let label = String::from(\"key requested\");\n    |         -----   ----------------------------- move occurs because `label` has type `String`, which does not implement the `Copy` trait\n    |         |\n    |         captured outer variable\n 15 |\n 16 |     list.sort_by_key(|r| {\n    |                      --- captured by this `FnMut` closure\n 17 |         log.push(label);\n    |                  ^^^^^ `label` is moved here\n    |\nhelp: `Fn` and `FnMut` closures require captured values to be able to be consumed multiple times, but `FnOnce` closures may consume them only once\n   --> <rust-src>/library/alloc/src/slice.rs:249:12\n    |\n249 |         F: FnMut(&T) -> K,\n    |            ^^^^^^^^^^^^^^\nhelp: consider cloning the value if the performance cost is acceptable\n    |\n 17 |         log.push(label.clone());\n    |                       ++++++++"
+      }
+    },
+    "fnt-trace-repeat": {
+      "hash": "c801e332924faad8",
+      "facts": {
+        "kind": "trace",
+        "stdout": "6 [2, 4, 6]"
+      }
+    },
     "gen-compile-first": {
       "hash": "cccd44c590794422",
       "facts": {
@@ -1132,6 +1397,218 @@
       "facts": {
         "kind": "trace",
         "stdout": "adult\nunknown\nminor"
+      }
+    },
+    "ilab-compare-first-affordable": {
+      "hash": "8c43efc500d0ba1a",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "ilab-compare-notify": {
+      "hash": "fb739aee7925601a",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "ilab-design-retry-bound": {
+      "hash": "f1326a8f1ea9cd80",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "ilab-design-search-return": {
+      "hash": "f601c0348913e2be",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "ilab-review-summary": {
+      "hash": "0c10652d85aa34b5",
+      "facts": {
+        "kind": "review"
+      }
+    },
+    "iop-cli-forgot-skip": {
+      "hash": "0cdd44bc67982659",
+      "facts": {
+        "kind": "cli",
+        "stdout": "",
+        "stderr": "Application error: No such file or directory (os error 2)",
+        "stderrKind": "message",
+        "exit": 1
+      }
+    },
+    "iop-compile-index-iterator": {
+      "hash": "fbe4b76e59540d8f",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0608",
+        "primaryLine": 2,
+        "relatedLines": [],
+        "rendered": "error[E0608]: cannot index into a value of type `impl Iterator<Item = String>`\n --> main.rs:2:9\n  |\n2 |     args[1].clone()\n  |         ^^^"
+      }
+    },
+    "iop-compile-item-type": {
+      "hash": "c14204880956b580",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0271",
+        "primaryLine": 9,
+        "relatedLines": [],
+        "rendered": "error[E0271]: expected `Iter<'_, String>` to be an iterator that yields `String`, but it yields `&String`\n --> main.rs:9:26\n  |\n9 |     let query = query_of(words.iter());\n  |                 -------- ^^^^^^^^^^^^ expected `String`, found `&String`\n  |                 |\n  |                 required by a bound introduced by this call\n  |\nnote: required by a bound in `query_of`\n --> main.rs:1:37\n  |\n1 | fn query_of(mut args: impl Iterator<Item = String>) -> Option<String> {\n  |                                     ^^^^^^^^^^^^^ required by this bound in `query_of`"
+      }
+    },
+    "iop-compile-move-out-of-slice": {
+      "hash": "f56161ea3deeebf6",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0508",
+        "primaryLine": 2,
+        "relatedLines": [],
+        "rendered": "error[E0508]: cannot move out of type `[String]`, a non-copy slice\n --> main.rs:2:5\n  |\n2 |     args[1]\n  |     ^^^^^^^\n  |     |\n  |     cannot move out of here\n  |     move occurs because `args[_]` has type `String`, which does not implement the `Copy` trait\n  |\nhelp: consider cloning the value if the performance cost is acceptable\n  |\n2 |     args[1].clone()\n  |            ++++++++"
+      }
+    },
+    "iop-fix-build-iterator": {
+      "hash": "863a3de6a4978f83",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "$ cargo run\nProblem parsing arguments: not enough arguments\n(exit code 1)\n\n$ cargo run -- to\nProblem parsing arguments: not enough arguments\n(exit code 1)"
+      }
+    },
+    "iop-probe-missing-path": {
+      "hash": "425eeab20f9b3ff7",
+      "facts": {
+        "kind": "cli",
+        "stdout": "",
+        "stderr": "Problem parsing arguments: Didn't get a file path",
+        "stderrKind": "message",
+        "exit": 1
+      }
+    },
+    "iop-tests-take-while": {
+      "hash": "a6d2d1b78b35a2b7",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::first_line_matches",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::one_result",
+            "outcome": "fail",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::no_result",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::every_line_matches",
+            "outcome": "pass",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 4 tests\ntest tests::every_line_matches ... ok\ntest tests::first_line_matches ... ok\ntest tests::no_result ... ok\ntest tests::one_result ... FAILED\n\nfailures:\n\n---- tests::one_result stdout ----\n\nthread 'tests::one_result' panicked at src/lib.rs:26:9:\nassertion `left == right` failed\n  left: []\n right: [\"safe, fast, productive.\"]\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    tests::one_result\n\ntest result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`"
+      }
+    },
+    "iter-compile-next-needs-mut": {
+      "hash": "70cdc0580dc94a2e",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0596",
+        "primaryLine": 5,
+        "relatedLines": [],
+        "rendered": "error[E0596]: cannot borrow `it` as mutable, as it is not declared as mutable\n --> main.rs:5:17\n  |\n5 |     let first = it.next();\n  |                 ^^ cannot borrow as mutable\n  |\nhelp: consider changing this to be mutable\n  |\n3 |     let mut it = v.iter();\n  |         +++"
+      }
+    },
+    "iter-compile-sum-consumes": {
+      "hash": "1cdd6500ee165a6f",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 6,
+        "relatedLines": [
+          {
+            "line": 5,
+            "label": "`it` moved due to this method call"
+          },
+          {
+            "line": 3,
+            "label": "move occurs because `it` has type `std::slice::Iter<'_, i32>`, which does not implement the `Copy` trait"
+          }
+        ],
+        "rendered": "error[E0382]: use of moved value: `it`\n    --> main.rs:6:17\n     |\n   3 |     let it = v.iter();\n     |         -- move occurs because `it` has type `std::slice::Iter<'_, i32>`, which does not implement the `Copy` trait\n   4 |\n   5 |     let total: i32 = it.sum();\n     |                         ----- `it` moved due to this method call\n   6 |     let count = it.count();\n     |                 ^^ value used here after move\n     |\nnote: `std::iter::Iterator::sum` takes ownership of the receiver `self`, which moves `it`\n    --> <rust-src>/library/core/src/iter/traits/iterator.rs:3671:15\n     |\n3671 |     fn sum<S>(self) -> S\n     |               ^^^^\nhelp: you can `clone` the value and consume it, but this might not be your desired behavior\n     |\n   5 |     let total: i32 = it.clone().sum();\n     |                        ++++++++"
+      }
+    },
+    "iter-compile-yields-refs": {
+      "hash": "2f6595539d35e9c4",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 4,
+        "relatedLines": [],
+        "rendered": "error[E0308]: mismatched types\n --> main.rs:4:33\n  |\n4 |     let first: Option<String> = names.iter().next();\n  |                --------------   ^^^^^^^^^^^^^^^^^^^ expected `Option<String>`, found `Option<&String>`\n  |                |\n  |                expected due to this\n  |\n  = note: expected enum `Option<String>`\n             found enum `Option<&String>`\nhelp: use `Option::cloned` to clone the value inside the `Option`\n  |\n4 |     let first: Option<String> = names.iter().next().cloned();\n  |                                                    +++++++++"
+      }
+    },
+    "iter-fix-in-place": {
+      "hash": "c53bf244e05344bd",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0594]: cannot assign to `*price`, which is behind a `&` reference\n --> main.rs:5:9\n  |\n4 |     for price in prices.iter() {\n  |                  -------------\n  |                  |      |\n  |                  |      help: use mutable method: `iter_mut()`\n  |                  this iterator yields `&` references\n5 |         *price += 10;\n  |         ^^^^^^^^^^^^ `price` is a `&` reference, so it cannot be written to"
+      }
+    },
+    "iter-probe-next-state": {
+      "hash": "86883815feedf9ab",
+      "facts": {
+        "kind": "trace",
+        "stdout": "Some(10)\nSome(20)\n[30]\n[10, 20, 30]"
+      }
+    },
+    "iter-tests-next": {
+      "hash": "bc936ef54dd98171",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::none_stays_none",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::second_iterator_continues",
+            "outcome": "fail",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::for_continues_after_next",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::sum_after_next",
+            "outcome": "fail",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 4 tests\ntest tests::for_continues_after_next ... ok\ntest tests::none_stays_none ... ok\ntest tests::second_iterator_continues ... FAILED\ntest tests::sum_after_next ... FAILED\n\nfailures:\n\n---- tests::second_iterator_continues stdout ----\n\nthread 'tests::second_iterator_continues' panicked at src/lib.rs:21:9:\nassertion `left == right` failed\n  left: Some(1)\n right: Some(2)\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n---- tests::sum_after_next stdout ----\n\nthread 'tests::sum_after_next' panicked at src/lib.rs:46:9:\nassertion `left == right` failed\n  left: 5\n right: 6\n\n\nfailures:\n    tests::second_iterator_continues\n    tests::sum_after_next\n\ntest result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`"
       }
     },
     "lab-compare-config": {

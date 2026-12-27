@@ -1,0 +1,15 @@
+id: ch13-closures-borrow-move
+title:
+  ko: 빌리는 closure와 가져가는 closure
+  en: Closures that borrow and closures that take
+book:
+  section: "13.1"
+  url: https://doc.rust-lang.org/book/ch13-01-closures.html#capturing-references-or-moving-ownership
+probes:
+  - cap-probe-print-between
+problems:
+  - cap-compile-shared-borrow
+  - cap-compile-move-then-use
+  - cap-trace-move-copy
+  - cap-compile-thread-borrow
+  - cap-fix-make-adder

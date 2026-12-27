@@ -1,0 +1,85 @@
+id: cap-probe-print-between
+kind: compile
+title:
+  ko: closure를 만든 뒤, 부르기 전
+  en: After making the closure, before calling it
+prompt:
+  ko: |-
+    4번 줄에서 `list`에 7을 넣는 closure를 만들고, 7번 줄에서 호출합니다. 그 사이인 6번 줄에서 `list`를 출력합니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    Line 4 makes a closure that pushes 7 onto `list`, and line 7 calls it. In between, line 6 prints `list`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn main() {
+      let mut list = vec![1, 2, 3];
+
+      let mut add_seven = || list.push(7);
+
+      println!("before: {list:?}");
+      add_seven();
+      println!("after: {list:?}");
+  }
+expect:
+  compiles: false
+  error: E0502
+  line: 6
+explain:
+  ko: |-
+    컴파일되지 않습니다. 6번 줄에서 `E0502`입니다.
+
+    ```text
+    error[E0502]: cannot borrow `list` as immutable because it is also borrowed as mutable
+     --> src/main.rs:6:24
+      |
+    4 |     let mut add_seven = || list.push(7);
+      |                         -- ---- first borrow occurs due to use of `list` in closure
+      |                         |
+      |                         mutable borrow occurs here
+    5 |
+    6 |     println!("before: {list:?}");
+      |                        ^^^^ immutable borrow occurs here
+    7 |     add_seven();
+      |     --------- mutable borrow later used here
+    ```
+
+    4번 줄에서는 아직 아무것도 push되지 않습니다. 그런데 **빌림은 이미 시작됐습니다.** closure의 body가 `list.push(7)`이므로 closure는 만들어질 때 `&mut list`를 붙잡고, 마지막으로 호출되는 7번 줄까지 들고 있습니다.
+
+    | 줄 | `list`의 상태 |
+    |---|---|
+    | 4 | closure가 `&mut list`를 빌린다 |
+    | 6 | 읽으려고 한다. `&mut`이 살아 있는 동안에는 `&`를 만들 수 없다 |
+    | 7 | closure의 마지막 사용. 빌림이 끝난다 |
+    | 8 | 읽을 수 있다 |
+
+    4장의 규칙 그대로입니다. 다른 점은 4번 줄 어디에도 `&mut`이라는 글자가 없다는 것입니다. closure가 무엇을 어떻게 빌리는지는 body를 읽어야 알 수 있습니다.
+
+    6번 줄을 지우거나 4번 줄 위로 옮기면 컴파일됩니다. 8번 줄은 문제가 없습니다. 7번 줄 뒤로는 closure를 쓰지 않으므로 빌림이 끝났습니다.
+  en: |-
+    It does not compile. `E0502` on line 6.
+
+    ```text
+    error[E0502]: cannot borrow `list` as immutable because it is also borrowed as mutable
+     --> src/main.rs:6:24
+      |
+    4 |     let mut add_seven = || list.push(7);
+      |                         -- ---- first borrow occurs due to use of `list` in closure
+      |                         |
+      |                         mutable borrow occurs here
+    5 |
+    6 |     println!("before: {list:?}");
+      |                        ^^^^ immutable borrow occurs here
+    7 |     add_seven();
+      |     --------- mutable borrow later used here
+    ```
+
+    Nothing is pushed on line 4 yet. **The borrow has started all the same.** The closure's body is `list.push(7)`, so the closure takes `&mut list` when it is created and holds it until line 7, where it is called for the last time.
+
+    | Line | State of `list` |
+    |---|---|
+    | 4 | the closure borrows `&mut list` |
+    | 6 | a read is attempted. No `&` can be made while the `&mut` is alive |
+    | 7 | the closure's last use. The borrow ends |
+    | 8 | can be read |
+
+    These are the rules of chapter 4, unchanged. What differs is that the text `&mut` appears nowhere on line 4. What a closure borrows, and how, is known only by reading its body.
+
+    Deleting line 6, or moving it above line 4, makes the code compile. Line 8 is fine. The closure is not used after line 7, so the borrow is over.

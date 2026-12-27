@@ -1,0 +1,96 @@
+id: cap-compile-move-then-use
+kind: compile
+title:
+  ko: move가 붙은, 읽기만 하는 closure
+  en: A closure that only reads, with move
+prompt:
+  ko: |-
+    앞 문제의 closure에 `move`를 붙였습니다. body는 여전히 `list`를 출력하기만 합니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    The closure of the previous problem now has `move` in front. Its body still only prints `list`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn main() {
+      let list = vec![1, 2, 3];
+
+      let show = move || println!("closure: {list:?}");
+
+      show();
+      println!("main: {list:?}");
+  }
+expect:
+  compiles: false
+  error: E0382
+  line: 7
+explain:
+  ko: |-
+    컴파일되지 않습니다. 7번 줄에서 `E0382`입니다.
+
+    ```text
+    error[E0382]: borrow of moved value: `list`
+     --> src/main.rs:7:22
+      |
+    4 |     let show = move || println!("closure: {list:?}");
+      |                -------                     ---- variable moved due to use in closure
+      |                |
+      |                value moved into closure here
+    ...
+    7 |     println!("main: {list:?}");
+      |                      ^^^^ value borrowed here after move
+    ```
+
+    body는 `list`를 읽기만 하므로, `move`가 없었다면 closure는 `&list`를 빌렸을 것이고 7번 줄은 문제가 없었습니다. `move`는 그 판단을 덮어씁니다. **body가 무엇을 하든 capture하는 모든 변수의 ownership을 closure 안으로 옮깁니다.**
+
+    4번 줄 뒤로 `Vec`의 주인은 `show`입니다. `main`의 `list`는 `let other = list;`를 한 뒤와 같은 상태입니다.
+
+    | | `\|\| println!("{list:?}")` | `move \|\| println!("{list:?}")` |
+    |---|---|---|
+    | capture | `&list` | `list` 자체 |
+    | 그 뒤에 `main`에서 `list` | 쓸 수 있다 | 쓸 수 없다 |
+    | closure를 여러 번 호출 | 된다 | 된다. closure가 값을 계속 갖고 있다 |
+
+    `move`는 capture하는 방식을 바꿀 뿐, closure를 몇 번 부를 수 있는지는 바꾸지 않습니다. 이 closure는 `list`를 안에 넣어 두고 읽기만 하므로 몇 번이든 부를 수 있습니다.
+
+    rustc는 `main`에서도 써야 하면 `clone`한 것을 옮기라고 제안합니다.
+
+    ```rust
+    let for_closure = list.clone();
+    let show = move || println!("closure: {for_closure:?}");
+    ```
+
+    이 코드처럼 closure를 같은 함수에서 바로 부르고 끝낸다면 `move`를 지우는 쪽이 맞습니다. `move`가 정말 필요한 경우는 다음 두 문제에 나옵니다.
+  en: |-
+    It does not compile. `E0382` on line 7.
+
+    ```text
+    error[E0382]: borrow of moved value: `list`
+     --> src/main.rs:7:22
+      |
+    4 |     let show = move || println!("closure: {list:?}");
+      |                -------                     ---- variable moved due to use in closure
+      |                |
+      |                value moved into closure here
+    ...
+    7 |     println!("main: {list:?}");
+      |                      ^^^^ value borrowed here after move
+    ```
+
+    The body only reads `list`, so without `move` the closure would have borrowed `&list` and line 7 would be fine. `move` overrides that decision. **Whatever the body does, ownership of every captured variable goes into the closure.**
+
+    After line 4, the owner of the `Vec` is `show`. `main`'s `list` is in the same state as after `let other = list;`.
+
+    | | `\|\| println!("{list:?}")` | `move \|\| println!("{list:?}")` |
+    |---|---|---|
+    | Capture | `&list` | `list` itself |
+    | `list` in `main` afterwards | usable | not usable |
+    | Calling the closure several times | allowed | allowed. The closure keeps the value |
+
+    `move` changes how things are captured. It does not change how many times the closure can be called. This closure keeps `list` inside and only reads it, so it can be called any number of times.
+
+    If `main` needs the value too, rustc suggests moving a clone.
+
+    ```rust
+    let for_closure = list.clone();
+    let show = move || println!("closure: {for_closure:?}");
+    ```
+
+    When the closure is called right away in the same function and then dropped, as here, deleting `move` is the right fix. The cases that really need `move` are in the next two problems.

@@ -1,0 +1,123 @@
+id: fnt-probe-push-label
+kind: compile
+title:
+  ko: 정렬하면서 기록을 남기는 closure
+  en: A closure that keeps a record while sorting
+prompt:
+  ko: |-
+    `sort_by_key`에 넘긴 closure가, key를 돌려주기 전에 `label`을 `log`에 넣습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    The closure given to `sort_by_key` pushes `label` onto `log` before returning the key. Does this code compile? If not, pick the line rustc points at.
+notes:
+  ko: |-
+    - `list.sort_by_key(closure)`는 slice를 정렬합니다. 항목마다 closure를 불러서 돌려받은 값(key)을 기준으로 순서를 정합니다. closure는 **항목 수만큼 또는 그보다 많이** 불립니다.
+  en: |-
+    - `list.sort_by_key(closure)` sorts a slice. It calls the closure for each item and orders the items by the value (the key) it gets back. The closure is called **as many times as there are items, or more.**
+code: |
+  #[derive(Debug)]
+  struct Rectangle {
+      width: u32,
+      height: u32,
+  }
+
+  fn main() {
+      let mut list = [
+          Rectangle { width: 10, height: 1 },
+          Rectangle { width: 3, height: 5 },
+      ];
+
+      let mut log = vec![];
+      let label = String::from("key requested");
+
+      list.sort_by_key(|r| {
+          log.push(label);
+          r.width
+      });
+
+      println!("{list:?} {log:?}");
+  }
+expect:
+  compiles: false
+  error: E0507
+  line: 17
+explain:
+  ko: |-
+    컴파일되지 않습니다. 17번 줄에서 `E0507`입니다.
+
+    ```text
+    error[E0507]: cannot move out of `label`, a captured variable in an `FnMut` closure
+      --> src/main.rs:17:18
+       |
+    14 |     let label = String::from("key requested");
+       |         ----- captured outer variable
+    15 |
+    16 |     list.sort_by_key(|r| {
+       |                      --- captured by this `FnMut` closure
+    17 |         log.push(label);
+       |                  ^^^^^ `label` is moved here
+    ```
+
+    `log.push(label)`은 `label`이라는 `String`을 `log` 안으로 **옮깁니다.** `label`은 하나뿐이므로, 이 body는 한 번만 실행될 수 있습니다. 두 번째로 실행될 때는 옮길 `label`이 없습니다.
+
+    `sort_by_key`는 항목마다 closure를 부릅니다. 그래서 signature가 여러 번 부를 수 있는 closure를 요구합니다.
+
+    ```rust
+    pub fn sort_by_key<K, F>(&mut self, f: F)
+    where
+        F: FnMut(&T) -> K,
+    ```
+
+    | | 필요한 것 | 이 closure |
+    |---|---|---|
+    | `sort_by_key` | 여러 번 부를 수 있다 (`FnMut`) | 한 번만 부를 수 있다 (`FnOnce`) |
+
+    컴파일러는 항목이 둘인지 하나인지 세지 않습니다. `FnMut`이라는 약속과 body가 맞지 않는다는 것만 봅니다.
+
+    무엇을 하려던 것인지에 따라 고치는 방법이 다릅니다.
+
+    | 의도 | 고친 코드 |
+    |---|---|
+    | 호출마다 기록을 하나씩 남긴다 | `log.push(label.clone())`. 호출마다 복사한다 |
+    | 호출 횟수만 센다 | `count += 1`. capture한 값을 바꾸기만 하므로 `FnMut`이다 |
+
+    rustc는 첫째를 제안합니다. 그 제안은 컴파일되게 만드는 방법이고, 의도가 둘째였다면 `clone`은 필요 없는 할당입니다.
+  en: |-
+    It does not compile. `E0507` on line 17.
+
+    ```text
+    error[E0507]: cannot move out of `label`, a captured variable in an `FnMut` closure
+      --> src/main.rs:17:18
+       |
+    14 |     let label = String::from("key requested");
+       |         ----- captured outer variable
+    15 |
+    16 |     list.sort_by_key(|r| {
+       |                      --- captured by this `FnMut` closure
+    17 |         log.push(label);
+       |                  ^^^^^ `label` is moved here
+    ```
+
+    `log.push(label)` **moves** the `String` called `label` into `log`. There is only one `label`, so this body can run only once. On a second run there would be no `label` left to move.
+
+    `sort_by_key` calls the closure for every item. So its signature requires a closure that can be called many times.
+
+    ```rust
+    pub fn sort_by_key<K, F>(&mut self, f: F)
+    where
+        F: FnMut(&T) -> K,
+    ```
+
+    | | What is needed | This closure |
+    |---|---|---|
+    | `sort_by_key` | callable many times (`FnMut`) | callable once (`FnOnce`) |
+
+    The compiler does not count whether there are two items or one. It sees only that the body does not fit the promise `FnMut`.
+
+    The fix depends on what was meant.
+
+    | Intent | Fixed code |
+    |---|---|
+    | leave one record per call | `log.push(label.clone())`. A copy per call |
+    | only count the calls | `count += 1`. It only changes a captured value, so it is `FnMut` |
+
+    rustc suggests the first. That suggestion is a way to make the code compile. If the intent was the second, the `clone` is an allocation nobody needs.

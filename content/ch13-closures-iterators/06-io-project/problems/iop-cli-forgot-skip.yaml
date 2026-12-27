@@ -1,0 +1,183 @@
+id: iop-cli-forgot-skip
+kind: cli
+title:
+  ko: 한 줄이 빠진 build
+  en: A build with one line missing
+prompt:
+  ko: |-
+    iterator를 받는 `Config::build`를 다시 썼습니다. 컴파일은 경고 없이 됩니다. `poem.txt`에는 `to`가 들어 있는 줄이 둘 있습니다. 이 실행의 stdout, stderr, exit code를 예측하세요.
+  en: |-
+    `Config::build`, which takes an iterator, has been written again. It compiles with no warnings. `poem.txt` has two lines containing `to`. Predict stdout, stderr and the exit code of this run.
+files:
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "minigrep"
+      version = "0.1.0"
+      edition = "2024"
+  - path: src/main.rs
+    code: |
+      use std::env;
+      use std::error::Error;
+      use std::fs;
+      use std::process;
+
+      use minigrep::{search, search_case_insensitive};
+
+      fn main() {
+          let config = Config::build(env::args()).unwrap_or_else(|err| {
+              eprintln!("Problem parsing arguments: {err}");
+              process::exit(1);
+          });
+
+          if let Err(e) = run(config) {
+              eprintln!("Application error: {e}");
+              process::exit(1);
+          }
+      }
+
+      pub struct Config {
+          pub query: String,
+          pub file_path: String,
+          pub ignore_case: bool,
+      }
+
+      impl Config {
+          fn build(
+              mut args: impl Iterator<Item = String>,
+          ) -> Result<Config, &'static str> {
+              let query = match args.next() {
+                  Some(arg) => arg,
+                  None => return Err("Didn't get a query string"),
+              };
+
+              let file_path = match args.next() {
+                  Some(arg) => arg,
+                  None => return Err("Didn't get a file path"),
+              };
+
+              let ignore_case = env::var("IGNORE_CASE").is_ok();
+
+              Ok(Config {
+                  query,
+                  file_path,
+                  ignore_case,
+              })
+          }
+      }
+
+      fn run(config: Config) -> Result<(), Box<dyn Error>> {
+          let contents = fs::read_to_string(config.file_path)?;
+
+          let results = if config.ignore_case {
+              search_case_insensitive(&config.query, &contents)
+          } else {
+              search(&config.query, &contents)
+          };
+
+          for line in results {
+              println!("{line}");
+          }
+
+          Ok(())
+      }
+  - path: src/lib.rs
+    code: |
+      pub fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
+          contents
+              .lines()
+              .filter(|line| line.contains(query))
+              .collect()
+      }
+
+      pub fn search_case_insensitive<'a>(
+          query: &str,
+          contents: &'a str,
+      ) -> Vec<&'a str> {
+          let query = query.to_lowercase();
+
+          contents
+              .lines()
+              .filter(|line| line.to_lowercase().contains(&query))
+              .collect()
+      }
+  - path: poem.txt
+    code: |
+      I'm nobody! Who are you?
+      Are you nobody, too?
+      Then there's a pair of us - don't tell!
+      They'd banish us, you know.
+
+      How dreary to be somebody!
+      How public, like a frog
+      To tell your name the livelong day
+      To an admiring bog!
+run:
+  args: [to, poem.txt]
+expect:
+  stdout: ""
+  stderr: message
+  exit: 1
+explain:
+  ko: |-
+    | | 내용 |
+    |---|---|
+    | stdout | 비어 있음 |
+    | stderr | `Application error: No such file or directory (os error 2)` |
+    | exit code | 1 |
+
+    인자는 둘 다 주었는데 파일을 찾지 못합니다. `build`에서 **프로그램 이름을 건너뛰는 `args.next();` 한 줄**이 빠졌습니다.
+
+    | 줄 | 호출 | 돌려준 값 | 들어간 곳 |
+    |---|---|---|---|
+    | 30 | 첫 `args.next()` | `"target/debug/minigrep"` | `query` |
+    | 35 | 둘째 `args.next()` | `"to"` | `file_path` |
+    | | (부르지 않음) | `"poem.txt"` | 아무도 읽지 않는다 |
+
+    모든 값이 한 칸씩 밀렸습니다. 프로그램은 `to`라는 이름의 파일에서 자기 이름을 찾으려 하고, 그런 파일이 없어서 `run`이 `Err`를 돌려줍니다.
+
+    컴파일러는 이것을 잡지 못합니다. 세 값이 모두 `String`이기 때문입니다. 타입은 "문자열이 올 자리에 문자열이 왔다"는 것까지만 확인하고, 그 문자열이 프로그램 이름인지 검색어인지는 모릅니다.
+
+    더 나쁜 경우도 있습니다. 같은 프로그램을 다르게 실행해 보면 이렇습니다.
+
+    | 실행 | 결과 |
+    |---|---|
+    | `cargo run -- to` | `Didn't get a file path`가 나오지 않는다. `to`를 파일로 열려다 실패한다 |
+    | `cargo run -- poem.txt poem.txt` | 아무것도 출력하지 않고 exit code 0으로 끝난다 |
+
+    둘째 실행은 `poem.txt`에서 프로그램 이름을 찾고, 일치하는 줄이 없으니 조용히 성공합니다. 에러가 없어서 "일치하는 줄이 없나 보다"라고 넘어가게 됩니다.
+
+    index를 쓰던 코드에서는 `args[1]`, `args[2]`라는 숫자가 위치를 말해 주었습니다. iterator에서는 **몇 번째 `next()`인가**가 위치입니다. `next()`로 인자를 읽는 코드를 리뷰할 때는 호출을 위에서부터 세어 보세요. 첫 호출이 프로그램 이름을 받는다는 것에서 시작합니다.
+
+    이 버그는 테스트로 잡을 수 있습니다. `build`가 `impl Iterator<Item = String>`을 받으므로, 테스트에서 진짜 명령줄 없이 `vec![...].into_iter()`를 넘길 수 있습니다.
+  en: |-
+    | | Content |
+    |---|---|
+    | stdout | empty |
+    | stderr | `Application error: No such file or directory (os error 2)` |
+    | exit code | 1 |
+
+    Both arguments were given, and still the file is not found. `build` is missing **the one line `args.next();` that skips the program name.**
+
+    | Line | Call | Value returned | Where it went |
+    |---|---|---|---|
+    | 30 | first `args.next()` | `"target/debug/minigrep"` | `query` |
+    | 35 | second `args.next()` | `"to"` | `file_path` |
+    | | (never called) | `"poem.txt"` | nobody reads it |
+
+    Every value has slipped by one place. The program tries to find its own name in a file called `to`, there is no such file, and `run` returns an `Err`.
+
+    The compiler cannot catch this, because all three values are `String`s. Types check only that "a string came where a string belongs". They do not know whether that string is a program name or a search word.
+
+    There are worse cases. Run the same program in other ways and you get this.
+
+    | Run | Result |
+    |---|---|
+    | `cargo run -- to` | `Didn't get a file path` does not appear. It fails trying to open `to` as a file |
+    | `cargo run -- poem.txt poem.txt` | prints nothing and ends with exit code 0 |
+
+    The second run looks for the program name in `poem.txt`, finds no matching line, and succeeds quietly. With no error, it is easy to shrug it off as "no matching lines, apparently".
+
+    In the code that used indexes, the numbers in `args[1]` and `args[2]` stated the position. With an iterator, the position is **which `next()` call it is.** When reviewing code that reads arguments with `next()`, count the calls from the top. Start from the fact that the first call receives the program name.
+
+    A test can catch this bug. `build` takes an `impl Iterator<Item = String>`, so a test can pass `vec![...].into_iter()` with no real command line.

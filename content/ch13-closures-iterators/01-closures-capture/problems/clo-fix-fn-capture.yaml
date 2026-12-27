@@ -1,0 +1,115 @@
+id: clo-fix-fn-capture
+kind: fix
+title:
+  ko: 주변 변수를 쓰려는 안쪽 함수
+  en: An inner function that wants a variable around it
+prompt:
+  ko: |-
+    `main` 안에 정의한 `with_tax`가 `main`의 지역 변수 `tax_rate`를 쓰려고 합니다. 컴파일되지 않습니다.
+
+    `with_tax`를 closure로 바꿔서 컴파일되게 하세요. `tax_rate`는 `main`의 지역 변수로 두고, `with_tax`를 호출하는 두 줄은 그대로 둡니다.
+  en: |-
+    `with_tax`, defined inside `main`, tries to use `tax_rate`, a local variable of `main`. It does not compile.
+
+    Turn `with_tax` into a closure so that it compiles. Keep `tax_rate` as a local variable of `main`, and leave the two lines that call `with_tax` as they are.
+code: |
+  fn main() {
+      let tax_rate = 10;
+
+      fn with_tax(price: u32) -> u32 {
+          price + price * tax_rate / 100
+      }
+
+      println!("{}", with_tax(1000));
+      println!("{}", with_tax(250));
+  }
+starter:
+  error: E0434
+expect:
+  stdout: |
+    1100
+    275
+solution: |
+  fn main() {
+      let tax_rate = 10;
+
+      let with_tax = |price: u32| price + price * tax_rate / 100;
+
+      println!("{}", with_tax(1000));
+      println!("{}", with_tax(250));
+  }
+require:
+  - pattern: 'let tax_rate = 10;'
+    message:
+      ko: "`let tax_rate = 10;`은 `main` 안에 그대로 두세요."
+      en: "Keep `let tax_rate = 10;` inside `main` as it is."
+forbid:
+  - pattern: 'fn\s+with_tax'
+    message:
+      ko: "`with_tax`를 `fn`이 아닌 closure로 만드세요."
+      en: "Make `with_tax` a closure, not a `fn`."
+explain:
+  ko: |-
+    ```rust
+    let with_tax = |price: u32| price + price * tax_rate / 100;
+    ```
+
+    원래 코드의 에러는 이것입니다.
+
+    ```text
+    error[E0434]: can't capture dynamic environment in a fn item
+     --> src/main.rs:5:25
+      |
+    5 |         price + price * tax_rate / 100
+      |                         ^^^^^^^^
+      |
+      = help: use the `|| { ... }` closure form instead
+    ```
+
+    `fn`은 다른 함수 안에 적혀 있어도 독립된 item입니다. `main` 안에 적었다는 것은 그 이름을 `main` 안에서만 쓸 수 있다는 뜻일 뿐이고, `main`이 실행되는 동안 생기는 지역 변수와는 연결되지 않습니다. `with_tax`가 볼 수 있는 것은 자기 parameter와 `const`, `static`, 다른 함수 같은 item뿐입니다.
+
+    closure는 그 반대입니다. `tax_rate`가 살아 있는 자리에서 **값으로 만들어지고**, 만들어질 때 `tax_rate`를 붙잡습니다.
+
+    | | `fn with_tax` | `let with_tax = \|price\| ...` |
+    |---|---|---|
+    | 언제 만들어지는가 | 컴파일할 때 | `main`이 그 줄을 실행할 때 |
+    | `tax_rate` | 볼 수 없다 | capture한다 |
+    | 호출하는 모양 | `with_tax(1000)` | `with_tax(1000)` |
+
+    호출하는 두 줄을 그대로 둘 수 있는 것은 closure를 부르는 문법이 함수를 부르는 문법과 같기 때문입니다.
+
+    `|price|`라고만 써도 컴파일됩니다. `tax_rate`가 정수이고 호출 인자가 정수라서 추론할 수 있습니다.
+
+    Python에서는 안쪽 `def`가 바깥 함수의 변수를 그대로 씁니다. Rust에서 안쪽 `fn`이 그렇게 하지 못하는 것은 실수를 막으려는 제약이 아니고, `fn`과 closure가 서로 다른 것이기 때문입니다. `fn`에 넘기고 싶으면 parameter로 넘깁니다. 이 문제에서는 그 방법을 막아 두었습니다.
+  en: |-
+    ```rust
+    let with_tax = |price: u32| price + price * tax_rate / 100;
+    ```
+
+    The error in the original code is this.
+
+    ```text
+    error[E0434]: can't capture dynamic environment in a fn item
+     --> src/main.rs:5:25
+      |
+    5 |         price + price * tax_rate / 100
+      |                         ^^^^^^^^
+      |
+      = help: use the `|| { ... }` closure form instead
+    ```
+
+    A `fn` is an independent item even when it is written inside another function. Being written inside `main` only means its name can be used inside `main`. It has no connection to the local variables that come into being while `main` runs. All `with_tax` can see is its own parameters and items such as a `const`, a `static` or another function.
+
+    A closure is the opposite. It is **created as a value** at a place where `tax_rate` is alive, and it captures `tax_rate` when it is created.
+
+    | | `fn with_tax` | `let with_tax = \|price\| ...` |
+    |---|---|---|
+    | When it comes into being | at compile time | when `main` runs that line |
+    | `tax_rate` | cannot see it | captures it |
+    | The shape of a call | `with_tax(1000)` | `with_tax(1000)` |
+
+    The two calling lines can stay as they are because calling a closure is written the same way as calling a function.
+
+    Writing just `|price|` compiles too. `tax_rate` is an integer and the argument of the call is an integer, so the type can be inferred.
+
+    In Python an inner `def` uses the outer function's variables directly. That an inner `fn` cannot do so in Rust is not a restriction to prevent mistakes. A `fn` and a closure are different things. To give something to a `fn`, pass it as a parameter. This problem rules that way out.

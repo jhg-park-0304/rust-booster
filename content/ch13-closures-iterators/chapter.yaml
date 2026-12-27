@@ -1,0 +1,16 @@
+id: ch13
+number: 13
+title:
+  ko: Closure와 Iterator
+  en: "Closures and Iterators"
+summary:
+  ko: 나중에 실행할 코드를 값으로 넘기는 closure와, 항목을 하나씩 꺼내 주는 iterator를 읽는다. closure가 주변 변수를 빌리는지 가져가는지, 몇 번 호출될 수 있는지, iterator chain이 언제 실제로 실행되는지를 예측하고, loop와 chain 가운데 어느 쪽이 요구사항에 맞는지 판단한다.
+  en: Read closures, which hand over code to run later as a value, and iterators, which give out items one at a time. Predict whether a closure borrows or takes the variables around it, how many times it can be called, and when an iterator chain really runs, and judge whether a loop or a chain fits the requirements.
+lessons:
+  - 01-closures-capture
+  - 02-closures-borrow-move
+  - 03-fn-traits
+  - 04-iterators
+  - 05-adapters
+  - 06-io-project
+  - 07-review-lab

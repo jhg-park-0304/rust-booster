@@ -1,0 +1,190 @@
+id: iop-probe-missing-path
+kind: cli
+title:
+  ko: 인자를 하나만 준 minigrep
+  en: minigrep with one argument
+prompt:
+  ko: |-
+    12장의 `minigrep`에서 `Config::build`가 바뀌었습니다. `Vec<String>`의 slice 대신 `env::args()`가 돌려준 iterator를 그대로 받습니다. 검색어 하나만 주고 실행하면 stdout, stderr, exit code가 어떻게 될지 예측하세요.
+  en: |-
+    `Config::build` in the `minigrep` of chapter 12 has changed. In place of a slice of a `Vec<String>`, it takes the iterator returned by `env::args()` directly. Predict stdout, stderr and the exit code when it is run with a search word and nothing else.
+notes:
+  ko: |-
+    - `impl Iterator<Item = String>`은 "`String`을 내주는 iterator라면 어떤 타입이든"이라는 뜻입니다. `env::args()`가 돌려주는 값이 그런 iterator입니다.
+    - `env::args()`가 내주는 첫 항목은 프로그램의 이름입니다. 12장에서 `args[0]`이었던 것입니다.
+  en: |-
+    - `impl Iterator<Item = String>` means "any type, as long as it is an iterator that gives `String`s". The value `env::args()` returns is such an iterator.
+    - The first item `env::args()` gives is the name of the program. It is what `args[0]` was in chapter 12.
+files:
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "minigrep"
+      version = "0.1.0"
+      edition = "2024"
+  - path: src/main.rs
+    code: |
+      use std::env;
+      use std::error::Error;
+      use std::fs;
+      use std::process;
+
+      use minigrep::{search, search_case_insensitive};
+
+      fn main() {
+          let config = Config::build(env::args()).unwrap_or_else(|err| {
+              eprintln!("Problem parsing arguments: {err}");
+              process::exit(1);
+          });
+
+          if let Err(e) = run(config) {
+              eprintln!("Application error: {e}");
+              process::exit(1);
+          }
+      }
+
+      pub struct Config {
+          pub query: String,
+          pub file_path: String,
+          pub ignore_case: bool,
+      }
+
+      impl Config {
+          fn build(
+              mut args: impl Iterator<Item = String>,
+          ) -> Result<Config, &'static str> {
+              args.next();
+
+              let query = match args.next() {
+                  Some(arg) => arg,
+                  None => return Err("Didn't get a query string"),
+              };
+
+              let file_path = match args.next() {
+                  Some(arg) => arg,
+                  None => return Err("Didn't get a file path"),
+              };
+
+              let ignore_case = env::var("IGNORE_CASE").is_ok();
+
+              Ok(Config {
+                  query,
+                  file_path,
+                  ignore_case,
+              })
+          }
+      }
+
+      fn run(config: Config) -> Result<(), Box<dyn Error>> {
+          let contents = fs::read_to_string(config.file_path)?;
+
+          let results = if config.ignore_case {
+              search_case_insensitive(&config.query, &contents)
+          } else {
+              search(&config.query, &contents)
+          };
+
+          for line in results {
+              println!("{line}");
+          }
+
+          Ok(())
+      }
+  - path: src/lib.rs
+    code: |
+      pub fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
+          contents
+              .lines()
+              .filter(|line| line.contains(query))
+              .collect()
+      }
+
+      pub fn search_case_insensitive<'a>(
+          query: &str,
+          contents: &'a str,
+      ) -> Vec<&'a str> {
+          let query = query.to_lowercase();
+
+          contents
+              .lines()
+              .filter(|line| line.to_lowercase().contains(&query))
+              .collect()
+      }
+  - path: poem.txt
+    code: |
+      I'm nobody! Who are you?
+      Are you nobody, too?
+      Then there's a pair of us - don't tell!
+      They'd banish us, you know.
+
+      How dreary to be somebody!
+      How public, like a frog
+      To tell your name the livelong day
+      To an admiring bog!
+run:
+  args: [needle]
+expect:
+  stdout: ""
+  stderr: message
+  exit: 1
+explain:
+  ko: |-
+    | | 내용 |
+    |---|---|
+    | stdout | 비어 있음 |
+    | stderr | `Problem parsing arguments: Didn't get a file path` |
+    | exit code | 1 |
+
+    `build`는 `args.next()`를 세 번 부릅니다. 부를 때마다 명령줄의 다음 인자가 나옵니다.
+
+    | 줄 | 호출 | 돌려준 값 | 한 일 |
+    |---|---|---|---|
+    | 30 | `args.next();` | `Some("target/debug/minigrep")` | 버린다. 프로그램 이름은 쓰지 않는다 |
+    | 32 | `match args.next()` | `Some("needle")` | `query`가 된다 |
+    | 37 | `match args.next()` | `None` | `Err("Didn't get a file path")`로 돌아간다 |
+
+    인자가 더 없으면 `next()`는 `None`을 줍니다. 12장의 `args.len() < 3` 검사가 하던 일을 `None` 갈래가 대신합니다. 그리고 **어느 인자가 빠졌는지**를 구별해서 말할 수 있게 되었습니다. 인자를 하나도 주지 않으면 32번 줄에서 `None`이 나와 `Didn't get a query string`이 됩니다.
+
+    `Err`를 받은 뒤는 12장과 같습니다. `main`의 `unwrap_or_else`가 closure를 실행하고, closure는 메시지를 `eprintln!`으로 stderr에 쓴 뒤 `process::exit(1)`로 끝냅니다.
+
+    signature를 읽어 보세요.
+
+    ```rust
+    fn build(
+        mut args: impl Iterator<Item = String>,
+    ) -> Result<Config, &'static str> {
+    ```
+
+    - `args`는 빌린 것이 아닙니다. iterator를 **값으로** 받았으므로 `build`의 것입니다.
+    - `mut`은 `next()`를 부르기 위한 것입니다. 인자 이름 앞의 `mut`은 함수 안쪽의 사정이고, 부르는 쪽에서는 아무 차이가 없습니다.
+    - `next()`가 주는 것은 `&String`이 아니라 `String`입니다. 그래서 33번 줄의 `arg`를 `clone` 없이 `query`로 옮길 수 있습니다.
+  en: |-
+    | | Content |
+    |---|---|
+    | stdout | empty |
+    | stderr | `Problem parsing arguments: Didn't get a file path` |
+    | exit code | 1 |
+
+    `build` calls `args.next()` three times. Each call gives the next argument of the command line.
+
+    | Line | Call | Value returned | What happens |
+    |---|---|---|---|
+    | 30 | `args.next();` | `Some("target/debug/minigrep")` | dropped. The program name is not used |
+    | 32 | `match args.next()` | `Some("needle")` | becomes `query` |
+    | 37 | `match args.next()` | `None` | returns with `Err("Didn't get a file path")` |
+
+    When there are no more arguments, `next()` gives `None`. The `None` arm does the job the `args.len() < 3` check did in chapter 12. And the program can now say **which argument is missing.** With no arguments at all, `None` comes out on line 32 and the message is `Didn't get a query string`.
+
+    After the `Err`, everything is as in chapter 12. `unwrap_or_else` in `main` runs the closure, which writes the message to stderr with `eprintln!` and ends with `process::exit(1)`.
+
+    Read the signature.
+
+    ```rust
+    fn build(
+        mut args: impl Iterator<Item = String>,
+    ) -> Result<Config, &'static str> {
+    ```
+
+    - `args` is not borrowed. The iterator is received **by value,** so it belongs to `build`.
+    - The `mut` is there for calling `next()`. A `mut` in front of a parameter name is the function's internal business, and makes no difference to the caller.
+    - What `next()` gives is a `String`, not an `&String`. That is why `arg` on line 33 can move into `query` with no `clone`.

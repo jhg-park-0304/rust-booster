@@ -1,0 +1,165 @@
+id: ilab-design-retry-bound
+kind: design
+title:
+  ko: 다시 시도하는 함수가 받는 closure
+  en: The closure a retry function takes
+prompt:
+  ko: |-
+    실패할 수 있는 작업을 여러 번 시도하는 library 함수 `retry`를 만들려 합니다.
+
+    - `retry`는 `action`을 최대 `attempts`번 부른다. 성공하면 바로 그 결과를 돌려주고, 모두 실패하면 마지막 에러를 돌려준다.
+    - 부르는 쪽의 closure는 **capture한 상태를 바꾸는 일이 흔하다.** 시도 횟수를 세거나, `&mut`로 빌린 연결에 요청을 보낸다.
+    - capture한 값을 읽기만 하는 closure와, 아무것도 capture하지 않는 일반 함수 `fn ping() -> Result<u32, String>`도 넘길 수 있어야 한다.
+
+    `action`의 타입으로 가장 적절한 것을 고르고 이유를 쓰세요. 고르지 않은 안이 왜 맞지 않는지도 함께 쓰면 좋습니다.
+  en: |-
+    A library function `retry` is needed that tries an operation that may fail, several times.
+
+    - `retry` calls `action` at most `attempts` times. On success it returns that result at once, and if every try fails it returns the last error.
+    - Callers' closures **commonly change captured state.** They count the tries, or send a request on a connection borrowed with `&mut`.
+    - A closure that only reads what it captured, and a plain function that captures nothing, `fn ping() -> Result<u32, String>`, must be accepted too.
+
+    Pick the most suitable type for `action` and say why. It helps to also say why the ones you did not pick do not fit.
+notes:
+  ko: |-
+    - D의 `fn() -> Result<T, E>`는 소문자 `fn`으로 쓰는 **function pointer** 타입입니다. trait인 `Fn`과 다릅니다. 함수의 이름을 값으로 넘길 때의 타입입니다.
+  en: |-
+    - `fn() -> Result<T, E>` in D is the **function pointer** type, written with a lowercase `fn`. It is not the trait `Fn`. It is the type a function's name has when passed as a value.
+options:
+  - id: A
+    title:
+      ko: "Fn을 받는다"
+      en: "Take an Fn"
+    code: |
+      fn retry<T, E>(attempts: u32, action: impl Fn() -> Result<T, E>) -> Result<T, E>
+  - id: B
+    title:
+      ko: "FnMut을 받는다"
+      en: "Take an FnMut"
+    code: |
+      fn retry<T, E>(attempts: u32, mut action: impl FnMut() -> Result<T, E>) -> Result<T, E>
+  - id: C
+    title:
+      ko: "FnOnce를 받는다"
+      en: "Take an FnOnce"
+    code: |
+      fn retry<T, E>(attempts: u32, action: impl FnOnce() -> Result<T, E>) -> Result<T, E>
+  - id: D
+    title:
+      ko: "function pointer를 받는다"
+      en: "Take a function pointer"
+    code: |
+      fn retry<T, E>(attempts: u32, action: fn() -> Result<T, E>) -> Result<T, E>
+best: B
+rubric:
+  - id: fnmut-fits-both-sides
+    point:
+      ko: |-
+        B의 `FnMut`은 본문과 부르는 쪽을 둘 다 만족시킨다. `FnMut`인 closure는 여러 번 부를 수 있으므로 `retry`가 loop 안에서 부를 수 있다. 그리고 capture한 상태를 바꾸는 closure를 받는다. 읽기만 하는 closure와 일반 함수는 `Fn`이고, `Fn`인 것은 모두 `FnMut`이기도 하므로 그것들도 그대로 받는다.
+      en: |-
+        B's `FnMut` satisfies both the body and the callers. A closure that is `FnMut` can be called many times, so `retry` can call it in a loop. And it accepts closures that change captured state. Closures that only read, and plain functions, are `Fn`, and everything that is `Fn` is `FnMut` as well, so those are accepted as they are.
+  - id: fn-rejects-mutating-closures
+    point:
+      ko: |-
+        A의 `Fn`은 capture한 상태를 바꾸는 closure를 받지 않는다. 시도 횟수를 세는 `|| { tries += 1; ... }`를 넘기면 부르는 쪽에서 `E0594`로 컴파일되지 않는다. 요구사항이 흔하다고 한 사용법을 막는다. `retry`의 본문은 상태를 바꾸는 closure여도 아무 문제가 없으므로, 필요 없는 제한이다.
+      en: |-
+        A's `Fn` does not accept closures that change captured state. Passing `|| { tries += 1; ... }`, which counts the tries, fails to compile at the caller with `E0594`. That blocks the use the requirements call common. The body of `retry` has no trouble with a closure that changes state, so the restriction is unnecessary.
+  - id: fnonce-cannot-be-called-twice
+    point:
+      ko: |-
+        C의 `FnOnce`는 "한 번은 부를 수 있다"만 약속한다. `retry`의 본문이 `action()`을 두 번째로 부르는 줄이 `E0382`로 컴파일되지 않는다. 부르는 쪽에는 가장 너그럽지만, 여러 번 불러야 하는 이 함수는 본문을 쓸 수 없다.
+      en: |-
+        C's `FnOnce` promises only "it can be called once". The line in the body of `retry` that calls `action()` a second time fails to compile with `E0382`. It is the most generous to callers, but this function has to call many times and its body cannot be written.
+  - id: fn-pointer-rejects-captures
+    point:
+      ko: |-
+        D의 function pointer는 무언가를 capture한 closure를 받지 않는다. `tries`를 capture한 closure를 넘기면 `E0308`(expected fn pointer, found closure)이 된다. 일반 함수 `ping`과 아무것도 capture하지 않는 closure만 넘길 수 있다. 연결이나 횟수 같은 상태를 쓰는 요구사항의 사용법이 모두 막힌다.
+      en: |-
+        D's function pointer does not accept a closure that captures anything. Passing a closure that captures `tries` gives `E0308` (expected fn pointer, found closure). Only the plain function `ping` and closures that capture nothing can be passed. Every use in the requirements that needs state, such as a connection or a count, is blocked.
+  - id: ask-for-the-least
+    core: false
+    point:
+      ko: |-
+        closure를 받는 함수는 본문에 필요한 만큼만 요구하는 것이 원칙이다. 한 번 부르면 `FnOnce`, 여러 번 부르면 `FnMut`이다. 받아 주는 closure는 `FnOnce`가 가장 많고 `FnMut`, `Fn` 순으로 줄어든다. 표준 library도 그렇게 한다. `unwrap_or_else`는 많아야 한 번 부르므로 `FnOnce`를 받고, `Iterator::map`과 `sort_by_key`는 여러 번 부르므로 `FnMut`을 받는다.
+      en: |-
+        The principle for a function taking a closure is to ask for no more than its body needs. Called once, `FnOnce`. Called many times, `FnMut`. The set of accepted closures is largest for `FnOnce` and shrinks through `FnMut` to `Fn`. The standard library does the same. `unwrap_or_else` calls at most once, so it takes an `FnOnce`. `Iterator::map` and `sort_by_key` call many times, so they take an `FnMut`.
+  - id: mut-on-the-parameter
+    core: false
+    point:
+      ko: |-
+        B의 인자에 `mut`이 붙은 것은 `FnMut`을 부르는 일이 closure의 상태를 바꿀 수 있기 때문이다. 이 `mut`은 함수 안쪽의 사정이고, 부르는 쪽이 쓰는 코드는 A와 같다.
+      en: |-
+        The `mut` on B's parameter is there because calling an `FnMut` may change the closure's state. This `mut` is the function's internal business, and the code a caller writes is the same as for A.
+explain:
+  ko: |-
+    **B가 맞습니다.** closure를 받는 함수의 bound는 두 방향에서 정해집니다. 본문이 closure로 **무엇을 하는가**, 그리고 부르는 쪽이 **무엇을 넘기고 싶은가**입니다.
+
+    | 안 | `retry`의 본문이 여러 번 부를 수 있는가 | 상태를 바꾸는 closure | 읽기만 하는 closure | 일반 함수 `ping` |
+    |---|---|---|---|---|
+    | A. `Fn` | 있다 | `E0594` | 받는다 | 받는다 |
+    | B. `FnMut` | 있다 | 받는다 | 받는다 | 받는다 |
+    | C. `FnOnce` | **없다.** `E0382` | | | |
+    | D. `fn` pointer | 있다 | `E0308` | `E0308` | 받는다 |
+
+    세 trait은 "부르는 쪽에 얼마나 너그러운가"와 "본문이 얼마나 할 수 있는가"가 반대로 움직입니다.
+
+    | bound | 받아 주는 closure | 본문이 할 수 있는 것 |
+    |---|---|---|
+    | `FnOnce` | 전부 | 한 번 부른다 |
+    | `FnMut` | 값을 밖으로 옮기지 않는 것 | 여러 번 부른다 |
+    | `Fn` | 상태도 바꾸지 않는 것 | 여러 번, 공유하면서 부른다 |
+
+    그래서 고르는 방법은 **본문에 필요한 것 중 가장 약한 것**입니다. `retry`는 여러 번 불러야 하므로 `FnOnce`는 안 됩니다. 그다음으로 약한 것이 `FnMut`이고, 본문은 그것으로 충분합니다. `Fn`까지 요구하면 얻는 것 없이 부르는 쪽만 막습니다.
+
+    B로 쓴 `retry`는 요구사항의 세 사용법을 모두 받습니다.
+
+    ```rust
+    let mut tries = 0;
+    retry(3, || {
+        tries += 1;                 // 상태를 바꾼다
+        if tries < 3 { Err("...") } else { Ok(tries) }
+    });
+
+    let limit = 5;
+    retry(2, || if limit > 3 { Ok(limit) } else { Err("low") });   // 읽기만 한다
+
+    retry(2, ping);                 // 일반 함수
+    ```
+
+    AI가 쓴 코드에서 closure 인자가 습관적으로 `Fn`으로 되어 있는 경우가 많습니다. 본문이 그 closure를 어떻게 부르는지 보고, `FnMut`이나 `FnOnce`로 충분하지 않은지 확인하세요.
+  en: |-
+    **B is right.** The bound of a function that takes a closure is decided from two directions: **what the body does** with the closure, and **what callers want to pass.**
+
+    | Option | Can the body of `retry` call it many times? | A closure that changes state | A closure that only reads | The plain function `ping` |
+    |---|---|---|---|---|
+    | A. `Fn` | yes | `E0594` | accepted | accepted |
+    | B. `FnMut` | yes | accepted | accepted | accepted |
+    | C. `FnOnce` | **no.** `E0382` | | | |
+    | D. `fn` pointer | yes | `E0308` | `E0308` | accepted |
+
+    With the three traits, "how generous to callers" and "how much the body can do" move in opposite directions.
+
+    | Bound | Closures accepted | What the body can do |
+    |---|---|---|
+    | `FnOnce` | all | call once |
+    | `FnMut` | those that move no value out | call many times |
+    | `Fn` | those that change no state either | call many times, while shared |
+
+    So the way to choose is **the weakest one the body can live with.** `retry` has to call many times, so `FnOnce` is out. The next weakest is `FnMut`, and it is enough for the body. Asking for `Fn` gains nothing and only blocks callers.
+
+    A `retry` written as B accepts all three uses in the requirements.
+
+    ```rust
+    let mut tries = 0;
+    retry(3, || {
+        tries += 1;                 // changes state
+        if tries < 3 { Err("...") } else { Ok(tries) }
+    });
+
+    let limit = 5;
+    retry(2, || if limit > 3 { Ok(limit) } else { Err("low") });   // only reads
+
+    retry(2, ping);                 // a plain function
+    ```
+
+    In code written by an AI, closure parameters are often `Fn` out of habit. Look at how the body calls the closure, and check whether `FnMut` or `FnOnce` would not be enough.

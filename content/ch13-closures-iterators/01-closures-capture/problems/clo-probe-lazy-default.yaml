@@ -1,0 +1,68 @@
+id: clo-probe-lazy-default
+kind: trace
+title:
+  ko: 기본값을 계산하는 두 가지 방법
+  en: Two ways to compute a default
+prompt:
+  ko: |-
+    `fallback`은 불릴 때마다 한 줄을 출력합니다. 7, 8, 9번 줄은 모두 "값이 없으면 `fallback()`의 결과를 쓴다"는 뜻으로 쓴 코드입니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    `fallback` prints a line every time it is called. Lines 7, 8 and 9 were all written to mean "use the result of `fallback()` if there is no value". Write this program's output.
+notes:
+  ko: |-
+    - `|| fallback()`는 **closure**입니다. 이름이 없는 함수이고, `||` 사이가 parameter 자리입니다. 여기서는 parameter가 없습니다. `||` 뒤가 body입니다.
+    - `unwrap_or_else`는 closure를 받아서, `Option`이 `None`일 때 그 closure를 호출하고 결과를 돌려줍니다.
+  en: |-
+    - `|| fallback()` is a **closure**: a function with no name. Parameters go between the two bars, and here there are none. What follows `||` is the body.
+    - `unwrap_or_else` takes a closure, and when the `Option` is `None` it calls the closure and returns the result.
+code: |
+  fn fallback() -> u32 {
+      println!("fallback called");
+      0
+  }
+
+  fn main() {
+      let a = Some(5).unwrap_or(fallback());
+      let b = Some(5).unwrap_or_else(|| fallback());
+      let c: u32 = None.unwrap_or_else(|| fallback());
+
+      println!("{a} {b} {c}");
+  }
+expect:
+  stdout: |
+    fallback called
+    fallback called
+    5 5 0
+explain:
+  ko: |-
+    `fallback called`는 두 번 나옵니다. 세 줄 가운데 `fallback`을 부르지 않는 것은 8번 줄 하나입니다.
+
+    | 줄 | 코드 | `fallback`이 실행되는가 |
+    |---|---|---|
+    | 7 | `Some(5).unwrap_or(fallback())` | **실행된다.** 값이 `Some(5)`인데도 |
+    | 8 | `Some(5).unwrap_or_else(\|\| fallback())` | 실행되지 않는다 |
+    | 9 | `None.unwrap_or_else(\|\| fallback())` | 실행된다. 값이 없으므로 |
+
+    7번 줄에서 `fallback()`은 `unwrap_or`의 **인자**입니다. 함수의 인자는 함수를 부르기 전에 계산됩니다. `unwrap_or`가 `Some(5)`를 보고 기본값이 필요 없다고 판단할 때는 `fallback`이 이미 실행되고 난 뒤입니다. 결과 `0`은 버려집니다.
+
+    8번 줄의 인자는 `fallback()`의 결과가 아니라 `|| fallback()`이라는 closure입니다. closure를 만드는 것으로는 body가 실행되지 않습니다. `unwrap_or_else`가 그것을 호출해야 실행되고, `Some`일 때는 호출하지 않습니다.
+
+    `fallback`이 여기처럼 한 줄 출력하는 함수라면 차이는 로그 한 줄입니다. 파일을 읽거나, 네트워크를 쓰거나, panic할 수 있는 함수라면 7번 줄의 모양은 필요 없는 일을 매번 하는 코드입니다. 리뷰에서 `unwrap_or(` 뒤에 함수 호출이 보이면 그 호출이 무엇을 하는지 확인합니다.
+
+    `|| fallback()`은 `fallback`이라고만 써도 됩니다. 함수 이름도 closure 자리에 넘길 수 있습니다.
+  en: |-
+    `fallback called` appears twice. Of the three lines, only line 8 does not call `fallback`.
+
+    | Line | Code | Does `fallback` run? |
+    |---|---|---|
+    | 7 | `Some(5).unwrap_or(fallback())` | **Yes,** although the value is `Some(5)` |
+    | 8 | `Some(5).unwrap_or_else(\|\| fallback())` | no |
+    | 9 | `None.unwrap_or_else(\|\| fallback())` | yes, because there is no value |
+
+    On line 7, `fallback()` is an **argument** of `unwrap_or`. Arguments are evaluated before the function is called. By the time `unwrap_or` looks at `Some(5)` and decides no default is needed, `fallback` has already run. Its result, `0`, is thrown away.
+
+    The argument on line 8 is not the result of `fallback()` but a closure, `|| fallback()`. Creating a closure does not run its body. It runs when `unwrap_or_else` calls it, and for `Some` it does not.
+
+    With a `fallback` that prints one line, as here, the difference is one line of log. With a function that reads a file, uses the network or can panic, the shape of line 7 is code that does unneeded work every time. In a review, a function call right after `unwrap_or(` is a reason to check what that call does.
+
+    `|| fallback()` can be written as just `fallback`. A function name can go where a closure is expected.
