@@ -1,0 +1,123 @@
+id: tmove-compile-moved-reference
+kind: compile
+title:
+  ko: reference를 move하기
+  en: Moving a reference
+prompt:
+  ko: |-
+    `names`를 main에서도 쓰고 싶어서, `names` 대신 `&names`인 `view`를 `move` closure로 넘겼습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    To keep using `names` in main, the code gives the `move` closure `view`, a `&names`, instead of `names`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::thread;
+
+  fn main() {
+      let names = vec![String::from("kim"), String::from("lee")];
+      let view = &names;
+
+      let handle = thread::spawn(move || {
+          println!("worker sees {}", view.len());
+      });
+
+      handle.join().unwrap();
+      println!("main sees {}", names.len());
+  }
+expect:
+  compiles: false
+  error: E0597
+  line: 5
+explain:
+  ko: |-
+    컴파일되지 않습니다. 5번 줄에서 `E0597`입니다.
+
+    ```text
+    error[E0597]: `names` does not live long enough
+    ```
+
+    `move`는 `view`를 가져갔습니다. 그런데 `view`는 `&Vec<String>`이고, reference를 가져간다는 것은 **reference를 복사한다**는 뜻입니다. closure 안에 들어간 것은 여전히 `main`의 `names`를 가리키는 reference입니다. `move`를 붙였지만 closure는 빌린 것을 들고 있습니다.
+
+    rustc는 요구 조건과 실제를 나란히 보여 줍니다.
+
+    ```text
+    | |______- argument requires that `names` is borrowed for `'static`
+    ```
+
+    ```text
+    13 |   }
+       |   - `names` dropped here while still borrowed
+    ```
+
+    `spawn`은 closure가 `'static`이기를 요구하므로, closure가 든 reference는 프로그램이 끝날 때까지 유효해야 합니다. `names`는 13번 줄에서 정리됩니다. 조건을 채우지 못합니다.
+
+    세 코드를 나란히 놓으면 규칙이 보입니다.
+
+    | closure | closure 안에 든 것 | 결과 |
+    |---|---|---|
+    | `\|\| names.len()` | `names`를 빌린 reference | `E0373` |
+    | `move \|\| view.len()` | `names`를 빌린 reference (`view`의 복사본) | `E0597` |
+    | `move \|\| names.len()` | `names` 자체 | 된다 |
+
+    에러 번호는 다르지만 앞의 두 경우는 같은 문제입니다. **`'static`이 묻는 것은 `move`가 붙었는지가 아니라, closure 안에 빌린 것이 있는지입니다.**
+
+    그래서 `E0373`을 보고 `move`를 붙였는데 에러가 다른 번호로 바뀌기만 하는 일이 생깁니다. closure가 쓰는 변수 중에 reference가 있을 때입니다. 함수가 `&[String]`이나 `&str`을 인자로 받아 그것을 thread로 넘기려 할 때 가장 자주 만납니다.
+
+    ```rust
+    fn count_in_background(lines: &[String]) -> thread::JoinHandle<usize> {
+        thread::spawn(move || lines.len())      // lines는 빌린 것이다
+    }
+    ```
+
+    | 고치는 방법 | 코드 |
+    |---|---|
+    | 소유한 값을 넘긴다 | `let owned = lines.to_vec();`를 만들어 그것을 move한다. 복사 비용이 든다 |
+    | 빌린 채로 쓴다 | `thread::scope` 안에서 `s.spawn(\|\| lines.len())` |
+    | 소유권을 나눈다 | 호출하는 쪽이 `Arc<Vec<String>>`을 넘기게 signature를 바꾼다(16.3) |
+
+    `&'static str`인 문자열 literal은 예외처럼 보이지만 규칙 그대로입니다. literal은 프로그램이 끝날 때까지 살아 있으므로 그것을 가리키는 reference는 `'static`을 채웁니다.
+  en: |-
+    It does not compile. `E0597` on line 5.
+
+    ```text
+    error[E0597]: `names` does not live long enough
+    ```
+
+    `move` took `view`. But `view` is a `&Vec<String>`, and taking a reference means **copying the reference.** What went into the closure is still a reference pointing at `main`'s `names`. `move` is there, and the closure is holding something borrowed all the same.
+
+    rustc shows the requirement and the reality side by side.
+
+    ```text
+    | |______- argument requires that `names` is borrowed for `'static`
+    ```
+
+    ```text
+    13 |   }
+       |   - `names` dropped here while still borrowed
+    ```
+
+    `spawn` requires the closure to be `'static`, so a reference the closure holds has to be valid until the program ends. `names` is cleaned up on line 13. The requirement is not met.
+
+    Put three pieces of code side by side and the rule shows.
+
+    | Closure | What is inside the closure | Result |
+    |---|---|---|
+    | `\|\| names.len()` | a reference borrowing `names` | `E0373` |
+    | `move \|\| view.len()` | a reference borrowing `names` (a copy of `view`) | `E0597` |
+    | `move \|\| names.len()` | `names` itself | Fine |
+
+    The error numbers differ, but the first two are the same problem. **What `'static` asks is not whether `move` is there, but whether anything inside the closure is borrowed.**
+
+    So it happens that `move` is added on seeing `E0373`, and the error only changes its number. That is when one of the variables the closure uses is a reference. It is met most often when a function takes a `&[String]` or a `&str` as a parameter and tries to pass it on to a thread.
+
+    ```rust
+    fn count_in_background(lines: &[String]) -> thread::JoinHandle<usize> {
+        thread::spawn(move || lines.len())      // lines is borrowed
+    }
+    ```
+
+    | Fix | Code |
+    |---|---|
+    | Hand over an owned value | Make `let owned = lines.to_vec();` and move that. It costs a copy |
+    | Use it while borrowed | `s.spawn(\|\| lines.len())` inside a `thread::scope` |
+    | Share ownership | Change the signature so the caller passes an `Arc<Vec<String>>` (16.3) |
+
+    A string literal, a `&'static str`, looks like an exception but follows the rule. A literal lives until the program ends, so a reference to it meets `'static`.

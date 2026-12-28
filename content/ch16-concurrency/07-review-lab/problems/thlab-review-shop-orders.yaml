@@ -1,0 +1,413 @@
+id: thlab-review-shop-orders
+kind: review
+title:
+  ko: 주문을 처리하는 Shop
+  en: A Shop that handles orders
+prompt:
+  ko: |-
+    AI가 작성한 코드입니다. 경고 없이 컴파일되고, 기존 테스트인 아래 `main`의 출력도 기대한 값과 같습니다. 요구사항은 다음과 같습니다.
+
+    - 온라인 상점의 주문 처리다. `Shop` 하나를 `Arc`로 나눠 worker thread 8개가 `order`를 동시에 부른다.
+    - **재고는 0 아래로 내려가면 안 된다.** 남은 것보다 많이 팔 수 없다.
+    - `charge`는 결제 서비스를 부른다. 운영에서는 약 200ms가 걸리고, 거절될 수 있다. **한 주문이 결제를 기다리는 동안 다른 주문이 막히면 안 된다.** worker를 8개 둔 이유가 그것이다.
+    - 관리 화면이 다른 thread에서 `report`를 수시로 부른다. 주문이 진행 중일 때도 부른다.
+    - 어떤 경우에도 멈춰 버리면 안 된다.
+
+    리뷰 코멘트를 작성하세요. 문제마다 어느 줄인지, 왜 문제인지, 어떻게 고칠지를 씁니다.
+  en: |-
+    An AI wrote this code. It compiles with no warnings, and the output of the existing test, the `main` below, is what was expected. The requirements are:
+
+    - It handles orders for an online shop. One `Shop` is shared through an `Arc`, and 8 worker threads call `order` at the same time.
+    - **The stock must not go below zero.** No more can be sold than is left.
+    - `charge` calls the payment service. In production it takes about 200 ms, and it can refuse. **While one order waits for its payment, other orders must not be held up.** That is why there are 8 workers.
+    - An admin screen calls `report` from another thread every so often, including while orders are under way.
+    - It must never get stuck, whatever happens.
+
+    Write your review comments. For each problem say which line, why it is a problem, and how to fix it.
+code: |
+  use std::collections::HashMap;
+  use std::sync::{Arc, Mutex};
+  use std::thread;
+  use std::time::Duration;
+
+  struct Shop {
+      stock: Mutex<HashMap<String, u32>>,
+      sales: Mutex<Vec<String>>,
+      orders_seen: Mutex<u32>,
+  }
+
+  /// Asks the payment service. Takes about 200 ms in production, and can refuse.
+  fn charge(item: &str, n: u32) -> bool {
+      thread::sleep(Duration::from_millis(2));
+      !item.is_empty() && n <= 10
+  }
+
+  impl Shop {
+      fn new(items: &[(&str, u32)]) -> Shop {
+          let stock = items.iter().map(|(item, n)| (item.to_string(), *n)).collect();
+          Shop { stock: Mutex::new(stock), sales: Mutex::new(Vec::new()), orders_seen: Mutex::new(0) }
+      }
+
+      /// Takes `n` of `item` out of the stock if there is enough. The stock never goes below zero.
+      fn reserve(&self, item: &str, n: u32) -> bool {
+          let left = match self.stock.lock().unwrap().get(item) {
+              Some(left) => *left,
+              None => return false,
+          };
+          if left < n {
+              return false;
+          }
+          *self.stock.lock().unwrap().get_mut(item).unwrap() -= n;
+          true
+      }
+
+      /// Reserves the stock, charges, and records the sale. Gives the stock back if the charge is refused.
+      fn order(&self, item: &str, n: u32) -> bool {
+          *self.orders_seen.lock().unwrap() += 1;
+          if !self.reserve(item, n) {
+              return false;
+          }
+          let mut sales = self.sales.lock().unwrap();
+          if charge(item, n) {
+              sales.push(format!("{item} x{n}"));
+              true
+          } else {
+              let mut stock = self.stock.lock().unwrap();
+              *stock.get_mut(item).unwrap() += n;
+              false
+          }
+      }
+
+      /// The stock left of `item` and the number of sales so far.
+      fn report(&self, item: &str) -> String {
+          let stock = self.stock.lock().unwrap();
+          let sales = self.sales.lock().unwrap();
+          format!("{item} left {}, sales {}", stock.get(item).copied().unwrap_or(0), sales.len())
+      }
+  }
+harness: |
+  fn main() {
+      let shop = Arc::new(Shop::new(&[("pen", 100), ("ink", 100)]));
+      let mut handles = Vec::new();
+
+      for _ in 0..4 {
+          let shop = Arc::clone(&shop);
+          handles.push(thread::spawn(move || {
+              let mut done = 0;
+              for _ in 0..5 {
+                  if shop.order("pen", 2) {
+                      done += 1;
+                  }
+              }
+              done
+          }));
+      }
+
+      let done: u32 = handles.into_iter().map(|h| h.join().unwrap()).sum();
+      println!("orders done {done}");
+      println!("{}", shop.report("pen"));
+      println!("orders seen {}", *shop.orders_seen.lock().unwrap());
+  }
+expect:
+  stdout: |
+    orders done 20
+    pen left 60, sales 20
+    orders seen 20
+issues:
+  - id: check-then-act-oversells
+    severity: major
+    lines: [26, 33]
+    title:
+      ko: "`reserve`가 재고를 확인하는 `lock()`과 빼는 `lock()`이 따로라서, 그 사이에 다른 thread가 끼어들어 재고가 0 아래로 내려간다"
+      en: "`reserve` checks the stock under one `lock()` and subtracts under another, so another thread can get in between and the stock goes below zero"
+    detail:
+      ko: |-
+        26번째 줄은 `stock`을 잠가 남은 수량을 `left`에 복사하고, 그 guard는 29번째 줄에서 `let` 문이 끝날 때 사라진다. 33번째 줄은 `stock`을 다시 잠가 `n`을 뺀다. 두 `lock()` 사이에는 잠금이 풀려 있다. 재고가 1일 때 thread A와 B가 둘 다 26번째 줄에서 1을 읽고 둘 다 30번째 줄의 검사를 통과한 뒤 둘 다 33번째 줄에서 1을 빼면, 두 번째 뺄셈에서 `u32`가 0 아래로 내려간다. debug build에서는 `attempt to subtract with overflow`로 panic하고 그 panic이 `stock`을 poison시켜 이후의 모든 `lock().unwrap()`이 panic한다. release build에서는 재고가 40억이 넘는 수가 되어 없는 물건을 계속 판다. 요구사항은 재고가 0 아래로 내려가면 안 된다고 한다. 기존 테스트는 재고 100에서 40만 주문하므로 검사가 실패할 일이 없어 드러나지 않는다. 확인과 변경을 한 guard 안에서 한다. `let mut stock = self.stock.lock().unwrap();`으로 guard를 변수에 담고, `match stock.get_mut(item) { Some(left) if *left >= n => { *left -= n; true } _ => false }`로 쓴다.
+      en: |-
+        Line 26 locks `stock` and copies the amount left into `left`, and that guard goes away on line 29 when the `let` statement ends. Line 33 locks `stock` again and subtracts `n`. Between the two `lock()`s the lock is released. With a stock of 1, if threads A and B both read 1 on line 26, both pass the check on line 30 and both subtract 1 on line 33, the second subtraction takes the `u32` below zero. In a debug build it panics with `attempt to subtract with overflow`, and that panic poisons `stock`, so every `lock().unwrap()` after it panics. In a release build the stock becomes a number over 4 billion, and items that do not exist go on being sold. The requirements say the stock must not go below zero. The existing test orders only 40 out of a stock of 100, so the check can never fail and nothing shows. Do the check and the change under one guard. Put the guard in a variable with `let mut stock = self.stock.lock().unwrap();` and write `match stock.get_mut(item) { Some(left) if *left >= n => { *left -= n; true } _ => false }`.
+  - id: lock-held-during-charge
+    severity: major
+    lines: [43, 44]
+    title:
+      ko: "`sales`의 guard를 쥔 채 `charge`를 불러서, 결제를 기다리는 동안 다른 주문이 모두 막힌다"
+      en: "`charge` is called while holding the guard of `sales`, so every other order is held up while a payment is awaited"
+    detail:
+      ko: |-
+        43번째 줄이 `sales`의 guard를 변수 `sales`에 담고, 그것이 살아 있는 채로 44번째 줄이 `charge`를 부른다. `charge`는 운영에서 약 200ms가 걸린다. 그동안 다른 worker는 모두 43번째 줄의 `lock()`에서 기다린다. worker가 8개여도 결제는 한 번에 하나씩만 진행되어, 주문 8개에 약 1.6초가 걸린다. 요구사항은 한 주문이 결제를 기다리는 동안 다른 주문이 막히면 안 된다고 한다. 기존 테스트는 결과만 보고 걸린 시간을 보지 않으며, `charge`가 2ms짜리 대역이라 드러나지 않는다. `charge`를 lock 밖에서 부른다. 결제가 끝난 뒤에 `self.sales.lock().unwrap().push(..)` 한 문장으로 잠그고, 넣고, 푼다. guard를 쥔 구간에는 `Vec`에 넣는 일만 남긴다.
+      en: |-
+        Line 43 puts the guard of `sales` in the variable `sales`, and with that alive line 44 calls `charge`. `charge` takes about 200 ms in production. All that time every other worker waits at the `lock()` on line 43. Even with 8 workers only one payment is under way at a time, and 8 orders take about 1.6 seconds. The requirements say other orders must not be held up while one order waits for its payment. The existing test looks only at the results and not at the time taken, and `charge` is a 2 ms stand-in, so nothing shows. Call `charge` outside the lock. After the payment is done, lock, push and unlock in the one statement `self.sales.lock().unwrap().push(..)`. Leave only the push to the `Vec` inside the stretch that holds the guard.
+  - id: lock-order-inversion
+    severity: major
+    lines: [43, 48, 56, 57]
+    title:
+      ko: "`order`는 `sales` 다음에 `stock`을, `report`는 `stock` 다음에 `sales`를 잠가서 두 thread가 서로를 기다릴 수 있다"
+      en: "`order` locks `sales` then `stock`, and `report` locks `stock` then `sales`, so two threads can end up waiting for each other"
+    detail:
+      ko: |-
+        `order`는 43번째 줄에서 `sales`를 잠근 채, 결제가 거절되면 48번째 줄에서 `stock`을 잠근다. 순서가 `sales` 다음 `stock`이다. `report`는 56번째 줄에서 `stock`을 잠근 채 57번째 줄에서 `sales`를 잠근다. 순서가 반대다. worker가 43번째 줄을 지나 결제를 기다리는 동안 관리 화면의 thread가 `report`를 부르면, 그 thread는 `stock`을 쥐고 `sales`를 기다린다. 결제가 거절되어 worker가 48번째 줄에 닿으면 worker는 `sales`를 쥐고 `stock`을 기다린다. 둘 다 영원히 기다리고, 그 뒤로 `stock`이나 `sales`가 필요한 모든 thread가 멈춘다. 요구사항은 `report`가 주문 진행 중에 불리고, 결제가 거절될 수 있으며, 어떤 경우에도 멈추면 안 된다고 한다. 기존 테스트는 결제가 거절되는 주문이 없고 `report`를 모든 thread가 끝난 뒤에만 불러서 드러나지 않는다. 두 lock을 동시에 쥐지 않게 한다. `order`는 `sales`를 잠그기 전에 결제와 재고 반환을 끝내고, `report`는 `stock`에서 수량을 읽어 guard를 놓은 뒤에 `sales`를 잠근다. 동시에 쥐어야 한다면 모든 곳에서 같은 순서로 잠근다.
+      en: |-
+        `order` locks `sales` on line 43 and, still holding it, locks `stock` on line 48 when the charge is refused. The order is `sales` then `stock`. `report` locks `stock` on line 56 and, still holding it, locks `sales` on line 57. The order is the opposite. If the admin screen's thread calls `report` while a worker is past line 43 waiting for a payment, that thread holds `stock` and waits for `sales`. When the charge is refused and the worker reaches line 48, the worker holds `sales` and waits for `stock`. Both wait forever, and after that every thread that needs `stock` or `sales` gets stuck. The requirements say `report` is called while orders are under way, a charge can be refused, and it must never get stuck. The existing test has no order whose charge is refused, and calls `report` only after every thread has ended, so nothing shows. Never hold the two locks at once. Have `order` finish the payment and the giving back of stock before it locks `sales`, and have `report` read the amount from `stock`, let that guard go, and then lock `sales`. If both do have to be held at once, lock them in the same order everywhere.
+  - id: counter-in-a-mutex
+    severity: minor
+    lines: [9, 39]
+    title:
+      ko: "`orders_seen`은 숫자 하나를 세는 counter라 `Mutex<u32>` 대신 atomic으로 충분하다"
+      en: "`orders_seen` is a counter of one number, so an atomic does instead of a `Mutex<u32>`"
+    detail:
+      ko: |-
+        9번째 줄의 `orders_seen`은 `Mutex<u32>`이고, 39번째 줄에서 주문마다 잠가 1을 더한다. 동작은 맞다. 그런데 이 값은 다른 값과 함께 바뀔 필요가 없는 숫자 하나다. `AtomicU32`로 바꾸고 `self.orders_seen.fetch_add(1, Ordering::Relaxed)`로 쓰면 guard가 없어서, 주문마다 lock을 한 번 잡을 일도, 이 counter 때문에 poison을 걱정할 일도 없다. 읽는 쪽은 `load(Ordering::Relaxed)`를 쓴다.
+      en: |-
+        `orders_seen` on line 9 is a `Mutex<u32>`, and line 39 locks it on every order to add 1. It behaves correctly. But this value is a single number that never has to change together with another value. Changing it to an `AtomicU32` and writing `self.orders_seen.fetch_add(1, Ordering::Relaxed)` leaves no guard, so there is no lock taken on every order and no poison to worry about on account of this counter. The reading side uses `load(Ordering::Relaxed)`.
+decoys:
+  - id: plus-equals-loses-counts
+    severity: major
+    lines: [39]
+    title:
+      ko: "`+= 1`이 atomic이 아니라서 orders_seen이 덧셈을 잃는다는 지적"
+      en: "The claim that `+= 1` is not atomic, so orders_seen loses additions"
+    detail:
+      ko: |-
+        사실이 아니다. 39번째 줄의 `*self.orders_seen.lock().unwrap() += 1;`에서 guard는 그 문장이 끝날 때까지 살아 있다. 읽고, 더하고, 쓰는 세 단계가 모두 lock 안에서 일어나므로 그 사이에 다른 thread가 끼어들 수 없다. 기존 테스트도 thread 4개의 주문 20건을 `orders seen 20`으로 정확히 센다. 이 줄은 atomic으로 더 가볍게 쓸 수 있을 뿐, 틀린 값을 내지 않는다.
+      en: |-
+        Not true. In `*self.orders_seen.lock().unwrap() += 1;` on line 39 the guard lives until that statement ends. The three steps of reading, adding and writing all happen inside the lock, so no other thread can get in between. The existing test counts the 20 orders of 4 threads exactly, as `orders seen 20`. This line could be written more lightly with an atomic, and that is all; it does not give a wrong value.
+  - id: methods-need-mut-self
+    severity: major
+    lines: [25, 38]
+    title:
+      ko: "reserve와 order가 값을 바꾸므로 &mut self를 받아야 한다는 지적"
+      en: "The claim that reserve and order change values and so have to take &mut self"
+    detail:
+      ko: |-
+        사실이 아니다. `stock`, `sales`, `orders_seen`은 모두 `Mutex`이고, `lock()`은 `&self`로 부른다. `Mutex`는 `&`를 통해 안의 값을 바꾸게 해 주는 타입이다. `&mut self`로 바꾸면 오히려 쓸 수 없게 된다. `Arc<Shop>`에서는 `&Shop`만 얻을 수 있으므로 `shop.order(..)`가 `E0596`으로 컴파일되지 않는다. 코드는 지금 경고 없이 컴파일된다.
+      en: |-
+        Not true. `stock`, `sales` and `orders_seen` are all `Mutex`es, and `lock()` is called through `&self`. A `Mutex` is a type that lets the value inside be changed through `&`. Changing to `&mut self` would make it unusable instead: only a `&Shop` can be had from an `Arc<Shop>`, so `shop.order(..)` would not compile, with `E0596`. The code compiles with no warnings as it is.
+  - id: double-lock-deadlocks
+    severity: major
+    lines: [26, 33]
+    title:
+      ko: "reserve가 같은 Mutex를 두 번 lock()해서 deadlock이 된다는 지적"
+      en: "The claim that reserve calls lock() twice on the same Mutex and so deadlocks"
+    detail:
+      ko: |-
+        사실이 아니다. 26번째 줄의 guard는 변수에 담기지 않은 임시 값이고, 29번째 줄에서 `let` 문이 끝날 때 사라진다. 33번째 줄의 `lock()`은 이미 풀린 `Mutex`를 다시 잠글 뿐이다. 같은 thread가 멈추는 것은 첫 guard가 살아 있는 채로 다시 잠글 때다. 기존 테스트가 `reserve`를 20번 실행하고 끝까지 간다. 이 두 줄의 진짜 문제는 반대쪽에 있다. 두 `lock()` 사이에 잠금이 **풀려 있어서** 다른 thread가 끼어든다.
+      en: |-
+        Not true. The guard on line 26 is a temporary that is not put in a variable, and it goes away on line 29 when the `let` statement ends. The `lock()` on line 33 only locks a `Mutex` that has already been released. The same thread gets stuck when it locks again with the first guard still alive. The existing test runs `reserve` 20 times and gets to the end. The real problem with these two lines is on the other side: the lock **is released** between the two `lock()`s, and another thread gets in.
+  - id: unknown-item-panics
+    severity: major
+    lines: [33, 49]
+    title:
+      ko: "없는 item으로 부르면 get_mut(item).unwrap()이 panic한다는 지적"
+      en: "The claim that calling with an unknown item makes get_mut(item).unwrap() panic"
+    detail:
+      ko: |-
+        사실이 아니다. 없는 item은 28번째 줄의 `None => return false`에서 `reserve`가 `false`를 돌려주며 끝나므로 33번째 줄에 닿지 않는다. 49번째 줄은 `reserve`가 `true`를 돌려준 뒤에만 실행되고, 그때 item은 map에 있다. 이 코드에는 map에서 item을 지우는 곳이 없으므로 한 번 있던 item은 계속 있다.
+      en: |-
+        Not true. For an unknown item `reserve` ends by returning `false` at `None => return false` on line 28, so line 33 is not reached. Line 49 runs only after `reserve` returned `true`, and then the item is in the map. Nothing in this code removes an item from the map, so an item that was there once stays there.
+improved:
+  code: |
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::thread;
+    use std::time::Duration;
+
+    struct Shop {
+        stock: Mutex<HashMap<String, u32>>,
+        sales: Mutex<Vec<String>>,
+        orders_seen: AtomicU32,
+    }
+
+    /// Asks the payment service. Takes about 200 ms in production, and can refuse.
+    fn charge(item: &str, n: u32) -> bool {
+        thread::sleep(Duration::from_millis(2));
+        !item.is_empty() && n <= 10
+    }
+
+    impl Shop {
+        fn new(items: &[(&str, u32)]) -> Shop {
+            let stock = items.iter().map(|(item, n)| (item.to_string(), *n)).collect();
+            Shop { stock: Mutex::new(stock), sales: Mutex::new(Vec::new()), orders_seen: AtomicU32::new(0) }
+        }
+
+        /// Takes `n` of `item` out of the stock if there is enough. The stock never goes below zero.
+        fn reserve(&self, item: &str, n: u32) -> bool {
+            let mut stock = self.stock.lock().unwrap();
+            match stock.get_mut(item) {
+                Some(left) if *left >= n => {
+                    *left -= n;
+                    true
+                }
+                _ => false,
+            }
+        }
+
+        fn give_back(&self, item: &str, n: u32) {
+            if let Some(left) = self.stock.lock().unwrap().get_mut(item) {
+                *left += n;
+            }
+        }
+
+        /// Reserves the stock, charges, and records the sale. Gives the stock back if the charge is refused.
+        /// No lock is held while the payment service is asked.
+        fn order(&self, item: &str, n: u32) -> bool {
+            self.orders_seen.fetch_add(1, Ordering::Relaxed);
+            if !self.reserve(item, n) {
+                return false;
+            }
+            if !charge(item, n) {
+                self.give_back(item, n);
+                return false;
+            }
+            self.sales.lock().unwrap().push(format!("{item} x{n}"));
+            true
+        }
+
+        /// The stock left of `item` and the number of sales so far. Never holds two locks at once.
+        fn report(&self, item: &str) -> String {
+            let left = self.stock.lock().unwrap().get(item).copied().unwrap_or(0);
+            let sold = self.sales.lock().unwrap().len();
+            format!("{item} left {left}, sales {sold}")
+        }
+    }
+  harness: |
+    fn main() {
+        let shop = Arc::new(Shop::new(&[("pen", 100), ("ink", 100)]));
+        let mut handles = Vec::new();
+
+        for _ in 0..4 {
+            let shop = Arc::clone(&shop);
+            handles.push(thread::spawn(move || {
+                let mut done = 0;
+                for _ in 0..5 {
+                    if shop.order("pen", 2) {
+                        done += 1;
+                    }
+                }
+                done
+            }));
+        }
+
+        let done: u32 = handles.into_iter().map(|h| h.join().unwrap()).sum();
+        println!("orders done {done}");
+        println!("{}", shop.report("pen"));
+
+        println!("big order {}", shop.order("ink", 11));
+        println!("{}", shop.report("ink"));
+        println!("orders seen {}", shop.orders_seen.load(Ordering::Relaxed));
+
+        let last = Arc::new(Shop::new(&[("cap", 5)]));
+        let buyers: Vec<_> = (0..8)
+            .map(|_| {
+                let last = Arc::clone(&last);
+                thread::spawn(move || last.order("cap", 1))
+            })
+            .collect();
+        let won = buyers.into_iter().map(|h| h.join().unwrap()).filter(|ok| *ok).count();
+        println!("{won} of 8 buyers, {}", last.report("cap"));
+    }
+  expect:
+    stdout: |
+      orders done 20
+      pen left 60, sales 20
+      big order false
+      ink left 100, sales 20
+      orders seen 21
+      5 of 8 buyers, cap left 0, sales 5
+  note:
+    ko: |-
+      고친 코드의 `main`은 원래 테스트가 건드리지 않던 두 가지를 더 확인합니다.
+
+      | 확인하는 것 | 출력 |
+      |---|---|
+      | 결제가 거절되는 주문(`n`이 10을 넘는다)이 재고를 돌려놓는가 | `big order false`, `ink left 100, sales 20` |
+      | 재고 5개에 구매자 8명이 동시에 몰리면 | `5 of 8 buyers, cap left 0, sales 5` |
+
+      두 번째 줄은 고친 코드에서 **항상** 같습니다. 어느 5명이 사는지는 실행마다 다르지만, 확인과 뺄셈이 한 guard 안에 있으므로 정확히 5명만 통과합니다.
+
+      원래 코드의 결함 셋은 타이밍이 맞아야 나타나므로, 같은 `main`을 원래 코드에 돌려도 대부분은 같은 출력이 나옵니다. 타이밍을 맞춰 주면 드러납니다.
+
+      | 원래 코드에 해 본 것 | 결과 |
+      |---|---|
+      | 26번째 줄과 33번째 줄 사이에 `thread::sleep`을 넣고 재고 5개에 8명 | 8명 모두 검사를 통과한다. 여섯 번째 뺄셈에서 `attempt to subtract with overflow`로 panic하고, 남은 thread는 `PoisonError`로 panic한다 |
+      | `charge`를 200ms로 하고, 거절될 주문이 결제를 기다리는 동안 다른 thread가 `report`를 부른다 | 두 thread가 서로를 기다리며 끝나지 않는다 |
+      | `charge`를 200ms로 하고 주문 8건을 thread 8개로 | 약 1.6초. lock 밖에서 결제하면 약 0.2초 |
+
+      고친 코드는 **어느 method도 lock을 둘 쥐지 않습니다.** lock 순서를 맞추는 것보다 강한 보장입니다. 순서를 지키는 규칙은 누군가 어길 수 있지만, 한 번에 하나만 쥐면 어길 순서가 없습니다.
+
+      남는 것이 하나 있습니다. `reserve`와 `sales`에 기록하는 것 사이에는 잠금이 없으므로, 그 사이에 불린 `report`는 "재고는 줄었는데 판매는 아직 기록되지 않은" 상태를 볼 수 있습니다. 요구사항은 `report`가 한 순간의 일관된 값을 보여야 한다고 하지 않았으므로 여기서는 결함이 아닙니다. 그것이 요구사항이라면 `stock`과 `sales`를 하나의 `Mutex` 안에 struct로 넣어야 하고, 그때도 결제는 그 lock 밖에서 해야 합니다.
+    en: |-
+      The `main` of the fixed code checks two more things the original test did not touch.
+
+      | What is checked | Output |
+      |---|---|
+      | Does an order whose charge is refused (`n` over 10) put the stock back | `big order false`, `ink left 100, sales 20` |
+      | 8 buyers going for a stock of 5 at the same time | `5 of 8 buyers, cap left 0, sales 5` |
+
+      The second line is **always** the same in the fixed code. Which 5 get to buy differs from run to run, but the check and the subtraction are under one guard, so exactly 5 get through.
+
+      The three defects of the original code need the right timing to appear, so running this same `main` on the original code mostly gives the same output. Arrange the timing and they show.
+
+      | What was tried on the original code | Result |
+      |---|---|
+      | A `thread::sleep` between lines 26 and 33, and 8 buyers for a stock of 5 | All 8 pass the check. The sixth subtraction panics with `attempt to subtract with overflow`, and the remaining threads panic with `PoisonError` |
+      | `charge` at 200 ms, and another thread calling `report` while an order that will be refused waits for its payment | The two threads wait for each other and it never ends |
+      | `charge` at 200 ms and 8 orders on 8 threads | About 1.6 seconds. With the payment outside the lock, about 0.2 seconds |
+
+      In the fixed code **no method holds two locks.** That is a stronger guarantee than keeping to a lock order. A rule about order can be broken by someone, but with only one held at a time there is no order to break.
+
+      One thing remains. There is no lock between `reserve` and the recording in `sales`, so a `report` called in between can see a state where "the stock has gone down and the sale is not recorded yet". The requirements did not say `report` has to show consistent values of one moment, so here it is not a defect. If that were a requirement, `stock` and `sales` would have to go into one `Mutex` as a struct, and even then the payment would have to be done outside that lock.
+explain:
+  ko: |-
+    이 코드의 major 결함 셋은 모두 **컴파일러가 검사하지 않는 곳**에 있고, **기존 테스트가 건드리지 않는 조건**에서만 나타납니다.
+
+    | 결함 | 나타나는 조건 | 기존 테스트에서 가려진 이유 |
+    |---|---|---|
+    | 확인과 변경 사이에 잠금이 풀린다 | 재고가 모자랄 때 두 thread가 동시에 `reserve` | 재고가 넉넉해서 검사가 실패할 일이 없다 |
+    | guard를 쥔 채 결제를 기다린다 | 결제가 느릴 때 | 걸린 시간을 보지 않는다. 대역이 2ms다 |
+    | 두 lock의 순서가 반대다 | 결제가 거절되는 순간에 `report`가 불린다 | 거절되는 주문이 없고, `report`를 끝난 뒤에 부른다 |
+
+    세 결함은 **guard가 사는 구간**을 표시해 보면 모두 보입니다.
+
+    | 줄 | guard | 사는 구간 | 그 안에 있는 것 |
+    |---|---|---|---|
+    | 26 | `stock` (임시 값) | 29번 줄까지 | 읽기만 |
+    | 33 | `stock` (임시 값) | 그 문장 | 빼기만 |
+    | 43 | `sales` (변수) | `order`의 끝까지 | `charge`, 그리고 48번 줄의 `stock.lock()` |
+    | 56 | `stock` (변수) | `report`의 끝까지 | 57번 줄의 `sales.lock()` |
+
+    - 26번 줄과 33번 줄: guard가 **너무 짧습니다.** 판단에 쓴 값을 읽은 guard와 값을 바꾸는 guard가 다른 guard입니다.
+    - 43번 줄: guard가 **너무 깁니다.** 그 안에 느린 호출과 다른 lock이 들어 있습니다.
+    - 43번 줄과 56번 줄: 각각 안에서 다른 lock을 잡고, 그 순서가 서로 반대입니다.
+
+    Rust가 이 코드에서 막아 준 것도 분명히 해 둡니다. `stock`의 `HashMap`을 lock 없이 두 thread가 동시에 고치는 일은 일어나지 않습니다. 메모리가 깨지는 종류의 버그는 없습니다. 남은 것은 "**올바른 순서로 일어나는가**"이고, 그것은 타입에 적혀 있지 않습니다.
+
+    `orders_seen`은 동작에 영향이 없는 minor입니다. atomic으로 바꾸면 guard가 하나 줄어 위의 표에서 볼 줄이 하나 줄어듭니다.
+
+    틀린 지적을 쓰지 않는 것도 리뷰의 일부입니다. 39번 줄의 `+= 1`은 덧셈을 잃지 않고, `&self`로 값을 바꾸는 것은 `Mutex`가 하는 일이며, 같은 `Mutex`를 두 번 잠근다고 해서 deadlock이 되지는 않습니다. 특히 마지막은 진짜 결함과 정반대의 주장입니다. `reserve`의 문제는 잠금이 겹치는 것이 아니라 **풀려 있는 것**입니다.
+  en: |-
+    The three major defects of this code are all **where the compiler does not check**, and appear only **under conditions the existing test does not touch.**
+
+    | Defect | Condition that shows it | Why the existing test hid it |
+    |---|---|---|
+    | The lock is released between the check and the change | two threads in `reserve` at once when stock is short | the stock is ample, so the check never fails |
+    | A payment is awaited while holding a guard | when the payment is slow | it does not look at the time taken. The stand-in takes 2 ms |
+    | The two locks are taken in opposite orders | `report` is called at the moment a charge is refused | no order is refused, and `report` is called after the end |
+
+    All three can be seen by marking **the stretch each guard lives for.**
+
+    | Line | Guard | Lives for | What is inside |
+    |---|---|---|---|
+    | 26 | `stock` (temporary) | up to line 29 | a read only |
+    | 33 | `stock` (temporary) | that statement | a subtraction only |
+    | 43 | `sales` (variable) | to the end of `order` | `charge`, and the `stock.lock()` of line 48 |
+    | 56 | `stock` (variable) | to the end of `report` | the `sales.lock()` of line 57 |
+
+    - Lines 26 and 33: the guards are **too short.** The guard under which the deciding value was read and the guard that changes the value are different guards.
+    - Line 43: the guard is **too long.** A slow call and another lock are inside it.
+    - Lines 43 and 56: each takes another lock inside, and the orders are opposite.
+
+    Be clear, too, about what Rust did rule out in this code. Two threads changing the `HashMap` of `stock` at once with no lock does not happen. There is no bug of the kind that corrupts memory. What is left is **"do things happen in the right order"**, and that is not written in the types.
+
+    `orders_seen` is a minor point with no effect on behavior. Changing it to an atomic leaves one guard fewer, and one row fewer to look at in the table above.
+
+    Not writing wrong comments is part of a review too. The `+= 1` on line 39 does not lose additions, changing values through `&self` is what a `Mutex` does, and locking the same `Mutex` twice does not make a deadlock. The last one in particular claims the exact opposite of the real defect. The problem with `reserve` is not that locks overlap but that the lock **is released.**

@@ -1,0 +1,233 @@
+id: thlab-compare-lend-lines
+kind: compare
+title:
+  ko: thread 두 개에 줄 목록을 나눠 주는 세 가지 방법
+  en: Three ways to give a list of lines to two threads
+prompt:
+  ko: |-
+    `count_matches`는 줄 목록을 반으로 나눠 thread 2개로 `word`가 들어 있는 줄을 셉니다. 요구사항은 다음과 같습니다.
+
+    - 줄 목록은 수백만 줄이고, **호출한 쪽이 갖고 있습니다.** 호출한 쪽은 `count_matches`가 끝난 뒤에도 그 목록을 계속 씁니다.
+    - thread 2개는 `count_matches`가 값을 돌려주기 전에 모두 끝납니다.
+    - `count_matches`를 부르는 곳은 여러 곳이고, 대부분 `Vec<String>`이나 그 일부(`&lines[3..]`)를 갖고 있습니다.
+
+    세 구현은 아래 `main`에서 같은 결과를 출력합니다. 이 요구사항에 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    `count_matches` splits a list of lines in half and counts, with 2 threads, the lines that contain `word`. The requirements are:
+
+    - The list is millions of lines, and **the caller holds it.** The caller goes on using the list after `count_matches` ends.
+    - Both threads end before `count_matches` returns its value.
+    - `count_matches` is called from many places, and most of them hold a `Vec<String>` or part of one (`&lines[3..]`).
+
+    The three implementations print the same result in the `main` below. Pick the one that fits these requirements and say why.
+variants:
+  - id: A
+    code: |
+      use std::thread;
+
+      fn count_matches(lines: &[String], word: &str) -> usize {
+          let half = lines.len() / 2;
+          let left = lines[..half].to_vec();
+          let right = lines[half..].to_vec();
+          let word_left = word.to_string();
+          let word_right = word.to_string();
+
+          let a = thread::spawn(move || {
+              left.iter().filter(|line| line.contains(word_left.as_str())).count()
+          });
+          let b = thread::spawn(move || {
+              right.iter().filter(|line| line.contains(word_right.as_str())).count()
+          });
+          a.join().unwrap() + b.join().unwrap()
+      }
+
+      fn main() {
+          let lines: Vec<String> = ["error: disk", "ok", "error: net", "warn", "error: disk", "ok"]
+              .iter()
+              .map(|line| line.to_string())
+              .collect();
+
+          println!("{}", count_matches(&lines, "error"));
+          println!("{}", count_matches(&lines[3..], "ok"));
+          println!("{}", lines.len());
+      }
+  - id: B
+    code: |
+      use std::sync::Arc;
+      use std::thread;
+
+      fn count_matches(lines: Arc<Vec<String>>, word: Arc<String>) -> usize {
+          let half = lines.len() / 2;
+          let lines_left = Arc::clone(&lines);
+          let word_left = Arc::clone(&word);
+
+          let a = thread::spawn(move || {
+              lines_left[..half].iter().filter(|line| line.contains(word_left.as_str())).count()
+          });
+          let b = thread::spawn(move || {
+              lines[half..].iter().filter(|line| line.contains(word.as_str())).count()
+          });
+          a.join().unwrap() + b.join().unwrap()
+      }
+
+      fn main() {
+          let lines: Arc<Vec<String>> = Arc::new(
+              ["error: disk", "ok", "error: net", "warn", "error: disk", "ok"]
+                  .iter()
+                  .map(|line| line.to_string())
+                  .collect(),
+          );
+
+          println!("{}", count_matches(Arc::clone(&lines), Arc::new(String::from("error"))));
+          let tail = Arc::new(lines[3..].to_vec());
+          println!("{}", count_matches(tail, Arc::new(String::from("ok"))));
+          println!("{}", lines.len());
+      }
+  - id: C
+    code: |
+      use std::thread;
+
+      fn count_matches(lines: &[String], word: &str) -> usize {
+          let (left, right) = lines.split_at(lines.len() / 2);
+
+          thread::scope(|s| {
+              let a = s.spawn(|| left.iter().filter(|line| line.contains(word)).count());
+              let b = s.spawn(|| right.iter().filter(|line| line.contains(word)).count());
+              a.join().unwrap() + b.join().unwrap()
+          })
+      }
+
+      fn main() {
+          let lines: Vec<String> = ["error: disk", "ok", "error: net", "warn", "error: disk", "ok"]
+              .iter()
+              .map(|line| line.to_string())
+              .collect();
+
+          println!("{}", count_matches(&lines, "error"));
+          println!("{}", count_matches(&lines[3..], "ok"));
+          println!("{}", lines.len());
+      }
+expect:
+  stdout: |
+    3
+    1
+    6
+best: C
+rubric:
+  - id: threads-end-inside-so-borrow
+    point:
+      ko: |-
+        thread 2개는 `count_matches`가 돌아오기 전에 끝난다. 그 조건이 `thread::scope`가 요구하는 것이다. scope는 block이 끝나기 전에 thread를 모두 join하므로 컴파일러가 "빌린 값이 thread보다 오래 산다"를 알 수 있고, C의 thread는 `&[String]`과 `&str`을 그대로 빌려 쓴다.
+      en: |-
+        Both threads end before `count_matches` returns. That condition is what `thread::scope` asks for. A scope joins all its threads before the block ends, so the compiler can know "the borrowed value outlives the threads", and the threads of C use the `&[String]` and the `&str` as borrowed.
+  - id: a-copies-every-line
+    point:
+      ko: |-
+        A는 `to_vec()`으로 모든 줄을 복사한다. `String`마다 heap 할당이 하나씩 생기므로, 수백만 줄이면 세는 일보다 복사하는 일이 더 크다. `thread::spawn`이 `'static`을 요구해서 빌린 slice를 넘길 수 없었기 때문에 생긴 복사다. 호출할 때마다 일어난다.
+      en: |-
+        A copies every line with `to_vec()`. Each `String` takes its own heap allocation, so with millions of lines the copying is more work than the counting. The copy is there because `thread::spawn` requires `'static`, so the borrowed slice could not be handed over. It happens on every call.
+  - id: b-forces-arc-on-callers
+    point:
+      ko: |-
+        B는 복사하지 않지만 signature가 `Arc<Vec<String>>`을 요구한다. `Vec<String>`을 가진 호출자는 자기 데이터를 `Arc`에 넣도록 구조를 바꿔야 하고, 목록의 일부만 넘길 방법이 없어서 `lines[3..].to_vec()`으로 그 부분을 복사해 새 `Arc`를 만들어야 한다. 함수 안에서 thread를 쓴다는 구현 사정이 모든 호출자의 타입으로 새어 나간다.
+      en: |-
+        B does not copy, but its signature demands an `Arc<Vec<String>>`. A caller holding a `Vec<String>` has to restructure so that its data lives in an `Arc`, and there is no way to pass part of the list, so that part has to be copied with `lines[3..].to_vec()` into a new `Arc`. The implementation detail that the function uses threads inside leaks into the types of every caller.
+  - id: c-keeps-the-signature
+    point:
+      ko: |-
+        C의 signature는 thread를 쓰지 않는 함수와 같은 `(&[String], &str)`이다. 호출자는 `&lines`든 `&lines[3..]`든 그대로 넘기고, 호출이 끝난 뒤 `lines`를 계속 쓴다. 복사도 reference count도 없다.
+      en: |-
+        C's signature is `(&[String], &str)`, the same as a function that uses no threads. The caller passes `&lines` or `&lines[3..]` as it is and goes on using `lines` after the call. There is no copy and no reference count.
+  - id: when-arc-is-right
+    core: false
+    point:
+      ko: |-
+        `Arc`가 맞는 경우는 thread가 그것을 만든 함수보다 오래 살 때다. 함수가 thread를 시작해 놓고 바로 돌아오고 thread는 배경에서 계속 데이터를 읽는다면 빌릴 수 없고, 소유를 나눠야 한다. 이 요구사항은 thread가 함수 안에서 끝나므로 해당하지 않는다.
+      en: |-
+        `Arc` is right when a thread outlives the function that created it. If the function starts the thread and returns at once while the thread goes on reading the data in the background, borrowing is impossible and ownership has to be shared. In these requirements the threads end inside the function, so that does not apply.
+  - id: split-at-gives-two-borrows
+    core: false
+    point:
+      ko: |-
+        C의 `split_at`은 slice 하나를 겹치지 않는 `&[String]` 둘로 나눈다. 두 thread가 각자 절반을 `&`로 읽는다. 읽기만 하므로 `Mutex`가 필요 없고, `String`은 `Sync`이므로 `&[String]`을 thread로 넘길 수 있다.
+      en: |-
+        `split_at` in C splits one slice into two `&[String]` that do not overlap. Each thread reads its half through `&`. They only read, so no `Mutex` is needed, and `String` is `Sync`, so a `&[String]` can be given to a thread.
+explain:
+  ko: |-
+    **C가 맞습니다.**
+
+    세 구현은 같은 세 줄을 출력합니다. 차이는 **데이터가 커지고 호출하는 곳이 늘어날 때** 나타납니다.
+
+    | | A 복사해서 `move` | B `Arc` | C `thread::scope` |
+    |---|---|---|---|
+    | signature | `(&[String], &str)` | `(Arc<Vec<String>>, Arc<String>)` | `(&[String], &str)` |
+    | 호출마다 복사하는 것 | 모든 줄과 `word` 두 벌 | 없음 | 없음 |
+    | `&lines[3..]`을 넘기려면 | 그대로 넘긴다 | 그 부분을 복사해 새 `Arc`를 만든다 | 그대로 넘긴다 |
+    | 호출자가 바꿔야 하는 것 | 없음 | 데이터를 `Arc`에 넣는다 | 없음 |
+
+    **A와 B는 같은 벽에 부딪힌 결과입니다.** `thread::spawn`은 closure가 `'static`이기를 요구합니다(16.1). 빌린 `&[String]`은 `'static`이 아니므로 넘길 수 없습니다. A는 복사해서 소유한 값을 넘기는 것으로, B는 `Arc`로 소유를 나누는 것으로 그 벽을 넘었습니다.
+
+    A의 비용은 5, 6번 줄에 있습니다. `to_vec()`은 `String`을 하나하나 clone합니다. 줄이 수백만이면 heap 할당이 수백만 번 일어나고, 그 일은 thread를 만들기 전에 한 thread에서 합니다. 세는 일을 둘로 나눠 얻는 것보다 복사에 드는 것이 큽니다.
+
+    B는 복사하지 않습니다. 대신 signature가 바뀌었습니다. 이 함수를 부르려면 호출자가 줄 목록을 `Arc<Vec<String>>`으로 **갖고 있어야** 합니다. 요구사항은 호출자가 대부분 `Vec<String>`이나 그 일부를 갖고 있다고 했습니다. B의 `main`에서 두 번째 호출이 그 결과를 보여 줍니다.
+
+    ```rust
+    let tail = Arc::new(lines[3..].to_vec());      // 일부를 넘기려고 복사한다
+    println!("{}", count_matches(tail, Arc::new(String::from("ok"))));
+    ```
+
+    `Arc<Vec<String>>`은 "`Vec` 전체"를 가리킬 뿐 "그 일부"를 가리키지 못하므로, 일부를 넘기려면 복사해야 합니다. `word`도 `Arc<String>`으로 감싸야 합니다. **함수 안에서 thread를 쓴다는 사정이 호출하는 쪽의 타입을 바꿨습니다.**
+
+    **C는 그 벽 자체를 없앴습니다.** 요구사항의 두 번째 줄, "thread는 함수가 돌아오기 전에 끝난다"가 열쇠입니다. `thread::scope`는 block이 끝나기 전에 thread를 모두 join하고, 컴파일러는 그것을 압니다. 그래서 scope 안의 `s.spawn`은 `'static`을 요구하지 않고, thread는 `left`, `right`, `word`를 그대로 빌립니다.
+
+    C가 요구하는 것은 `Send`뿐입니다. closure가 가진 것은 `&[String]`과 `&str`이고, `String`과 `str`이 `Sync`이므로 그 reference는 `Send`입니다(16.4). 읽기만 하므로 `Mutex`도 필요 없습니다.
+
+    C의 signature는 thread를 쓰지 않는 버전과 똑같습니다. 나중에 thread를 빼거나 수를 늘려도 호출자는 아무것도 바꾸지 않습니다.
+
+    `Arc`의 자리는 따로 있습니다. 함수가 thread를 시작해 놓고 **먼저 돌아오는** 경우입니다. 그때는 thread가 빌린 값보다 오래 살 수 있으므로 빌릴 수 없고, 소유를 나눠야 합니다.
+
+    | thread가 끝나는 때 | 데이터를 넘기는 방법 |
+    |---|---|
+    | 그것을 만든 함수가 돌아오기 전 | `thread::scope`로 빌린다 |
+    | 그 뒤 | `Arc`로 나눈다. 작은 값이면 복사해서 `move`한다 |
+
+    리뷰에서 `thread::spawn` 바로 아래에 `join()`이 있고 그 사이에 `clone()`, `to_vec()`, `Arc::new`가 보이면, scope로 바꿔 그것들을 지울 수 있는지 봅니다.
+  en: |-
+    **C is right.**
+
+    The three implementations print the same three lines. The difference shows **when the data grows and the callers multiply.**
+
+    | | A copy and `move` | B `Arc` | C `thread::scope` |
+    |---|---|---|---|
+    | Signature | `(&[String], &str)` | `(Arc<Vec<String>>, Arc<String>)` | `(&[String], &str)` |
+    | Copied on each call | every line, and `word` twice | nothing | nothing |
+    | To pass `&lines[3..]` | pass it as it is | copy that part into a new `Arc` | pass it as it is |
+    | What the caller has to change | nothing | put the data in an `Arc` | nothing |
+
+    **A and B are both what comes of hitting the same wall.** `thread::spawn` requires the closure to be `'static` (16.1). A borrowed `&[String]` is not `'static`, so it cannot be handed over. A got over the wall by copying and handing over an owned value, B by sharing ownership with `Arc`.
+
+    The cost of A is on lines 5 and 6. `to_vec()` clones the `String`s one by one. With millions of lines there are millions of heap allocations, and that work is done on one thread before the threads are made. It costs more than splitting the counting in two gains.
+
+    B does not copy. The signature changed instead. To call this function the caller **has to hold** the list as an `Arc<Vec<String>>`. The requirements said most callers hold a `Vec<String>` or part of one. The second call in B's `main` shows the result.
+
+    ```rust
+    let tail = Arc::new(lines[3..].to_vec());      // copies, in order to pass a part
+    println!("{}", count_matches(tail, Arc::new(String::from("ok"))));
+    ```
+
+    An `Arc<Vec<String>>` points at "the whole `Vec`" and cannot point at "part of it", so passing a part takes a copy. `word` has to be wrapped in an `Arc<String>` too. **The fact that the function uses threads inside changed the types on the calling side.**
+
+    **C took the wall itself away.** The second line of the requirements, "the threads end before the function returns", is the key. `thread::scope` joins all its threads before the block ends, and the compiler knows it. So `s.spawn` inside a scope does not require `'static`, and the threads borrow `left`, `right` and `word` as they are.
+
+    All C requires is `Send`. What the closures have is a `&[String]` and a `&str`, and `String` and `str` are `Sync`, so those references are `Send` (16.4). They only read, so no `Mutex` is needed either.
+
+    C's signature is exactly that of a version with no threads. Taking the threads out later, or adding more, changes nothing for the callers.
+
+    `Arc` has its own place: when the function starts a thread and **returns first.** Then the thread can outlive a borrowed value, so it cannot borrow, and ownership has to be shared.
+
+    | When the thread ends | How to hand it the data |
+    |---|---|
+    | Before the function that created it returns | borrow with `thread::scope` |
+    | After that | share with `Arc`. For a small value, copy and `move` |
+
+    On seeing, in a review, a `join()` right below a `thread::spawn` with `clone()`, `to_vec()` or `Arc::new` in between, see whether changing to a scope lets those be deleted.

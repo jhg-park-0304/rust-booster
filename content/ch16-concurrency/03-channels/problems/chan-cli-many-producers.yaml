@@ -1,0 +1,145 @@
+id: chan-cli-many-producers
+kind: cli
+title:
+  ko: 보내는 thread가 셋일 때
+  en: With three sending threads
+prompt:
+  ko: |-
+    thread 세 개가 각자 `tx`의 clone으로 값을 둘씩 보냅니다. `main`은 받은 값을 모두 모아 개수를 출력하고, 정렬한 뒤 전체를 출력합니다. thread의 handle은 받지 않았고 `join`도 없습니다. 이 프로그램은 **경고 없이 컴파일됩니다.** 인자 없이 실행했을 때의 결과를 예측하세요.
+
+    프로그램이 끝나지 않는다고 예측한다면 "끝나지 않는다"를 고르고, stdout과 stderr에는 멈추기 전까지 나오는 내용을 적으세요.
+  en: |-
+    Three threads each send two values through their own clone of `tx`. `main` collects every value received, prints how many there are, sorts them and prints them all. The handles of the threads are not kept, and there is no `join`. This program **compiles with no warning.** Predict the results of running it with no arguments.
+
+    If you predict that the program never ends, choose "It never ends", and give for stdout and stderr what comes out before it gets stuck.
+notes:
+  ko: |-
+    - `rx.iter()`는 `for value in rx`와 같은 방식으로 값을 하나씩 내주는 iterator입니다. `collect()`는 그 iterator가 끝날 때까지 값을 모읍니다.
+  en: |-
+    - `rx.iter()` is an iterator that gives out values one at a time, the same way as `for value in rx`. `collect()` gathers values until that iterator ends.
+code: |
+  use std::sync::mpsc;
+  use std::thread;
+
+  fn main() {
+      let (tx, rx) = mpsc::channel();
+
+      for id in 1..=3 {
+          let tx = tx.clone();
+          thread::spawn(move || {
+              for n in 1..=2 {
+                  tx.send(id * n).unwrap();
+              }
+          });
+      }
+      drop(tx);
+
+      let mut received: Vec<i32> = rx.iter().collect();
+      println!("{}", received.len());
+      received.sort();
+      println!("{received:?}");
+  }
+run:
+  args: []
+expect:
+  stdout: |
+    6
+    [1, 2, 2, 3, 4, 6]
+  stderr: none
+  ends: true
+  exit: 0
+explain:
+  ko: |-
+    | 남기는 것 | 값 |
+    |---|---|
+    | stdout | `6`, `[1, 2, 2, 3, 4, 6]` |
+    | stderr | 없음 |
+    | 끝나는가 | 끝난다 |
+    | exit code | `0` |
+
+    이 코드에는 걱정할 만한 곳이 셋 있고, 셋 다 괜찮습니다.
+
+    **1. `Sender`가 넷인데 끝나는가.** 끝납니다.
+
+    | `Sender` | 만들어진 곳 | 사라지는 때 |
+    |---|---|---|
+    | 원본 `tx` | 5번 줄 | 15번 줄의 `drop(tx)` |
+    | clone 셋 | 8번 줄. loop를 돌 때마다 하나 | 각 thread가 끝날 때 |
+
+    8번 줄의 `let tx = tx.clone();`은 loop 안에서 같은 이름으로 새 변수를 만듭니다(shadowing). `move` closure가 가져가는 것은 이 안쪽 `tx`이고, 바깥의 원본은 `main`에 남습니다. 15번 줄이 그 원본을 버립니다. 세 thread가 모두 끝나면 `Sender`는 하나도 남지 않고, 17번 줄의 `collect()`가 끝납니다.
+
+    15번 줄이 없으면 이 프로그램은 아무것도 출력하지 않고 영원히 멈춥니다. `collect()`는 iterator가 끝나야 돌아오는데, 원본 `tx`가 살아 있는 한 끝나지 않기 때문입니다.
+
+    **2. `join`이 없는데 값을 잃지 않는가.** 잃지 않습니다. 16.1에서는 `join`이 없으면 `main`이 먼저 끝나 thread의 일이 끊길 수 있었습니다. 여기서는 `rx.iter().collect()`가 그 일을 대신합니다. channel이 닫힐 때까지 기다린다는 것은 **모든 `Sender`가 사라질 때까지**, 즉 세 thread가 보내기를 모두 마칠 때까지 기다린다는 뜻입니다. 그래서 개수는 항상 `6`입니다.
+
+    **3. 받는 순서.** 이것은 정해지지 않습니다.
+
+    | 값들 | 순서 |
+    |---|---|
+    | 한 thread가 보낸 두 값 (`id`와 `id * 2`) | 보낸 순서대로 |
+    | 서로 다른 thread가 보낸 값 | 실행할 때마다 다를 수 있다 |
+
+    정렬하기 전의 `received`는 `[1, 2, 2, 4, 3, 6]`일 수도, `[3, 1, 2, 2, 6, 4]`일 수도 있습니다. 19번 줄의 `sort()`가 그 차이를 없앱니다. 그래서 출력이 하나로 정해집니다.
+
+    | thread | 보내는 값 |
+    |---|---|
+    | `id = 1` | `1`, `2` |
+    | `id = 2` | `2`, `4` |
+    | `id = 3` | `3`, `6` |
+
+    **이 코드는 여러 thread의 결과를 모으는 기본 모양입니다.** 세 가지가 함께 있어야 합니다. thread마다 clone을 준다, 원본을 `drop`한다, 받은 순서에 기대지 않는다. 리뷰에서는 이 셋을 차례로 확인합니다.
+
+    순서 대신 "누가 보냈는지"가 필요하면 값에 표시를 담습니다.
+
+    ```rust
+    tx.send((id, id * n)).unwrap();
+    ```
+
+    받는 쪽은 `(id, value)`를 받아 `id`별로 나누거나 정렬합니다.
+  en: |-
+    | What it leaves | Value |
+    |---|---|
+    | stdout | `6`, `[1, 2, 2, 3, 4, 6]` |
+    | stderr | nothing |
+    | Does it end | It ends |
+    | exit code | `0` |
+
+    There are three places in this code worth worrying about, and all three are fine.
+
+    **1. There are four `Sender`s. Does it end?** It does.
+
+    | `Sender` | Where it is made | When it goes away |
+    |---|---|---|
+    | the original `tx` | line 5 | the `drop(tx)` on line 15 |
+    | three clones | line 8, one per turn of the loop | when each thread ends |
+
+    The `let tx = tx.clone();` on line 8 makes a new variable of the same name inside the loop (shadowing). What the `move` closure takes is this inner `tx`, and the original outside stays in `main`. Line 15 drops that original. Once all three threads have ended, no `Sender` is left, and the `collect()` on line 17 finishes.
+
+    Without line 15 this program prints nothing and is stuck forever. `collect()` returns only when the iterator ends, and it does not end while the original `tx` is alive.
+
+    **2. There is no `join`. Are values lost?** No. In 16.1, with no `join`, `main` could end first and cut the threads' work off. Here `rx.iter().collect()` does that job. Waiting until the channel closes means waiting **until every `Sender` is gone**, that is, until all three threads have finished sending. So the count is always `6`.
+
+    **3. The order of receiving.** This is not fixed.
+
+    | Values | Order |
+    |---|---|
+    | The two values one thread sent (`id` and `id * 2`) | In the order sent |
+    | Values sent by different threads | Can differ from run to run |
+
+    Before sorting, `received` may be `[1, 2, 2, 4, 3, 6]`, or `[3, 1, 2, 2, 6, 4]`. The `sort()` on line 19 removes that difference. That is why there is a single output.
+
+    | Thread | Values it sends |
+    |---|---|
+    | `id = 1` | `1`, `2` |
+    | `id = 2` | `2`, `4` |
+    | `id = 3` | `3`, `6` |
+
+    **This code is the basic shape for gathering the results of several threads.** Three things have to be there together: each thread gets a clone, the original is `drop`ped, and nothing relies on the order of receiving. In a review, check the three in turn.
+
+    If what you need is not the order but "who sent it", put a mark in the value.
+
+    ```rust
+    tx.send((id, id * n)).unwrap();
+    ```
+
+    The receiver takes `(id, value)` and groups or sorts by `id`.

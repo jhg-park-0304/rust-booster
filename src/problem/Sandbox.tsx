@@ -91,7 +91,10 @@ export function Sandbox({ code: initial, test = false, command }: Props) {
             label={run.exitCode == null ? t('programOutput') : `${t('programOutput')} · exit code ${run.exitCode}`}
             tone={run.panicked || run.timedOut ? 'error' : 'neutral'}
           >
-            {run.timedOut ? t('timedOut') : (run.stdout + run.stderr).trimEnd() || t('noOutput')}
+            {/* A program that never ends has still written something before it was stopped. */}
+            {run.timedOut
+              ? `${(run.stdout + run.stderr).trimEnd()}\n\n${t('timedOut')}`.trimStart()
+              : (run.stdout + run.stderr).trimEnd() || t('noOutput')}
           </Terminal>
         ))}
       </div>

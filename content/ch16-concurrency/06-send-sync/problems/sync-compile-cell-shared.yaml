@@ -1,0 +1,138 @@
+id: sync-compile-cell-shared
+kind: compile
+title:
+  ko: scope에서 빌린 Cell
+  en: A Cell borrowed in a scope
+prompt:
+  ko: |-
+    앞 문제와 같은 `Cell<i32>`입니다. 이번에는 `move`하지 않고, `thread::scope` 안에서 worker가 `counter`를 빌려 값을 바꿉니다. scope가 끝난 뒤 `main`이 값을 출력합니다. 16.1에서 scope 안의 thread는 바깥의 값을 빌릴 수 있다고 했습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    The same `Cell<i32>` as in the previous problem. This time it is not moved; inside `thread::scope` the worker borrows `counter` and changes the value. After the scope ends, `main` prints the value. In 16.1 a thread inside a scope could borrow a value from outside. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::cell::Cell;
+  use std::thread;
+
+  fn main() {
+      let counter = Cell::new(1);
+
+      thread::scope(|s| {
+          s.spawn(|| counter.set(counter.get() + 10));
+      });
+
+      println!("{}", counter.get());
+  }
+expect:
+  compiles: false
+  error: E0277
+  line: 8
+explain:
+  ko: |-
+    컴파일되지 않습니다. 8번 줄에서 `E0277`입니다.
+
+    ```text
+    error[E0277]: `Cell<i32>` cannot be shared between threads safely
+    ```
+
+    ```text
+    = help: the trait `Sync` is not implemented for `Cell<i32>`
+    = note: required for `&Cell<i32>` to implement `Send`
+    ```
+
+    앞 문제에서 같은 `Cell<i32>`은 thread로 넘어갔습니다. 달라진 것은 **넘기는 것이 무엇인가**입니다.
+
+    | | closure가 갖는 것 | 필요한 것 | `Cell<i32>`에서 |
+    |---|---|---|---|
+    | 앞 문제: `move \|\| ...` | `Cell<i32>` | `Cell<i32>: Send` | 된다 |
+    | 이 문제: `\|\| ...` | `&Cell<i32>` | `&Cell<i32>: Send`, 곧 `Cell<i32>: Sync` | 안 된다 |
+
+    8번 줄의 closure는 `move`가 아니므로 `counter`를 `&`로 빌립니다(13장). `s.spawn`도 closure에게 `Send`를 요구합니다. closure가 가진 것은 `&Cell<i32>`이고, **`&T`가 `Send`이려면 `T`가 `Sync`여야 합니다.** 에러의 두 번째 `note`가 그 규칙을 그대로 말합니다.
+
+    scope가 풀어 준 것은 `'static` 조건뿐입니다. "thread가 scope 안에서 끝나므로 빌려도 된다"는 **수명**에 대한 보장입니다. "두 thread가 동시에 이 값에 닿아도 되는가"는 다른 질문이고, `Sync`가 답합니다. 이 코드에서 `counter`는 worker가 빌려 가 있는 동안에도 `main`의 것이고, scope의 closure 안에서 `main`도 `counter.set(..)`을 부를 수 있습니다. 두 thread가 lock 없이 같은 `Cell`에 쓰게 됩니다.
+
+    | 조건 | 무엇에 대한 것인가 | `thread::spawn` | scope의 `s.spawn` |
+    |---|---|---|---|
+    | `'static` | 수명. thread가 값보다 오래 살지 않는가 | 요구한다 | 요구하지 않는다 |
+    | `Send` | 동시 접근. thread로 넘겨도 되는가 | 요구한다 | **요구한다** |
+
+    rustc는 바꿀 타입을 알려 줍니다.
+
+    ```text
+    = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::RwLock` or `std::sync::atomic::AtomicI32` instead
+    ```
+
+    `Cell<i32>`의 thread용 짝은 `AtomicI32`입니다.
+
+    ```rust
+    let counter = AtomicI32::new(1);
+
+    thread::scope(|s| {
+        s.spawn(|| counter.fetch_add(10, Ordering::Relaxed));
+    });
+
+    println!("{}", counter.load(Ordering::Relaxed));
+    ```
+
+    `11`을 출력합니다. `AtomicI32`는 `Cell<i32>`처럼 `&`를 통해 값을 바꾸지만, 그 연산이 여러 thread에서 동시에 일어나도 안전하므로 `Sync`입니다.
+
+    이 프로그램처럼 바꾸는 thread가 하나뿐이라면 더 단순한 길도 있습니다. `Cell`을 쓰지 않고 보통의 `let mut counter = 1;`을 두고 worker가 `&mut`로 빌리면 됩니다(16.1). `counter += 10`을 하는 closure는 `&mut i32`를 갖고, 그것은 `Send`입니다. worker가 빌려 간 동안 `main`이 `counter`를 쓰지 못한다는 것은 borrow checker가 지킵니다.
+
+    | 상황 | 타입 |
+    |---|---|
+    | scope 안에서 한 thread만 바꾼다 | 보통의 값을 `&mut`로 빌려준다 |
+    | 여러 thread가 숫자 하나를 바꾼다 | atomic |
+    | 여러 thread가 더 큰 값을 바꾼다 | `Mutex` |
+  en: |-
+    It does not compile. `E0277` on line 8.
+
+    ```text
+    error[E0277]: `Cell<i32>` cannot be shared between threads safely
+    ```
+
+    ```text
+    = help: the trait `Sync` is not implemented for `Cell<i32>`
+    = note: required for `&Cell<i32>` to implement `Send`
+    ```
+
+    In the previous problem the same `Cell<i32>` went to a thread. What changed is **what is being handed over.**
+
+    | | What the closure has | What is needed | For `Cell<i32>` |
+    |---|---|---|---|
+    | Previous problem: `move \|\| ...` | a `Cell<i32>` | `Cell<i32>: Send` | holds |
+    | This problem: `\|\| ...` | a `&Cell<i32>` | `&Cell<i32>: Send`, that is, `Cell<i32>: Sync` | does not hold |
+
+    The closure on line 8 is not `move`, so it borrows `counter` through `&` (chapter 13). `s.spawn` requires `Send` of the closure too. What the closure has is a `&Cell<i32>`, and **for `&T` to be `Send`, `T` has to be `Sync`.** The second `note` of the error states that rule as it is.
+
+    All the scope lifted is the `'static` condition. "The thread ends inside the scope, so it may borrow" is a guarantee about **lifetime.** "May two threads reach this value at the same time" is a different question, and `Sync` answers it. In this code `counter` is still `main`'s while the worker has borrowed it, and inside the scope's closure `main` could call `counter.set(..)` too. Two threads would write to the same `Cell` with no lock.
+
+    | Condition | What it is about | `thread::spawn` | `s.spawn` of a scope |
+    |---|---|---|---|
+    | `'static` | Lifetime. Does the thread not outlive the value | required | not required |
+    | `Send` | Access at the same time. May it be given to a thread | required | **required** |
+
+    rustc tells you which type to change to.
+
+    ```text
+    = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::RwLock` or `std::sync::atomic::AtomicI32` instead
+    ```
+
+    The thread counterpart of `Cell<i32>` is `AtomicI32`.
+
+    ```rust
+    let counter = AtomicI32::new(1);
+
+    thread::scope(|s| {
+        s.spawn(|| counter.fetch_add(10, Ordering::Relaxed));
+    });
+
+    println!("{}", counter.load(Ordering::Relaxed));
+    ```
+
+    It prints `11`. `AtomicI32` changes its value through `&` like `Cell<i32>`, but that operation is safe even when it happens on several threads at once, so it is `Sync`.
+
+    When only one thread changes the value, as in this program, there is a simpler way too. Drop the `Cell`, have an ordinary `let mut counter = 1;`, and let the worker borrow it as `&mut` (16.1). A closure that does `counter += 10` has a `&mut i32`, and that is `Send`. That `main` cannot use `counter` while the worker has borrowed it is kept by the borrow checker.
+
+    | Situation | Type |
+    |---|---|
+    | Only one thread changes it, inside a scope | lend an ordinary value as `&mut` |
+    | Several threads change one number | an atomic |
+    | Several threads change a larger value | `Mutex` |

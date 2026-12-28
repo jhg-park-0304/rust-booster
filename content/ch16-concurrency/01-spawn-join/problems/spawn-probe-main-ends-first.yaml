@@ -1,0 +1,99 @@
+id: spawn-probe-main-ends-first
+kind: trace
+title:
+  ko: main이 먼저 끝나면
+  en: When main ends first
+prompt:
+  ko: |-
+    `thread::spawn`은 받은 closure를 새 thread에서 실행합니다. 새 thread는 2초를 쉰 뒤 한 줄을 출력합니다. 이 프로그램이 출력하는 내용을 예측하세요.
+  en: |-
+    `thread::spawn` runs the closure it is given on a new thread. The new thread sleeps for 2 seconds and then prints a line. Predict what this program prints.
+notes:
+  ko: |-
+    - `|| { ... }`는 인자가 없는 closure입니다(13장).
+    - `thread::sleep(Duration::from_secs(2))`는 그것을 부른 thread를 2초 동안 멈춥니다.
+  en: |-
+    - `|| { ... }` is a closure with no parameters (chapter 13).
+    - `thread::sleep(Duration::from_secs(2))` stops the thread that calls it for 2 seconds.
+code: |
+  use std::thread;
+  use std::time::Duration;
+
+  fn main() {
+      thread::spawn(|| {
+          thread::sleep(Duration::from_secs(2));
+          println!("worker done");
+      });
+
+      println!("main done");
+  }
+expect:
+  stdout: |
+    main done
+explain:
+  ko: |-
+    ```text
+    main done
+    ```
+
+    `worker done`은 출력되지 않습니다. 프로그램은 2초를 기다리지 않고 바로 끝납니다.
+
+    | 시각 | main thread | 새 thread |
+    |---|---|---|
+    | 0초 | `spawn`을 부른다. 바로 돌아온다 | 시작한다. `sleep`에 들어간다 |
+    | 0초 | `main done`을 출력한다 | 자는 중 |
+    | 0초 | `main`이 끝난다. **프로세스가 끝난다** | 자는 중에 중단된다 |
+    | 2초 | | 7번 줄에 도달하지 못했다 |
+
+    Rust에서 프로세스의 수명은 `main`의 수명입니다. `main`이 돌아오면 다른 thread가 무엇을 하고 있든 프로세스가 끝나고, 그 thread들은 그 자리에서 사라집니다. 에러도 경고도 없습니다. exit code는 `0`입니다.
+
+    Python의 `threading.Thread`는 반대입니다. daemon이 아닌 thread가 남아 있으면 프로세스가 그것을 기다립니다. 그래서 Python의 감각으로 이 코드를 읽으면 2초 뒤에 `worker done`이 나온다고 예측하게 됩니다.
+
+    기다리게 하려면 `spawn`이 돌려주는 handle을 받아 `join`을 부릅니다.
+
+    ```rust
+    let handle = thread::spawn(|| {
+        thread::sleep(Duration::from_secs(2));
+        println!("worker done");
+    });
+
+    println!("main done");
+    handle.join().unwrap();      // worker가 끝날 때까지 기다린다
+    ```
+
+    이렇게 하면 `main done`, 2초 뒤에 `worker done`이 출력됩니다.
+
+    **`sleep`이 없었다면** 답이 하나로 정해지지 않습니다. 새 thread가 `main`이 끝나기 전에 출력을 마칠 수도 있고, 못 마칠 수도 있습니다. 실행할 때마다 다를 수 있습니다. 이 문제에 2초를 넣은 것은 그 차이를 확실하게 만들기 위해서입니다. 실제 코드에서 이 버그는 "가끔 로그의 마지막 몇 줄이 빠진다", "가끔 파일이 덜 쓰인다"처럼 보입니다.
+  en: |-
+    ```text
+    main done
+    ```
+
+    `worker done` is not printed. The program does not wait 2 seconds; it ends at once.
+
+    | Time | main thread | New thread |
+    |---|---|---|
+    | 0 s | calls `spawn`, which returns at once | starts, goes into `sleep` |
+    | 0 s | prints `main done` | sleeping |
+    | 0 s | `main` ends. **The process ends** | stopped in its sleep |
+    | 2 s | | never reached line 7 |
+
+    In Rust the lifetime of the process is the lifetime of `main`. When `main` returns, the process ends whatever the other threads are doing, and those threads are gone on the spot. There is no error and no warning. The exit code is `0`.
+
+    Python's `threading.Thread` is the opposite. While a thread that is not a daemon remains, the process waits for it. So reading this code with Python habits leads to predicting `worker done` after 2 seconds.
+
+    To make it wait, take the handle that `spawn` returns and call `join`.
+
+    ```rust
+    let handle = thread::spawn(|| {
+        thread::sleep(Duration::from_secs(2));
+        println!("worker done");
+    });
+
+    println!("main done");
+    handle.join().unwrap();      // waits until the worker is finished
+    ```
+
+    This prints `main done`, and `worker done` 2 seconds later.
+
+    **Without the `sleep`** there is no single answer. The new thread may finish printing before `main` ends, or it may not. It can differ from run to run. The 2 seconds are in this problem to make the difference certain. In real code this bug looks like "sometimes the last few lines of the log are missing" or "sometimes the file is not fully written".

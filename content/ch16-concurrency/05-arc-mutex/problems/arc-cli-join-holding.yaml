@@ -1,0 +1,152 @@
+id: arc-cli-join-holding
+kind: cli
+title:
+  ko: guard를 쥔 채 join
+  en: Joining while holding the guard
+prompt:
+  ko: |-
+    `main`과 worker thread가 같은 `total`에 1씩 더합니다. `main`이 먼저 더하고, worker를 만들어 join한 뒤 합계를 출력합니다. 이 프로그램은 **경고 없이 컴파일됩니다.** 인자 없이 실행했을 때의 결과를 예측하세요.
+
+    프로그램이 끝나지 않는다고 예측한다면 "끝나지 않는다"를 고르고, stdout과 stderr에는 멈추기 전까지 나오는 내용을 적으세요.
+  en: |-
+    `main` and a worker thread each add 1 to the same `total`. `main` adds first, creates the worker, joins it and then prints the total. This program **compiles with no warning.** Predict the results of running it with no arguments.
+
+    If you predict that the program never ends, choose "It never ends", and give for stdout and stderr what comes out before it gets stuck.
+code: |
+  use std::sync::{Arc, Mutex};
+  use std::thread;
+
+  fn main() {
+      let total = Arc::new(Mutex::new(0));
+      let worker_total = Arc::clone(&total);
+
+      let mut guard = total.lock().unwrap();
+      *guard += 1;
+      println!("main added");
+
+      let worker = thread::spawn(move || {
+          *worker_total.lock().unwrap() += 1;
+          println!("worker added");
+      });
+
+      worker.join().unwrap();
+      println!("total {}", *guard);
+  }
+run:
+  args: []
+expect:
+  stdout: |
+    main added
+  stderr: none
+  ends: false
+explain:
+  ko: |-
+    | 남기는 것 | 값 |
+    |---|---|
+    | stdout | `main added` |
+    | stderr | 없음 |
+    | 끝나는가 | **끝나지 않는다** |
+
+    | 줄 | thread | 일어나는 일 |
+    |---|---|---|
+    | 8 | main | `total`을 잠그고 guard를 `guard`에 담는다 |
+    | 9~10 | main | 1을 더하고 `main added`를 출력한다 |
+    | 12 | main | worker를 만든다 |
+    | 13 | worker | `lock()`을 부른다. 잠겨 있으므로 기다린다 |
+    | 17 | main | `join()`을 부른다. worker가 끝나기를 기다린다 |
+
+    여기서 멈춥니다.
+
+    | 누가 | 무엇을 기다리는가 | 그것은 언제 일어나는가 |
+    |---|---|---|
+    | worker | lock이 풀리기를 | `guard`가 사라질 때. 19번 줄, `main`의 끝 |
+    | main | worker가 끝나기를 | worker가 lock을 얻어 13~14번 줄을 마친 뒤 |
+
+    `main`은 17번 줄을 지나야 `guard`를 놓고, worker는 `guard`가 놓여야 끝나고, `main`은 worker가 끝나야 17번 줄을 지납니다. 둘이 서로를 기다립니다. **deadlock**입니다.
+
+    이 결과는 thread가 어떤 순서로 실행되는지와 상관이 없습니다. worker가 12번 줄 직후에 바로 돌든, `main`이 `join()`에 들어간 뒤에 돌든, worker는 13번 줄에서 멈춥니다. `guard`가 8번 줄부터 19번 줄까지 살아 있기 때문입니다.
+
+    **컴파일러는 아무 말도 하지 않습니다.** 타입은 전부 맞습니다. `Arc<Mutex<i32>>`는 여러 thread에서 써도 되고, guard는 `main`의 지역 변수이며, `join()`은 handle을 받습니다. Rust의 타입 시스템이 막는 것은 data race, 곧 "lock 없이 동시에 값에 닿는 것"입니다. "누가 누구를 기다리는가"는 타입에 나타나지 않습니다. 이 lesson의 앞 문제들은 컴파일러가 잡아 주었지만, 이것은 사람이 읽어서 잡아야 합니다.
+
+    원인은 18번 줄에 있습니다. `*guard`를 `join` 뒤에 쓰려고 guard를 내내 쥐고 있습니다. 고치려면 guard를 **join 전에** 놓습니다.
+
+    ```rust
+    *total.lock().unwrap() += 1;                 // 이 문장에서 잠그고 푼다
+    println!("main added");
+
+    let worker = thread::spawn(move || {
+        *worker_total.lock().unwrap() += 1;
+        println!("worker added");
+    });
+
+    worker.join().unwrap();
+    println!("total {}", *total.lock().unwrap());   // 다시 잠가서 읽는다
+    ```
+
+    이제 `main added`, `worker added`, `total 2`를 출력하고 끝납니다.
+
+    리뷰에서 찾는 방법은 한 가지입니다. **guard가 변수에 담긴 곳을 찾고, 그 변수의 scope 안에 "기다리는 호출"이 있는지 봅니다.**
+
+    | guard의 scope 안에 있는 것 | 위험 |
+    |---|---|
+    | `handle.join()` | 그 thread가 같은 lock을 필요로 하면 돌아오지 않는다 |
+    | `rx.recv()` | 보내는 쪽이 같은 lock을 필요로 하면 돌아오지 않는다 |
+    | 다른 `Mutex`의 `lock()` | 다른 thread가 반대 순서로 잠그면 돌아오지 않는다 |
+    | 같은 `Mutex`의 `lock()`을 부르는 함수 | 돌아오지 않는다(앞 lesson) |
+
+    이 문제처럼 항상 멈추는 deadlock은 테스트에서 바로 드러나므로 오히려 다루기 쉽습니다. 어려운 것은 **타이밍이 맞을 때만** 멈추는 것입니다. 그런 코드는 테스트를 수백 번 통과하고 운영 중에 한 번 멈춥니다. 그래서 실행해 보는 것보다 guard의 scope를 읽는 것이 더 믿을 만한 검사입니다.
+  en: |-
+    | What it leaves | Value |
+    |---|---|
+    | stdout | `main added` |
+    | stderr | nothing |
+    | Does it end | **It never ends** |
+
+    | Line | Thread | What happens |
+    |---|---|---|
+    | 8 | main | locks `total` and puts the guard in `guard` |
+    | 9–10 | main | adds 1 and prints `main added` |
+    | 12 | main | creates the worker |
+    | 13 | worker | calls `lock()`. It is locked, so it waits |
+    | 17 | main | calls `join()`. It waits for the worker to end |
+
+    It is stuck here.
+
+    | Who | Waits for what | When does that happen |
+    |---|---|---|
+    | worker | the lock to be released | when `guard` goes away. Line 19, the end of `main` |
+    | main | the worker to end | after the worker gets the lock and finishes lines 13–14 |
+
+    `main` lets go of `guard` only after passing line 17, the worker ends only once `guard` is let go, and `main` passes line 17 only when the worker ends. Each waits for the other. It is a **deadlock**.
+
+    This result does not depend on the order in which the threads run. Whether the worker runs right after line 12 or after `main` has entered `join()`, the worker stops at line 13, because `guard` is alive from line 8 to line 19.
+
+    **The compiler says nothing.** All the types are right. `Arc<Mutex<i32>>` may be used from several threads, the guard is a local variable of `main`, and `join()` takes a handle. What Rust's type system rules out is the data race, that is, "reaching the value at the same time without a lock". "Who is waiting for whom" does not appear in the types. The compiler caught the earlier problems of this lesson, but this one has to be caught by a person reading.
+
+    The cause is on line 18. To use `*guard` after the `join`, the guard is held all the way. To fix it, let go of the guard **before the join.**
+
+    ```rust
+    *total.lock().unwrap() += 1;                 // locks and unlocks in this statement
+    println!("main added");
+
+    let worker = thread::spawn(move || {
+        *worker_total.lock().unwrap() += 1;
+        println!("worker added");
+    });
+
+    worker.join().unwrap();
+    println!("total {}", *total.lock().unwrap());   // locks again to read
+    ```
+
+    Now it prints `main added`, `worker added` and `total 2`, and ends.
+
+    There is one way to find this in a review. **Find where a guard is put in a variable, and look at whether there is a "call that waits" inside the scope of that variable.**
+
+    | Inside the scope of the guard | Danger |
+    |---|---|
+    | `handle.join()` | does not return if that thread needs the same lock |
+    | `rx.recv()` | does not return if the sender needs the same lock |
+    | a `lock()` of another `Mutex` | does not return if another thread locks in the opposite order |
+    | a function that calls `lock()` on the same `Mutex` | does not return (previous lesson) |
+
+    A deadlock that always gets stuck, like this one, shows up at once in a test, which makes it the easy kind. The hard kind gets stuck **only when the timing is right.** Such code passes its tests hundreds of times and gets stuck once in production. That is why reading the scopes of guards is a more reliable check than running the code.

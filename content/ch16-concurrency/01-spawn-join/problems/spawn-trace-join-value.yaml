@@ -1,0 +1,117 @@
+id: spawn-trace-join-value
+kind: trace
+title:
+  ko: join이 돌려주는 값
+  en: The value join returns
+prompt:
+  ko: |-
+    thread 세 개가 각각 값을 하나씩 돌려줍니다. `slow`는 0.2초를 쉬고 돌려주고, 나머지 둘은 바로 돌려줍니다. 출력을 예측하세요.
+  en: |-
+    Three threads each return one value. `slow` sleeps for 0.2 seconds before returning, and the other two return at once. Predict the output.
+notes:
+  ko: |-
+    - closure의 마지막 식이 그 thread가 돌려주는 값입니다. `|| "fast"`는 `"fast"`를 돌려줍니다.
+    - `(1..=10).sum::<u32>()`는 1부터 10까지 더한 `55`입니다.
+  en: |-
+    - The last expression of the closure is the value that thread returns. `|| "fast"` returns `"fast"`.
+    - `(1..=10).sum::<u32>()` is 1 through 10 added up, `55`.
+code: |
+  use std::thread;
+  use std::time::Duration;
+
+  fn main() {
+      let slow = thread::spawn(|| {
+          thread::sleep(Duration::from_millis(200));
+          "slow"
+      });
+      let fast = thread::spawn(|| "fast");
+      let sum = thread::spawn(|| (1..=10).sum::<u32>());
+
+      println!("spawned");
+      println!("{}", slow.join().unwrap());
+      println!("{}", fast.join().unwrap());
+      println!("{}", sum.join().unwrap() + 1);
+  }
+expect:
+  stdout: |
+    spawned
+    slow
+    fast
+    56
+explain:
+  ko: |-
+    ```text
+    spawned
+    slow
+    fast
+    56
+    ```
+
+    `fast`와 `sum`은 `slow`보다 훨씬 먼저 끝납니다. 그래도 출력은 `slow`가 먼저입니다. **출력하는 것은 main이고, main은 `join`을 부른 순서대로 값을 받기 때문입니다.**
+
+    | 줄 | main thread | 그동안 다른 thread |
+    |---|---|---|
+    | 5~10 | 세 thread를 만든다. 기다리지 않는다 | 셋 다 돌기 시작한다 |
+    | 12 | `spawned` 출력 | `fast`와 `sum`은 이미 끝났거나 곧 끝난다 |
+    | 13 | `slow.join()`에서 약 0.2초 멈춘다 | `slow`가 자고 있다 |
+    | 13 | `"slow"`를 받아 출력한다 | |
+    | 14 | `fast.join()`은 바로 돌아온다. 값이 handle에서 기다리고 있었다 | |
+    | 15 | `sum.join()`도 바로 돌아온다. `55 + 1` | |
+
+    세 가지를 읽을 수 있습니다.
+
+    **끝난 순서와 받는 순서는 다르다.** 먼저 끝난 thread의 값은 사라지지 않고 `JoinHandle` 안에 보관됩니다. `join()`은 "끝날 때까지 기다린 뒤 값을 꺼내는" 호출이고, 이미 끝났으면 기다리지 않고 꺼내기만 합니다.
+
+    **`JoinHandle<T>`의 `T`는 closure의 반환 타입이다.** `slow`와 `fast`는 `JoinHandle<&str>`, `sum`은 `JoinHandle<u32>`입니다. `join()`은 `Result<T, _>`를 돌려주고, `unwrap()`으로 `T`를 꺼내 보통의 값처럼 씁니다. 15번 줄처럼 계산에 바로 쓸 수 있습니다.
+
+    **걸린 시간은 합이 아니다.** 세 thread가 동시에 돌았으므로 전체는 약 0.2초입니다. 가장 오래 걸린 일의 시간입니다.
+
+    이 모양은 결과의 순서를 고정하는 기본 방법입니다. thread 안에서 `println!`했다면 `fast`가 먼저 나왔을 것이고, 일이 비슷하게 걸리는 경우에는 순서가 실행마다 달라졌을 것입니다. 값을 돌려받아 main에서 출력하면 순서는 코드에 적힌 그대로입니다.
+
+    thread가 여러 개일 때는 handle을 `Vec`에 모읍니다.
+
+    ```rust
+    let handles: Vec<_> = (1..=3).map(|n| thread::spawn(move || n * 10)).collect();
+    let values: Vec<u32> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+    // values는 항상 [10, 20, 30]
+    ```
+
+    closure 앞의 `move`는 다음 lesson에서 다룹니다.
+  en: |-
+    ```text
+    spawned
+    slow
+    fast
+    56
+    ```
+
+    `fast` and `sum` finish long before `slow`. Even so, `slow` is printed first. **It is main that prints, and main receives the values in the order it calls `join`.**
+
+    | Line | main thread | The other threads meanwhile |
+    |---|---|---|
+    | 5–10 | makes three threads, waits for none | all three start running |
+    | 12 | prints `spawned` | `fast` and `sum` are done or about to be |
+    | 13 | stops in `slow.join()` for about 0.2 s | `slow` is sleeping |
+    | 13 | receives `"slow"` and prints it | |
+    | 14 | `fast.join()` returns at once. The value was waiting in the handle | |
+    | 15 | `sum.join()` returns at once too. `55 + 1` | |
+
+    Three things can be read from this.
+
+    **The order of finishing and the order of receiving are different.** The value of a thread that finished early is not lost; it is kept inside the `JoinHandle`. `join()` is the call that "waits for the end and then takes the value out", and if the thread has already ended it only takes the value out.
+
+    **The `T` of `JoinHandle<T>` is the closure's return type.** `slow` and `fast` are `JoinHandle<&str>`, and `sum` is `JoinHandle<u32>`. `join()` returns a `Result<T, _>`, and `unwrap()` takes out the `T`, which is used like any value. It can go straight into a calculation, as on line 15.
+
+    **The time taken is not the sum.** The three threads ran at the same time, so the whole takes about 0.2 seconds: the time of the longest piece of work.
+
+    This shape is the basic way to fix the order of results. Had the threads done the `println!` themselves, `fast` would have come first, and with work of similar length the order would differ from run to run. With the values returned and printed in main, the order is exactly what the code says.
+
+    With many threads, the handles go into a `Vec`.
+
+    ```rust
+    let handles: Vec<_> = (1..=3).map(|n| thread::spawn(move || n * 10)).collect();
+    let values: Vec<u32> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+    // values is always [10, 20, 30]
+    ```
+
+    The `move` in front of the closure is the subject of the next lesson.

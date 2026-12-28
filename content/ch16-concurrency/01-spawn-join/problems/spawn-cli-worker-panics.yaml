@@ -1,0 +1,141 @@
+id: spawn-cli-worker-panics
+kind: cli
+title:
+  ko: worker가 panic했을 때
+  en: When the worker panics
+prompt:
+  ko: |-
+    새 thread는 빈 `Vec`의 첫 원소를 읽으려 합니다. main은 `join()`의 결과를 `match`로 받습니다. 이 프로그램은 **경고 없이 컴파일됩니다.** 인자 없이 실행했을 때의 결과를 예측하세요.
+  en: |-
+    The new thread tries to read the first element of an empty `Vec`. main takes the result of `join()` with a `match`. This program **compiles with no warning.** Predict the results of running it with no arguments.
+code: |
+  use std::thread;
+
+  fn main() {
+      let handle = thread::spawn(|| {
+          let items: Vec<u32> = Vec::new();
+          items[0]
+      });
+
+      match handle.join() {
+          Ok(value) => println!("value {value}"),
+          Err(_) => println!("worker failed"),
+      }
+      println!("main done");
+  }
+run:
+  args: []
+expect:
+  stdout: |
+    worker failed
+    main done
+  stderr: panic
+  ends: true
+  exit: 0
+explain:
+  ko: |-
+    | 남기는 것 | 값 |
+    |---|---|
+    | stdout | `worker failed`, `main done` |
+    | stderr | panic 메시지 |
+    | 끝나는가 | 끝난다 |
+    | exit code | `0` |
+
+    ```text
+    thread '<unnamed>' panicked at src/main.rs:6:14:
+    index out of bounds: the len is 0 but the index is 0
+    ```
+
+    **panic 메시지가 찍혔는데 exit code는 `0`입니다.** 9장에서는 panic이면 exit code가 `101`이었습니다. 그것은 main thread가 panic했을 때의 이야기입니다.
+
+    | 줄 | 일어나는 일 |
+    |---|---|
+    | 6 | 새 thread가 panic한다. 메시지가 stderr에 찍히고 **그 thread만** 끝난다 |
+    | 9 | `join()`이 `Err`를 돌려준다. main thread는 멀쩡하다 |
+    | 11 | `worker failed` 출력 |
+    | 13 | `main done` 출력. `main`이 정상으로 돌아온다 |
+
+    메시지의 `thread '<unnamed>'`가 어느 thread에서 났는지를 알려 줍니다. main thread였다면 `thread 'main'`입니다.
+
+    프로세스의 exit code는 `main`이 어떻게 끝났는지로 정해집니다. 여기서 `main`은 `Err`를 받아 한 줄 출력하고 끝까지 갔습니다. 그래서 `0`입니다. **stderr에 panic이 찍혔다는 것과 프로그램이 실패로 끝났다는 것은 다른 사실입니다.**
+
+    9번 줄을 흔히 쓰는 `handle.join().unwrap()`으로 바꾸면 결과가 달라집니다.
+
+    ```rust
+    let value = handle.join().unwrap();
+    println!("value {value}");
+    println!("main done");
+    ```
+
+    ```text
+    thread 'main' panicked at src/main.rs:9:31:
+    called `Result::unwrap()` on an `Err` value: Any { .. }
+    ```
+
+    이번에는 worker의 panic 메시지에 이어 main의 panic 메시지가 하나 더 찍히고, stdout에는 아무것도 없고, exit code는 `101`입니다. `unwrap()`이 worker의 실패를 main의 실패로 옮긴 것입니다.
+
+    | 9번 줄 | stdout | stderr | exit code |
+    |---|---|---|---|
+    | `match handle.join()` | 두 줄 | panic 메시지 하나 | `0` |
+    | `handle.join().unwrap()` | 없음 | panic 메시지 둘 | `101` |
+    | join하지 않는다 | 정해지지 않는다 | 찍힐 수도, 안 찍힐 수도 있다 | `0` |
+
+    어느 쪽이 맞는지는 프로그램에 달려 있습니다.
+
+    - worker의 결과가 없으면 계속할 수 없는 프로그램은 `unwrap()`이나 `expect("...")`로 함께 죽는 편이 낫습니다.
+    - 일 여러 개 중 하나가 실패해도 나머지를 끝내야 하는 프로그램은 `Err`를 받아 기록하고 계속합니다. 다만 그렇게 계속했다면 **exit code를 직접 정해야 합니다.** 이 코드는 worker가 실패했는데도 `0`으로 끝나므로, 이 프로그램을 부른 script는 성공으로 봅니다. 12장의 `std::process::exit(1)`이 필요한 자리입니다.
+
+    `Err` 안에 든 것은 panic에 넘긴 값(`Box<dyn Any + Send>`)입니다. 에러 타입이 아니므로 `?`로 넘기기 어렵고, 보통은 `Err(_)`로 "실패했다"는 사실만 씁니다. worker가 실패의 이유를 알려 주어야 한다면 panic하지 말고 closure가 `Result`를 돌려주게 합니다. 그러면 `join()`의 결과는 `Result<Result<T, E>, _>`가 되고, 바깥은 panic 여부를, 안쪽은 일의 성공 여부를 말합니다.
+  en: |-
+    | What it leaves | Value |
+    |---|---|
+    | stdout | `worker failed`, `main done` |
+    | stderr | a panic message |
+    | Does it end | It ends |
+    | exit code | `0` |
+
+    ```text
+    thread '<unnamed>' panicked at src/main.rs:6:14:
+    index out of bounds: the len is 0 but the index is 0
+    ```
+
+    **A panic message was printed, and the exit code is `0`.** In chapter 9 a panic meant exit code `101`. That was about the main thread panicking.
+
+    | Line | What happens |
+    |---|---|
+    | 6 | the new thread panics. The message goes to stderr and **only that thread** ends |
+    | 9 | `join()` returns an `Err`. The main thread is fine |
+    | 11 | prints `worker failed` |
+    | 13 | prints `main done`. `main` returns normally |
+
+    The `thread '<unnamed>'` in the message tells you which thread it was. For the main thread it would say `thread 'main'`.
+
+    The exit code of the process is decided by how `main` ended. Here `main` received the `Err`, printed a line and went on to the end. So it is `0`. **That a panic was printed to stderr and that the program ended in failure are two different facts.**
+
+    Change line 9 to the common `handle.join().unwrap()` and the result is different.
+
+    ```rust
+    let value = handle.join().unwrap();
+    println!("value {value}");
+    println!("main done");
+    ```
+
+    ```text
+    thread 'main' panicked at src/main.rs:9:31:
+    called `Result::unwrap()` on an `Err` value: Any { .. }
+    ```
+
+    This time the worker's panic message is followed by one more from main, nothing goes to stdout, and the exit code is `101`. The `unwrap()` moved the worker's failure over to main.
+
+    | Line 9 | stdout | stderr | exit code |
+    |---|---|---|---|
+    | `match handle.join()` | two lines | one panic message | `0` |
+    | `handle.join().unwrap()` | nothing | two panic messages | `101` |
+    | never joined | not fixed | may or may not be printed | `0` |
+
+    Which one is right depends on the program.
+
+    - A program that cannot go on without the worker's result is better off dying with it, through `unwrap()` or `expect("...")`.
+    - A program that has to finish the rest when one of several pieces of work fails receives the `Err`, records it and goes on. But having gone on, **it has to decide the exit code itself.** This code ends with `0` although the worker failed, so a script that called this program sees a success. This is the place for the `std::process::exit(1)` of chapter 12.
+
+    What is inside the `Err` is the value given to the panic (`Box<dyn Any + Send>`). It is not an error type, so it is awkward to pass on with `?`, and usually only the fact "it failed" is used, as `Err(_)`. If the worker has to say why it failed, do not panic; make the closure return a `Result`. Then the result of `join()` is a `Result<Result<T, E>, _>`: the outer one says whether there was a panic, the inner one whether the work succeeded.

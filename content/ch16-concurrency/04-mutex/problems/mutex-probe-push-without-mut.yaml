@@ -1,0 +1,88 @@
+id: mutex-probe-push-without-mut
+kind: compile
+title:
+  ko: mut가 아닌 Mutex에 넣기
+  en: Pushing into a Mutex that is not mut
+prompt:
+  ko: |-
+    `Mutex<T>`는 값을 안에 넣고, `lock()`으로 잠근 뒤에만 그 값을 쓰게 하는 타입입니다. `scores`는 `mut`로 선언되지 않았는데, 6번 줄이 안의 `Vec`에 값을 넣습니다. 이 코드는 컴파일될까요?
+  en: |-
+    `Mutex<T>` is a type that holds a value inside and lets it be used only after locking it with `lock()`. `scores` is not declared `mut`, and line 6 pushes a value into the `Vec` inside. Does this code compile?
+notes:
+  ko: |-
+    - `scores.lock()`은 `Result`를 돌려주고, `unwrap()`으로 꺼낸 값을 통해 안의 `Vec`을 씁니다.
+  en: |-
+    - `scores.lock()` returns a `Result`, and the value taken out with `unwrap()` gives access to the `Vec` inside.
+code: |
+  use std::sync::Mutex;
+
+  fn main() {
+      let scores = Mutex::new(vec![1, 2]);
+
+      scores.lock().unwrap().push(3);
+
+      println!("{:?}", scores.lock().unwrap());
+  }
+expect:
+  compiles: true
+  stdout: |
+    [1, 2, 3]
+explain:
+  ko: |-
+    컴파일됩니다.
+
+    ```text
+    [1, 2, 3]
+    ```
+
+    `scores`가 `mut`가 아닌데도 안의 `Vec`이 바뀝니다. 15.5의 `RefCell`과 같은 일입니다. `lock`의 signature는 `fn lock(&self) -> LockResult<MutexGuard<'_, T>>`이고, **`&self`만으로 안의 값을 바꿀 수 있는 guard를 내줍니다.** `Mutex`도 interior mutability를 가진 타입입니다.
+
+    | 6번 줄의 조각 | 타입 | 하는 일 |
+    |---|---|---|
+    | `scores.lock()` | `LockResult<MutexGuard<Vec<i32>>>` | 잠근다. 이미 잠겨 있으면 기다린다 |
+    | `.unwrap()` | `MutexGuard<Vec<i32>>` | guard를 꺼낸다 |
+    | `.push(3)` | | guard를 통해 `Vec`에 닿는다(`DerefMut`) |
+    | `;` | | 문장이 끝나며 guard가 사라진다. **잠금이 풀린다** |
+
+    guard는 변수에 담기지 않았으므로 그 문장 안에서만 삽니다. 6번 줄이 끝나면 잠금이 풀려 있고, 그래서 8번 줄의 `lock()`이 기다리지 않고 바로 성공합니다. 8번 줄에서 `{:?}`로 출력한 것은 guard이고, guard는 안의 값처럼 출력됩니다.
+
+    **왜 `&self`로 충분하게 만들었는가.** `Mutex`의 목적은 여러 thread가 같은 값을 쓰게 하는 것입니다. 여러 thread가 같은 것을 가리키려면 `&`로 공유할 수밖에 없습니다(`&mut`는 하나뿐이므로). 그래서 `&Mutex<T>`만 갖고도 안의 값을 바꿀 수 있어야 합니다. 대신 `lock()`이 "한 번에 하나"를 실행 중에 보장합니다.
+
+    | | 규칙을 지키게 하는 것 | 어기려 하면 |
+    |---|---|---|
+    | `&mut T` | 컴파일러 | 컴파일 에러 |
+    | `RefCell<T>` | 실행 중의 count | panic |
+    | `Mutex<T>` | 실행 중의 lock | 앞사람이 끝날 때까지 기다린다 |
+
+    세 경우 모두 지키는 규칙은 하나입니다. **바꾸는 쪽은 한 번에 하나.**
+
+    리뷰에서 이 사실은 signature를 읽는 방법을 바꿉니다. 4장에서는 `&T`를 받는 함수는 값을 바꾸지 못한다고 믿을 수 있었습니다. 그 `T` 안에 `Mutex`(또는 `RefCell`, atomic)가 있으면 그렇지 않습니다. `fn record(stats: &Stats)`가 `stats` 안의 `Mutex<Vec<u32>>`에 값을 넣을 수 있습니다. 타입 안에 interior mutability가 있는지를 먼저 봅니다.
+  en: |-
+    It compiles.
+
+    ```text
+    [1, 2, 3]
+    ```
+
+    `scores` is not `mut`, and the `Vec` inside changes all the same. It is the same thing as the `RefCell` of 15.5. The signature of `lock` is `fn lock(&self) -> LockResult<MutexGuard<'_, T>>`, and **with only `&self` it gives out a guard through which the value inside can be changed.** `Mutex` too is a type with interior mutability.
+
+    | Piece of line 6 | Type | What it does |
+    |---|---|---|
+    | `scores.lock()` | `LockResult<MutexGuard<Vec<i32>>>` | Locks. If it is already locked, waits |
+    | `.unwrap()` | `MutexGuard<Vec<i32>>` | Takes out the guard |
+    | `.push(3)` | | Reaches the `Vec` through the guard (`DerefMut`) |
+    | `;` | | The statement ends and the guard goes away. **The lock is released** |
+
+    The guard was not put in a variable, so it lives only within that statement. When line 6 is over the lock is released, which is why the `lock()` on line 8 succeeds at once without waiting. What line 8 prints with `{:?}` is the guard, and a guard prints like the value inside.
+
+    **Why `&self` was made to be enough.** The purpose of a `Mutex` is to let several threads use the same value. For several threads to point at the same thing there is no way but sharing by `&` (there is only one `&mut`). So it has to be possible to change the value inside with nothing but a `&Mutex<T>`. In exchange, `lock()` guarantees "one at a time" while the program runs.
+
+    | | What enforces the rule | On trying to break it |
+    |---|---|---|
+    | `&mut T` | the compiler | a compile error |
+    | `RefCell<T>` | a count at run time | a panic |
+    | `Mutex<T>` | a lock at run time | waiting until the one in front is done |
+
+    In all three cases the rule enforced is one and the same. **One writer at a time.**
+
+    In a review this fact changes how a signature is read. In chapter 4 you could trust that a function taking `&T` cannot change the value. With a `Mutex` (or a `RefCell`, or an atomic) inside that `T`, that no longer holds. `fn record(stats: &Stats)` can push into a `Mutex<Vec<u32>>` inside `stats`. Look first at whether the type has interior mutability in it.

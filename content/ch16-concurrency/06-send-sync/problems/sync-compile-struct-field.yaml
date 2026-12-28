@@ -1,0 +1,147 @@
+id: sync-compile-struct-field
+kind: compile
+title:
+  ko: Rc field가 하나 있는 struct
+  en: A struct with one Rc field
+prompt:
+  ko: |-
+    `Job`은 직접 만든 struct입니다. `Send`에 대해서는 아무것도 적지 않았습니다. field 중 하나인 `label`은 `Rc<String>`이고, 이 프로그램에서 그 `Rc`의 소유자는 `job` 하나뿐입니다. `main`은 `job`을 `move`로 worker thread에 통째로 넘깁니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `Job` is a struct written here. Nothing is written about `Send`. One of its fields, `label`, is an `Rc<String>`, and in this program `job` is the only owner of that `Rc`. `main` hands `job` whole to the worker thread with `move`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::rc::Rc;
+  use std::thread;
+
+  struct Job {
+      id: u32,
+      label: Rc<String>,
+  }
+
+  impl Job {
+      fn describe(&self) -> String {
+          format!("job {} {}", self.id, self.label)
+      }
+  }
+
+  fn main() {
+      let job = Job { id: 7, label: Rc::new(String::from("resize")) };
+
+      let worker = thread::spawn(move || {
+          println!("{}", job.describe());
+      });
+
+      worker.join().unwrap();
+  }
+expect:
+  compiles: false
+  error: E0277
+  line: 18
+explain:
+  ko: |-
+    컴파일되지 않습니다. 18번 줄에서 `E0277`입니다.
+
+    ```text
+    error[E0277]: `Rc<String>` cannot be sent between threads safely
+    ```
+
+    에러의 첫 줄은 `Job`이 아니라 `Rc<String>`을 말합니다. 그 아래의 `note`들이 길을 보여 줍니다.
+
+    ```text
+    note: required because it appears within the type `Job`
+    ```
+
+    ```text
+    note: required because it's used within this closure
+    ```
+
+    ```text
+    note: required by a bound in `spawn`
+    ```
+
+    아래에서 위로 읽습니다.
+
+    | 단계 | 요구 |
+    |---|---|
+    | `spawn` | closure가 `Send`여야 한다 |
+    | closure | capture한 `job: Job`이 `Send`여야 한다 |
+    | `Job` | 모든 field가 `Send`여야 한다 |
+    | `label: Rc<String>` | `Send`가 아니다 |
+
+    **`Send`는 자동으로 정해집니다.** `Job`에 `impl Send`를 쓴 적이 없지만, 컴파일러는 struct의 field를 보고 판단합니다. field가 모두 `Send`면 struct도 `Send`이고, 하나라도 아니면 struct도 아닙니다. `id: u32`는 `Send`이지만 `label` 하나 때문에 `Job` 전체가 `Send`를 잃습니다.
+
+    **"소유자가 `job` 하나뿐"이라는 것은 사실이지만 근거가 되지 못합니다.** `Rc<String>`이라는 타입은 "같은 count를 가리키는 다른 `Rc`가 어딘가에 있을 수 있다"고 말합니다. `Rc::clone`을 부른 적이 있는지는 타입에 나타나지 않습니다. 이 프로그램에서 16번 줄 다음에 `let keep = Rc::clone(&job.label);` 한 줄을 넣으면 타입은 그대로인데, 두 thread가 같은 count를 lock 없이 바꾸게 됩니다. 컴파일러는 그 둘을 타입으로 구분할 수 없으므로 둘 다 막습니다.
+
+    고치는 방법은 `label`이 왜 `Rc`였는지에 달려 있습니다.
+
+    | `label`이 `Rc`인 이유 | 바꿀 타입 |
+    |---|---|
+    | 같은 문자열을 여러 `Job`이 함께 가져야 한다 | `Arc<String>` |
+    | 특별한 이유가 없었다 | `String` |
+
+    둘 다 `job 7 resize`를 출력합니다. `Arc<String>`과 `String`은 `Send`이므로 `Job`도 자동으로 `Send`가 됩니다. `Job`에 쓸 것은 여전히 없습니다.
+
+    하나 더 볼 것이 있습니다. 이 closure는 `job.describe()`를 부르므로 `job`을 **통째로** capture합니다. closure가 `job.id`만 썼다면 결과가 달랐을 것입니다.
+
+    ```rust
+    let worker = thread::spawn(move || {
+        println!("job {}", job.id);      // 컴파일된다
+    });
+    ```
+
+    closure는 쓰는 field만 capture합니다. 이 closure가 가져가는 것은 `u32` 하나이고, `Rc`는 `main`에 남습니다. `Job`이 `Send`가 아니라는 사실은 `Job`을 넘기려 할 때만 문제가 됩니다.
+
+    리뷰에서 이 규칙이 뜻하는 것은 **field 하나의 변경이 멀리 퍼진다**는 점입니다. 누군가 `Job`에 `Rc` field를 더하면, `Job`을 담은 struct, 그 struct를 담은 `Vec`, 그것을 capture하는 closure가 모두 `Send`를 잃습니다. 에러는 `Job`의 정의가 아니라 멀리 있는 `spawn` 호출에서 납니다. 그럴 때 첫 줄의 타입(`Rc<String>`)과 "appears within the type" `note`를 따라가면 원인이 된 field를 찾을 수 있습니다.
+  en: |-
+    It does not compile. `E0277` on line 18.
+
+    ```text
+    error[E0277]: `Rc<String>` cannot be sent between threads safely
+    ```
+
+    The first line of the error talks about `Rc<String>`, not `Job`. The `note`s below it show the way.
+
+    ```text
+    note: required because it appears within the type `Job`
+    ```
+
+    ```text
+    note: required because it's used within this closure
+    ```
+
+    ```text
+    note: required by a bound in `spawn`
+    ```
+
+    Read from the bottom up.
+
+    | Step | Requirement |
+    |---|---|
+    | `spawn` | the closure has to be `Send` |
+    | the closure | the captured `job: Job` has to be `Send` |
+    | `Job` | every field has to be `Send` |
+    | `label: Rc<String>` | is not `Send` |
+
+    **`Send` is decided automatically.** No `impl Send` was ever written for `Job`, but the compiler judges by the fields of the struct. If all the fields are `Send` the struct is `Send`, and if even one is not, the struct is not. `id: u32` is `Send`, but because of `label` alone the whole of `Job` loses `Send`.
+
+    **"`job` is the only owner" is true, but it does not count as grounds.** The type `Rc<String>` says "there may be another `Rc` somewhere pointing at the same count". Whether `Rc::clone` was ever called does not appear in the type. Put the one line `let keep = Rc::clone(&job.label);` after line 16 of this program and the types are the same, yet two threads would change the same count with no lock. The compiler cannot tell the two apart by type, so it rules out both.
+
+    The fix depends on why `label` was an `Rc`.
+
+    | Why `label` is an `Rc` | Type to change to |
+    |---|---|
+    | Several `Job`s have to hold the same string together | `Arc<String>` |
+    | No particular reason | `String` |
+
+    Both print `job 7 resize`. `Arc<String>` and `String` are `Send`, so `Job` becomes `Send` automatically. There is still nothing to write on `Job`.
+
+    One more thing to look at. This closure calls `job.describe()`, so it captures `job` **whole**. Had the closure used only `job.id`, the result would have been different.
+
+    ```rust
+    let worker = thread::spawn(move || {
+        println!("job {}", job.id);      // compiles
+    });
+    ```
+
+    A closure captures only the fields it uses. What this closure takes is a single `u32`, and the `Rc` stays in `main`. That `Job` is not `Send` matters only when a `Job` is being handed over.
+
+    What this rule means in a review is **that a change to one field spreads far.** If someone adds an `Rc` field to `Job`, the struct containing a `Job`, the `Vec` containing that struct and the closure capturing it all lose `Send`. The error appears not at the definition of `Job` but at a `spawn` call far away. When that happens, following the type on the first line (`Rc<String>`) and the "appears within the type" `note`s leads to the field that is the cause.

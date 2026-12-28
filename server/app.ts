@@ -58,7 +58,8 @@ const AnswerSchema = z.discriminatedUnion('kind', [
     kind: z.literal('cli'),
     stdout: z.string().max(10_000),
     stderr: z.enum(['none', 'message', 'panic']),
-    exit: z.number().int().min(0).max(255),
+    /** `null`: the program never ends. */
+    exit: z.number().int().min(0).max(255).nullable(),
     reason: z.string().max(4_000).optional(),
   }),
   z.object({

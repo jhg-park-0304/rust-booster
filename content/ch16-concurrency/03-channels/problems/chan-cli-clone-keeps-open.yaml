@@ -1,0 +1,126 @@
+id: chan-cli-clone-keeps-open
+kind: cli
+title:
+  ko: clone을 넘긴 channel
+  en: A channel whose clone was handed over
+prompt:
+  ko: |-
+    이번에는 `tx`를 그대로 넘기지 않고 `tx.clone()`인 `worker_tx`를 thread에 넘깁니다. 나머지는 앞의 warm-up 코드와 같습니다. 이 프로그램은 **경고 없이 컴파일됩니다.** 인자 없이 실행했을 때의 결과를 예측하세요.
+
+    프로그램이 끝나지 않는다고 예측한다면 "끝나지 않는다"를 고르고, stdout과 stderr에는 **멈추기 전까지** 나오는 내용을 적으세요.
+  en: |-
+    This time the thread is given `worker_tx`, a `tx.clone()`, and not `tx` itself. The rest is the same as the earlier warm-up code. This program **compiles with no warning.** Predict the results of running it with no arguments.
+
+    If you predict that the program never ends, choose "It never ends", and give for stdout and stderr what comes out **before it gets stuck.**
+code: |
+  use std::sync::mpsc;
+  use std::thread;
+
+  fn main() {
+      let (tx, rx) = mpsc::channel();
+      let worker_tx = tx.clone();
+
+      let worker = thread::spawn(move || {
+          for n in 1..=3 {
+              worker_tx.send(n * 10).unwrap();
+          }
+      });
+
+      for value in rx {
+          println!("got {value}");
+      }
+      worker.join().unwrap();
+      println!("done");
+  }
+run:
+  args: []
+expect:
+  stdout: |
+    got 10
+    got 20
+    got 30
+  stderr: none
+  ends: false
+explain:
+  ko: |-
+    | 남기는 것 | 값 |
+    |---|---|
+    | stdout | `got 10`, `got 20`, `got 30` |
+    | stderr | 없음 |
+    | 끝나는가 | **끝나지 않는다** |
+    | exit code | 없음 |
+
+    세 줄을 출력한 뒤 프로그램이 멈춰 있습니다. `done`은 나오지 않고, 에러도 panic도 없습니다. CPU도 쓰지 않습니다. 그냥 기다리고 있습니다.
+
+    | 시점 | 살아 있는 `Sender` | `main`의 loop |
+    |---|---|---|
+    | 6번 줄 뒤 | `tx`, `worker_tx` | |
+    | worker가 보내는 중 | `tx`, `worker_tx` | 세 값을 받아 출력한다 |
+    | worker가 끝남 | `tx` | `worker_tx`가 drop되었다 |
+    | 그 뒤 | **`tx`** | 다음 값을 기다린다. 영원히 |
+
+    `for value in rx`는 `Sender`가 **하나도** 남지 않아야 끝납니다. `worker_tx`는 thread와 함께 사라졌지만, 원본 `tx`가 `main`에 살아 있습니다. channel이 보기에는 "아직 보낼 수 있는 쪽이 있다"이므로 닫히지 않습니다.
+
+    `tx`는 5번 줄에서 만들어져 6번 줄에서 clone될 때 한 번 쓰인 뒤로는 아무 일도 하지 않습니다. 그래도 변수로 살아 있고, `main`의 끝에서야 drop됩니다. 그런데 `main`은 14번 줄에서 멈춰 있으므로 끝에 도달하지 못합니다. **`tx`가 drop되기를 기다리는 loop가 `tx`의 drop을 막고 있습니다.**
+
+    고치는 방법은 loop 전에 원본을 버리는 것입니다.
+
+    ```rust
+    let worker_tx = tx.clone();
+    drop(tx);
+    ```
+
+    또는 clone을 만들지 않고 `tx`를 그대로 thread에 넘깁니다. warm-up 코드가 그 모양이었습니다. clone이 필요한 것은 보내는 thread가 둘 이상일 때이고, 그때는 thread마다 clone을 주고 **원본을 `drop`합니다.**
+
+    **컴파일러가 왜 잡지 못하는가.** 타입으로 보면 잘못된 것이 없습니다. `tx`는 유효한 `Sender`이고, 쓰지 않는 변수도 아닙니다(6번 줄에서 썼습니다). "이 `Sender`로는 더 보내지 않을 것이다"는 프로그램의 의도이고, 타입에 나타나지 않습니다. `Rc`의 cycle(15.6)과 같은 종류의 문제입니다. 메모리는 안전하지만 프로그램은 원하는 대로 동작하지 않습니다.
+
+    **리뷰에서 찾는 방법.** 받는 loop(`for ... in rx`, `while let Ok(..) = rx.recv()`)를 보면 그 자리에서 `Sender`를 셉니다.
+
+    1. `mpsc::channel()`이 만든 원본 하나.
+    2. `clone()`을 부른 곳마다 하나.
+    3. 각각이 어디서 drop되는지: thread로 move되어 thread가 끝날 때, `drop(tx)`, 또는 scope의 끝.
+
+    받는 loop가 시작될 때 그 loop와 **같은 thread에 살아 있는 `Sender`가** 있으면 끝나지 않는 프로그램입니다.
+
+    이 버그는 테스트에서 "테스트가 timeout으로 실패한다"로, 운영에서는 "종료 신호를 보내도 프로세스가 내려가지 않는다"로 보입니다.
+  en: |-
+    | What it leaves | Value |
+    |---|---|
+    | stdout | `got 10`, `got 20`, `got 30` |
+    | stderr | nothing |
+    | Does it end | **It never ends** |
+    | exit code | none |
+
+    After printing three lines the program sits there. `done` does not appear, and there is no error and no panic. It uses no CPU either. It is simply waiting.
+
+    | Moment | Live `Sender`s | `main`'s loop |
+    |---|---|---|
+    | after line 6 | `tx`, `worker_tx` | |
+    | while the worker sends | `tx`, `worker_tx` | receives the three values and prints them |
+    | the worker has ended | `tx` | `worker_tx` was dropped |
+    | after that | **`tx`** | waits for the next value. Forever |
+
+    `for value in rx` ends only when **not one** `Sender` is left. `worker_tx` went away with the thread, but the original `tx` is alive in `main`. As the channel sees it, "someone can still send", so it does not close.
+
+    `tx` is made on line 5, used once on line 6 to be cloned, and does nothing after that. It is still alive as a variable, and is dropped only at the end of `main`. But `main` is stuck on line 14, so it does not get to the end. **The loop waiting for `tx` to be dropped is what keeps `tx` from being dropped.**
+
+    The fix is to drop the original before the loop.
+
+    ```rust
+    let worker_tx = tx.clone();
+    drop(tx);
+    ```
+
+    Or make no clone and give `tx` itself to the thread. The warm-up code had that shape. A clone is needed when two or more threads send, and then each thread gets a clone and **the original is `drop`ped.**
+
+    **Why the compiler does not catch it.** As far as types go, nothing is wrong. `tx` is a valid `Sender`, and not an unused variable either (line 6 used it). "Nothing more will be sent through this `Sender`" is the intent of the program, and does not show in the types. It is the same kind of problem as a cycle of `Rc`s (15.6). Memory is safe, and the program does not do what is wanted.
+
+    **How to find it in a review.** On seeing a receiving loop (`for ... in rx`, `while let Ok(..) = rx.recv()`), count the `Sender`s there and then.
+
+    1. The one original made by `mpsc::channel()`.
+    2. One for each place `clone()` is called.
+    3. Where each is dropped: moved to a thread and dropped when the thread ends, a `drop(tx)`, or the end of a scope.
+
+    If, when the receiving loop starts, a **`Sender` is alive on the same thread** as that loop, the program never ends.
+
+    In tests this bug shows as "the test fails with a timeout", and in production as "the process does not go down when told to stop".

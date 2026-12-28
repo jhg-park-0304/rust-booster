@@ -207,6 +207,7 @@ export function toPublic(def: ProblemDef, probe: boolean, locale: Locale, repos:
         args: def.run.args,
         env: def.run.env,
         release: def.run.release,
+        asksEnds: def.expect.ends !== undefined,
       };
     case 'review':
       return { ...base, kind: def.kind, code: def.code.trimEnd(), sample: sampleOf(def) };

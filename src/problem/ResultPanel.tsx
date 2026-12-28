@@ -49,7 +49,8 @@ function verdictDetail(step: ProblemStep, t: Translate, selfGraded: boolean): st
   }
   if (detail.kind === 'review' && status === null) return t(selfGraded ? 'reviewSelf' : 'gradingReview');
   if (detail.kind === 'cli' && status !== 'correct') {
-    const wrong = [!detail.stdout && 'stdout', !detail.stderr && 'stderr', !detail.exit && 'exit code'].filter(Boolean);
+    const exitPart = problem.kind === 'cli' && problem.asksEnds ? t('cliEndPart') : 'exit code';
+    const wrong = [!detail.stdout && 'stdout', !detail.stderr && 'stderr', !detail.exit && exitPart].filter(Boolean);
     return t('cliWrong', { parts: wrong.join(', ') });
   }
   if (detail.kind === 'fix' && status === 'correct') return t('fixPassed');

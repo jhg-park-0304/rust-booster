@@ -1,0 +1,236 @@
+id: thlab-compare-collect-results
+kind: compare
+title:
+  ko: worker의 결과를 모으는 세 가지 방법
+  en: Three ways to collect the workers' results
+prompt:
+  ko: |-
+    입력마다 thread를 하나씩 만들어 `score`를 계산하고, 결과를 입력 순서대로 출력합니다. 요구사항은 다음과 같습니다.
+
+    - thread 하나는 결과를 **정확히 하나** 냅니다. 계산 도중에 다른 thread의 결과를 볼 일은 없습니다.
+    - 출력은 입력 순서여야 합니다.
+    - `score`는 앞으로 실패(panic)할 수 있는 계산으로 바뀔 예정입니다. 그때 **결과가 빠진 채로 정상 종료하는 일은 없어야** 하고, 어느 입력이 실패했는지 알 수 있어야 합니다.
+
+    세 구현은 지금 같은 결과를 출력합니다. 이 요구사항에 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    One thread is made per input to compute `score`, and the results are printed in the order of the inputs. The requirements are:
+
+    - One thread produces **exactly one** result. No thread needs to see another thread's result while computing.
+    - The output has to be in the order of the inputs.
+    - `score` is going to become a computation that can fail (panic). When it does, the program **must never end normally with a result missing**, and it has to be possible to tell which input failed.
+
+    The three implementations print the same result now. Pick the one that fits these requirements and say why.
+variants:
+  - id: A
+    code: |
+      use std::sync::{Arc, Mutex};
+      use std::thread;
+
+      fn score(text: &str) -> u32 {
+          text.bytes().map(u32::from).sum()
+      }
+
+      fn main() {
+          let inputs = ["alpha", "beta", "gamma", "delta"];
+          let results = Arc::new(Mutex::new(Vec::new()));
+          let mut handles = Vec::new();
+
+          for (index, text) in inputs.into_iter().enumerate() {
+              let results = Arc::clone(&results);
+              handles.push(thread::spawn(move || {
+                  let value = score(text);
+                  results.lock().unwrap().push((index, value));
+              }));
+          }
+          for handle in handles {
+              handle.join().unwrap();
+          }
+
+          let mut results = results.lock().unwrap();
+          results.sort();
+          for (index, value) in results.iter() {
+              println!("{} {value}", inputs[*index]);
+          }
+      }
+  - id: B
+    code: |
+      use std::sync::mpsc;
+      use std::thread;
+
+      fn score(text: &str) -> u32 {
+          text.bytes().map(u32::from).sum()
+      }
+
+      fn main() {
+          let inputs = ["alpha", "beta", "gamma", "delta"];
+          let (tx, rx) = mpsc::channel();
+
+          for (index, text) in inputs.into_iter().enumerate() {
+              let tx = tx.clone();
+              thread::spawn(move || {
+                  tx.send((index, score(text))).unwrap();
+              });
+          }
+          drop(tx);
+
+          let mut results: Vec<(usize, u32)> = rx.iter().collect();
+          results.sort();
+          for (index, value) in results {
+              println!("{} {value}", inputs[index]);
+          }
+      }
+  - id: C
+    code: |
+      use std::thread;
+
+      fn score(text: &str) -> u32 {
+          text.bytes().map(u32::from).sum()
+      }
+
+      fn main() {
+          let inputs = ["alpha", "beta", "gamma", "delta"];
+          let handles: Vec<_> = inputs
+              .into_iter()
+              .map(|text| thread::spawn(move || score(text)))
+              .collect();
+
+          for (text, handle) in inputs.into_iter().zip(handles) {
+              let value = handle.join().unwrap();
+              println!("{text} {value}");
+          }
+      }
+expect:
+  stdout: |
+    alpha 518
+    beta 412
+    gamma 515
+    delta 522
+best: C
+rubric:
+  - id: one-result-fits-join
+    point:
+      ko: |-
+        thread 하나가 결과를 정확히 하나 내고 도중에 서로의 결과를 보지 않는다. 그 결과를 넘기는 통로는 이미 있다. closure의 반환값이 `join()`의 값으로 나온다. C는 그것만 쓴다. 공유하는 값이 없으므로 `Arc`, `Mutex`, channel이 필요 없다.
+      en: |-
+        One thread produces exactly one result and none looks at another's result midway. The path for handing that result over already exists: the closure's return value comes out as the value of `join()`. C uses only that. Nothing is shared, so no `Arc`, `Mutex` or channel is needed.
+  - id: order-comes-from-handles
+    point:
+      ko: |-
+        C는 handle을 입력 순서대로 만들고 그 순서대로 `join()`하므로 결과가 입력 순서로 나온다. thread가 끝나는 순서와 상관이 없다. A와 B는 결과가 도착한 순서로 쌓이므로 `index`를 함께 보내고 `sort()`해야 한다. 순서를 맞추는 코드를 직접 써야 하고, 빠뜨리면 실행마다 출력 순서가 달라진다.
+      en: |-
+        C makes the handles in the order of the inputs and calls `join()` in that order, so the results come out in input order, whatever order the threads end in. In A and B the results pile up in the order they arrive, so an `index` has to be sent along and the results sorted. The code that restores the order has to be written by hand, and leaving it out makes the output order differ from run to run.
+  - id: b-loses-a-panicked-worker
+    point:
+      ko: |-
+        B는 `thread::spawn`이 돌려준 handle을 버린다. worker가 panic하면 그 thread는 아무것도 보내지 않고 끝나고, 그 `Sender`가 drop되어 channel은 정상적으로 닫힌다. `main`은 결과 셋을 출력하고 exit code 0으로 끝난다. "결과가 빠진 채로 정상 종료하는 일은 없어야 한다"를 어긴다. panic 메시지가 stderr에 찍힐 뿐 프로그램은 실패를 알지 못한다.
+      en: |-
+        B throws away the handle `thread::spawn` returns. If a worker panics, that thread ends having sent nothing, its `Sender` is dropped, and the channel closes normally. `main` prints three results and ends with exit code 0. That breaks "must never end normally with a result missing". A panic message is printed to stderr, and the program itself does not know about the failure.
+  - id: join-reports-which-input
+    point:
+      ko: |-
+        C에서 `join()`은 `Result`를 돌려주고, panic한 thread의 handle에서만 `Err`가 나온다. handle이 입력과 짝지어져 있으므로 `match handle.join()`으로 어느 입력이 실패했는지 바로 알 수 있다. A도 `join().unwrap()`으로 실패를 알아채지만, 어느 입력인지는 handle과 입력을 따로 짝지어야 알 수 있다.
+      en: |-
+        In C `join()` returns a `Result`, and an `Err` comes only from the handle of the thread that panicked. The handles are paired with the inputs, so `match handle.join()` tells at once which input failed. A notices a failure too, through `join().unwrap()`, but telling which input it was takes pairing the handles with the inputs separately.
+  - id: shared-vec-brings-lock-concerns
+    core: false
+    point:
+      ko: |-
+        A의 `Arc<Mutex<Vec<_>>>`는 아무도 도중에 읽지 않는 공유 상태다. 동작은 맞지만 lock을 잡는 구간, poison, guard를 쥔 채 기다리는 실수 같은 검토할 거리를 들여온다. 결과를 넣기만 하고 끝난 뒤에 한 번 읽는 공유 `Vec`은 `join()`의 값으로 바꿀 수 있다는 신호다.
+      en: |-
+        The `Arc<Mutex<Vec<_>>>` of A is shared state that nobody reads midway. It behaves correctly, but it brings in things to review: the stretches that hold the lock, poison, the mistake of waiting while holding a guard. A shared `Vec` that is only pushed to and read once at the end is a sign it can be replaced by the value of `join()`.
+  - id: when-channel-is-right
+    core: false
+    point:
+      ko: |-
+        channel이 맞는 경우도 있다. thread 하나가 결과를 여러 개 내거나, 결과를 나오는 대로 처리해야 하거나, 개수를 미리 모를 때다. 그때도 handle은 버리지 않고 `join`해서 실패를 확인한다. 이 요구사항은 thread마다 결과가 하나이고 끝난 뒤에 모으면 되므로 해당하지 않는다.
+      en: |-
+        There are cases where a channel is right: when one thread produces several results, when results have to be handled as they come, or when the number is not known ahead. Even then the handles are not thrown away; they are joined to check for failure. These requirements have one result per thread, collected after the end, so that does not apply.
+explain:
+  ko: |-
+    **C가 맞습니다.**
+
+    세 구현은 지금 같은 네 줄을 출력합니다. 차이는 **worker 하나가 panic할 때** 나타납니다. `score`가 `"gamma"`에서 panic한다고 해 봅니다.
+
+    | 구현 | stdout | 끝나는 방식 |
+    |---|---|---|
+    | A | 아무것도 출력하지 않는다 | `join().unwrap()`에서 `main`이 panic. exit code 101 |
+    | B | `alpha 518`, `beta 412`, `delta 522` | **정상 종료. exit code 0** |
+    | C | `alpha 518`, `beta 412`를 출력한 뒤 | `join().unwrap()`에서 `main`이 panic. exit code 101 |
+
+    **B가 가장 위험합니다.** 결과가 하나 빠졌는데 프로그램은 성공했다고 말합니다. worker의 panic 메시지가 stderr에 한 번 찍히지만, 이 출력을 받아 쓰는 다음 단계는 3줄을 정상 결과로 받아들입니다.
+
+    이유는 14번 줄에 있습니다. B는 `thread::spawn`의 반환값을 받지 않습니다. handle을 버리면 그 thread의 성공과 실패를 물어볼 방법이 없습니다. panic한 worker는 `send`를 부르지 못하고 끝나고, 그 thread가 가진 `tx`는 drop됩니다. `main`의 입장에서는 "모든 `Sender`가 사라졌으니 channel이 닫혔다"일 뿐이고, 그것은 정상적인 끝과 구별되지 않습니다.
+
+    **A와 C는 실패를 알아챕니다.** 둘 다 `join()`을 부르기 때문입니다. 차이는 그 뒤에 있습니다.
+
+    C에서는 handle과 입력이 `zip`으로 짝지어져 있습니다. `unwrap()`을 `match`로 바꾸기만 하면 요구사항을 채웁니다.
+
+    ```rust
+    for (text, handle) in inputs.into_iter().zip(handles) {
+        match handle.join() {
+            Ok(value) => println!("{text} {value}"),
+            Err(_) => println!("{text} failed"),
+        }
+    }
+    ```
+
+    `alpha 518`, `beta 412`, `gamma failed`, `delta 522`가 나옵니다. 실패한 입력이 제자리에 표시됩니다.
+
+    A에서 같은 일을 하려면 handle을 `index`와 짝지어 두어야 하고, 결과 `Vec`에는 실패한 입력의 자리가 비어 있다는 것을 따로 처리해야 합니다.
+
+    **순서도 봅니다.** A와 B는 결과가 **도착한 순서**로 쌓입니다. 그래서 둘 다 `(index, value)`를 보내고 `sort()`합니다. C에는 `index`도 `sort()`도 없습니다. handle의 순서가 곧 입력의 순서이고, `join()`은 thread가 언제 끝났든 그 handle의 값을 돌려주기 때문입니다.
+
+    | | A `Arc<Mutex<Vec>>` | B channel | C `join()`의 값 |
+    |---|---|---|---|
+    | 공유하는 값 | `Vec` | 없음 | 없음 |
+    | 순서를 맞추는 코드 | `index` + `sort()` | `index` + `sort()` | 필요 없다 |
+    | worker의 panic | `main`이 안다 | **모른다** | `main`이 안다. 어느 입력인지도 안다 |
+    | 잊으면 멈추는 것 | 없음 | `drop(tx)` | 없음 |
+
+    B의 `drop(tx)`도 기억해 둘 자리입니다. 그 줄을 빼면 `main`이 가진 `tx`가 살아 있어서 `rx.iter()`가 끝나지 않습니다(16.2). C에는 그런 줄이 없습니다.
+
+    정리하면, "thread마다 결과 하나, 끝난 뒤에 모은다"는 일에는 `join()`의 값이 가장 적은 부품으로 맞아떨어집니다. 리뷰에서 결과를 `push`만 하는 `Arc<Mutex<Vec<_>>>`나, handle을 버리고 channel로만 결과를 받는 코드를 보면 이 모양으로 줄일 수 있는지 봅니다.
+  en: |-
+    **C is right.**
+
+    The three implementations print the same four lines now. The difference shows **when one worker panics.** Suppose `score` panics on `"gamma"`.
+
+    | Implementation | stdout | How it ends |
+    |---|---|---|
+    | A | prints nothing | `main` panics at `join().unwrap()`. Exit code 101 |
+    | B | `alpha 518`, `beta 412`, `delta 522` | **ends normally. Exit code 0** |
+    | C | after printing `alpha 518`, `beta 412` | `main` panics at `join().unwrap()`. Exit code 101 |
+
+    **B is the most dangerous.** One result is missing and the program says it succeeded. The worker's panic message is printed to stderr once, but the next stage consuming this output takes the 3 lines as a normal result.
+
+    The reason is on line 14. B does not take the return value of `thread::spawn`. With the handle thrown away there is no way to ask about that thread's success or failure. The worker that panicked ends without getting to call `send`, and the `tx` that thread had is dropped. From `main`'s side it is only "every `Sender` is gone, so the channel is closed", and that cannot be told apart from a normal end.
+
+    **A and C notice the failure**, because both call `join()`. The difference is in what comes next.
+
+    In C the handles and the inputs are paired with `zip`. Changing `unwrap()` to a `match` is all it takes to meet the requirement.
+
+    ```rust
+    for (text, handle) in inputs.into_iter().zip(handles) {
+        match handle.join() {
+            Ok(value) => println!("{text} {value}"),
+            Err(_) => println!("{text} failed"),
+        }
+    }
+    ```
+
+    This gives `alpha 518`, `beta 412`, `gamma failed`, `delta 522`. The failed input is shown in its place.
+
+    Doing the same in A takes keeping the handles paired with an `index`, and handling separately that the result `Vec` has no entry where the failed input would be.
+
+    **Look at the order too.** In A and B the results pile up **in the order they arrive.** So both send `(index, value)` and call `sort()`. C has no `index` and no `sort()`. The order of the handles is the order of the inputs, and `join()` returns the value of that handle whenever the thread ended.
+
+    | | A `Arc<Mutex<Vec>>` | B channel | C value of `join()` |
+    |---|---|---|---|
+    | Shared value | the `Vec` | none | none |
+    | Code to restore the order | `index` + `sort()` | `index` + `sort()` | not needed |
+    | A worker's panic | `main` knows | **does not know** | `main` knows, and which input |
+    | What hangs if forgotten | nothing | `drop(tx)` | nothing |
+
+    The `drop(tx)` of B is a place to remember as well. Without that line the `tx` that `main` has stays alive and `rx.iter()` never ends (16.2). C has no such line.
+
+    In short, for the job "one result per thread, collected after the end", the value of `join()` fits with the fewest parts. On seeing, in a review, an `Arc<Mutex<Vec<_>>>` that results are only pushed to, or code that throws away the handles and receives results only over a channel, see whether it can be reduced to this shape.

@@ -1,0 +1,198 @@
+id: thlab-design-hit-counter
+kind: design
+title:
+  ko: 요청 수를 세는 counter의 타입
+  en: The type of a counter of requests
+prompt:
+  ko: |-
+    서버의 worker thread 8개가 요청을 처리하고, 요청마다 counter `hits`를 1 올립니다. 요구사항은 다음과 같습니다.
+
+    - `hits`는 요청마다 한 번 올라간다. 요청은 초당 수십만 건이고, counter를 올리는 일이 처리 경로의 한가운데에 있다.
+    - 감시용 thread가 1초마다 `hits`를 읽어 기록한다. **worker가 도는 동안** 읽는다.
+    - `hits`는 숫자 하나다. 다른 값과 함께 바뀌어야 하는 것이 없다. 감시 thread가 읽는 값은 그 순간의 대략적인 수면 충분하다.
+    - worker 하나가 요청을 처리하다 panic해도 나머지 worker와 감시 thread는 계속 돌아야 하고, `hits`도 계속 쓸 수 있어야 한다.
+    - `unsafe`는 쓰지 않는다.
+
+    `hits`의 타입으로 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    8 worker threads of a server handle requests, and raise the counter `hits` by 1 for each request. The requirements are:
+
+    - `hits` goes up once per request. Requests come at hundreds of thousands per second, and raising the counter sits in the middle of the handling path.
+    - A monitoring thread reads `hits` every second and records it. It reads **while the workers are running.**
+    - `hits` is one number. Nothing else has to change together with it. A rough count of that moment is enough for what the monitoring thread reads.
+    - If one worker panics while handling a request, the other workers and the monitoring thread have to go on running, and `hits` has to stay usable.
+    - No `unsafe`.
+
+    Pick the right type for `hits`, and say why.
+options:
+  - id: A
+    title:
+      ko: "`Arc<Mutex<u64>>`"
+      en: "`Arc<Mutex<u64>>`"
+    code: |
+      // worker
+      *hits.lock().unwrap() += 1;
+
+      // monitor
+      let seen = *hits.lock().unwrap();
+  - id: B
+    title:
+      ko: "`Arc<AtomicU64>`"
+      en: "`Arc<AtomicU64>`"
+    code: |
+      // worker
+      hits.fetch_add(1, Ordering::Relaxed);
+
+      // monitor
+      let seen = hits.load(Ordering::Relaxed);
+  - id: C
+    title:
+      ko: "worker마다 지역 변수로 세고, 끝날 때 `join()`의 값으로 돌려준다"
+      en: "Each worker counts in a local variable and returns it as the value of `join()` when it ends"
+    code: |
+      // worker
+      let mut hits = 0u64;
+      hits += 1;
+      hits              // returned when the worker ends
+
+      // main
+      let total: u64 = handles.into_iter().map(|h| h.join().unwrap()).sum();
+  - id: D
+    title:
+      ko: "`static mut HITS: u64`"
+      en: "`static mut HITS: u64`"
+    code: |
+      static mut HITS: u64 = 0;
+
+      // worker
+      unsafe { HITS += 1; }
+
+      // monitor
+      let seen = unsafe { HITS };
+best: B
+rubric:
+  - id: one-number-one-operation
+    point:
+      ko: |-
+        `hits`는 다른 값과 함께 바뀔 필요가 없는 숫자 하나이고, 하는 일은 "1을 더한다" 한 가지다. atomic의 `fetch_add`는 읽고 더하고 쓰는 것을 나눌 수 없는 한 번의 연산으로 한다. lock을 잡고 푸는 일이 없으므로, 8개 thread가 초당 수십만 번 올려도 서로를 기다리며 줄 서지 않는다.
+      en: |-
+        `hits` is one number that never has to change together with another value, and the only thing done to it is "add 1". `fetch_add` on an atomic does the read, the add and the write as one operation that cannot be split. No lock is taken or released, so 8 threads raising it hundreds of thousands of times a second do not queue up waiting for each other.
+  - id: no-guard-nothing-to-poison
+    point:
+      ko: |-
+        atomic에는 guard가 없다. 쥔 채로 panic할 것이 없으므로 poison되지 않고, 쥔 채로 기다릴 것이 없으므로 deadlock에 끼지 않는다. worker가 panic해도 `hits`는 그대로 쓸 수 있다. A의 `Mutex`는 guard를 쥔 채 panic하면 poison되고, 그 뒤 `lock().unwrap()`을 부르는 모든 thread가 panic한다. A의 한 문장짜리 구간에서는 그럴 일이 드물지만, 그 `Mutex`를 쥔 채 다른 일을 하는 코드가 생기는 날 한 worker의 panic이 전체로 번진다.
+      en: |-
+        An atomic has no guard. There is nothing to panic while holding, so it is not poisoned, and nothing to wait while holding, so it takes no part in a deadlock. `hits` stays usable when a worker panics. The `Mutex` of A is poisoned if a thread panics holding the guard, and after that every thread calling `lock().unwrap()` panics. With A's one-statement stretch that is rare, but the day some code does other work while holding that `Mutex`, one worker's panic spreads to all.
+  - id: a-works-but-pays-for-a-lock
+    point:
+      ko: |-
+        A는 동작이 맞다. 덧셈을 잃지 않는다. 그런데 요청마다 lock을 잡고 풀고, 8개 thread가 같은 lock에 몰린다. 그 값으로 얻는 것이 없다. `Mutex`가 필요한 것은 여러 값을 함께 바꾸거나 한 guard 안에서 확인하고 바꿔야 할 때인데, 이 counter에는 그런 일이 없다.
+      en: |-
+        A behaves correctly. It loses no addition. But it takes and releases a lock on every request, and 8 threads crowd on the same lock. Nothing is gained for that price. A `Mutex` is needed when several values change together or a check and a change have to happen under one guard, and this counter has neither.
+  - id: c-cannot-be-read-while-running
+    point:
+      ko: |-
+        C는 worker가 끝나야 값이 나온다. 감시 thread는 worker가 도는 동안 1초마다 읽어야 하는데, 지역 변수는 다른 thread가 볼 수 없다. 서버의 worker는 끝나지 않으므로 값이 끝내 나오지 않는다. 그리고 worker가 panic하면 그 worker가 센 수는 사라진다. "끝난 뒤에 합계만 필요하다"면 가장 싼 답이지만, 이 요구사항은 도중에 읽기를 요구한다.
+      en: |-
+        In C the value comes out only when a worker ends. The monitoring thread has to read every second while the workers run, and a local variable cannot be seen by another thread. A server's workers do not end, so the value never comes out. And if a worker panics, the count it kept is gone. It is the cheapest answer when "only the total is needed, after the end", but these requirements ask for reads midway.
+  - id: d-is-a-data-race
+    point:
+      ko: |-
+        D는 `unsafe` 없이는 쓸 수 없고, 요구사항이 `unsafe`를 금지한다. `unsafe`를 쓴다 해도 여러 thread가 lock 없이 같은 `u64`를 읽고 쓰는 data race이고, 정의되지 않은 동작이다. `static mut`에 `unsafe`가 필요한 이유가 바로 이것이다. 컴파일러가 안전을 확인할 수 없다는 표시다. 전역 counter가 필요하다면 `static HITS: AtomicU64`를 쓰면 되고, 그것은 `unsafe`가 필요 없다.
+      en: |-
+        D cannot be used without `unsafe`, and the requirements forbid `unsafe`. Even with `unsafe` it is a data race, several threads reading and writing the same `u64` with no lock, and undefined behavior. That is exactly why a `static mut` needs `unsafe`: it marks that the compiler cannot confirm safety. If a global counter is wanted, `static HITS: AtomicU64` does it, and that needs no `unsafe`.
+  - id: relaxed-is-enough-here
+    core: false
+    point:
+      ko: |-
+        `Ordering::Relaxed`로 충분하다. 이 counter는 다른 값과의 순서 관계를 지킬 필요가 없고, 감시 thread는 대략적인 수면 된다고 했다. `fetch_add` 자체는 어떤 `Ordering`에서도 덧셈을 잃지 않는다. `Ordering`이 정하는 것은 이 연산과 **다른 메모리 접근** 사이의 순서다.
+      en: |-
+        `Ordering::Relaxed` is enough. This counter has no ordering relation to keep with other values, and the monitoring thread was said to need only a rough count. `fetch_add` itself loses no addition under any `Ordering`. What `Ordering` decides is the order between this operation and **other memory accesses.**
+  - id: when-mutex-is-right
+    core: false
+    point:
+      ko: |-
+        요구사항이 바뀌면 답도 바뀐다. "요청 수와 오류 수를 항상 같은 순간의 값으로 읽어야 한다"처럼 두 값이 함께 맞아야 한다면 atomic 둘로는 안 되고, 두 값을 struct로 묶어 `Mutex` 하나에 넣는다.
+      en: |-
+        If the requirements change, so does the answer. If two values have to agree, as in "the request count and the error count must always be read as values of the same moment", two atomics will not do; put the two values in a struct inside one `Mutex`.
+explain:
+  ko: |-
+    **B가 맞습니다.**
+
+    | | 도중에 읽을 수 있는가 | 올릴 때 드는 것 | worker가 panic하면 | `unsafe` |
+    |---|---|---|---|---|
+    | A `Arc<Mutex<u64>>` | 그렇다 | lock을 잡고 푼다. 8개 thread가 한 줄로 선다 | guard를 쥔 채였다면 poison | 없다 |
+    | B `Arc<AtomicU64>` | 그렇다 | 연산 한 번 | 영향이 없다 | 없다 |
+    | C 지역 변수 + `join()` | **아니다** | 가장 싸다 | 그 worker의 수가 사라진다 | 없다 |
+    | D `static mut` | data race | | | **필요하다** |
+
+    **D부터 지웁니다.** `static mut`를 읽고 쓰는 것은 `unsafe`가 필요합니다. 컴파일러가 "이 접근이 안전한지 나는 확인할 수 없다"고 말하는 자리입니다. `unsafe`로 감싸면 컴파일되지만, 8개 thread가 lock 없이 같은 숫자를 `+= 1` 하는 것은 data race입니다. 16.4의 마지막 문제에서 본 `unsafe impl Send`와 같은 종류의 일입니다. 에러를 끄는 것이지 안전하게 만드는 것이 아닙니다.
+
+    **C**는 앞의 문제들에서 여러 번 좋은 답이었습니다. 공유하지 않으면 잠글 것도 없습니다. 이 문제에서 C가 안 되는 이유는 요구사항 한 줄입니다. 감시 thread가 **worker가 도는 동안** 읽어야 합니다. 지역 변수는 그 thread만 볼 수 있고, `join()`의 값은 thread가 끝나야 나옵니다. "실행 도중 다른 thread가 봐야 한다"는 것이 공유 상태가 정말 필요한 경우입니다.
+
+    **A와 B의 차이가 이 문제의 핵심입니다.** 둘 다 맞게 셉니다. `*hits.lock().unwrap() += 1;`은 덧셈을 잃지 않습니다. 차이는 그 값에 무엇이 딸려 오는가입니다.
+
+    | | `Mutex<u64>` | `AtomicU64` |
+    |---|---|---|
+    | 한 번 올리는 일 | 잠근다, 더한다, 푼다 | `fetch_add` 한 번 |
+    | 다른 thread가 올리는 중이면 | 기다린다 | 기다리지 않는다 |
+    | guard | 있다 | 없다 |
+    | poison | 될 수 있다 | 없다 |
+    | deadlock에 낄 수 있는가 | 그렇다 | 아니다 |
+    | 할 수 있는 일 | 안의 값으로 무엇이든 | 정해진 연산 몇 가지 |
+
+    `Mutex`는 "guard를 쥔 동안 안의 값으로 무엇이든 할 수 있다"는 넓은 능력을 줍니다. 그 능력에 guard, poison, 기다림이 딸려 옵니다. 이 counter는 그 능력이 필요 없습니다. 하는 일이 "1을 더한다"와 "읽는다" 둘뿐이고, 둘 다 atomic이 한 번의 연산으로 합니다. 쓰지 않는 능력의 값을 요청마다 치를 이유가 없습니다.
+
+    panic 요구사항도 봅니다. A에서 `*hits.lock().unwrap() += 1;` 한 문장이 panic할 일은 거의 없습니다. 그래서 A가 지금 당장 요구사항을 어긴다고 하기는 어렵습니다. 문제는 그 `Mutex`가 **poison될 수 있는 타입**이라는 점입니다. 누군가 `let mut h = hits.lock().unwrap();`으로 guard를 변수에 담고 그 아래에서 panic할 수 있는 일을 하게 되면, 한 worker의 panic이 `hits`를 쓰는 모든 thread의 panic이 됩니다. B에는 그 길이 없습니다. guard가 없기 때문입니다.
+
+    `Ordering::Relaxed`에 대해서는 한 가지만 가져갑니다. `fetch_add`는 어떤 `Ordering`에서도 덧셈을 잃지 않습니다. `Ordering`은 이 연산이 **다른 메모리 접근과 어떤 순서로 보이는가**를 정합니다. 다른 값과 순서를 맞출 필요가 없는 독립된 counter에는 `Relaxed`가 맞습니다.
+
+    고르는 순서를 정리하면 이렇습니다.
+
+    | 물을 것 | 답이 "아니다"이면 |
+    |---|---|
+    | 실행 도중 다른 thread가 봐야 하는가 | 공유하지 않는다. `join()`의 값 |
+    | 값이 숫자나 flag 하나이고, 연산 한 번으로 바뀌는가 | `Mutex` |
+    | (둘 다 "그렇다") | atomic |
+
+    리뷰에서 `Arc<Mutex<u64>>`, `Arc<Mutex<bool>>`, `Arc<Mutex<usize>>`를 보면 atomic으로 바꿀 수 있는지 봅니다. 그 guard 안에서 다른 값도 함께 바꾸고 있다면 `Mutex`가 맞고, 한 문장으로 올리거나 읽기만 한다면 atomic이 맞습니다.
+  en: |-
+    **B is right.**
+
+    | | Readable midway | Cost of raising it | When a worker panics | `unsafe` |
+    |---|---|---|---|---|
+    | A `Arc<Mutex<u64>>` | yes | takes and releases a lock. 8 threads stand in one queue | poison, if it was holding the guard | none |
+    | B `Arc<AtomicU64>` | yes | one operation | no effect | none |
+    | C local variable + `join()` | **no** | the cheapest | that worker's count is gone | none |
+    | D `static mut` | data race | | | **needed** |
+
+    **Cross out D first.** Reading and writing a `static mut` needs `unsafe`. It is where the compiler says "I cannot confirm this access is safe". Wrapped in `unsafe` it compiles, but 8 threads doing `+= 1` on the same number with no lock is a data race. It is the same kind of thing as the `unsafe impl Send` seen in the last problem of 16.4: it turns the error off and does not make anything safe.
+
+    **C** has been a good answer several times in the earlier problems. With nothing shared there is nothing to lock. The reason C does not work here is one line of the requirements: the monitoring thread has to read **while the workers are running.** A local variable can be seen only by its own thread, and the value of `join()` comes out only when the thread ends. "Another thread has to see it while running" is the case where shared state really is needed.
+
+    **The difference between A and B is the heart of this problem.** Both count correctly. `*hits.lock().unwrap() += 1;` loses no addition. The difference is what comes along with that value.
+
+    | | `Mutex<u64>` | `AtomicU64` |
+    |---|---|---|
+    | Raising it once | lock, add, unlock | one `fetch_add` |
+    | If another thread is raising it | waits | does not wait |
+    | Guard | yes | none |
+    | Poison | possible | none |
+    | Can it take part in a deadlock | yes | no |
+    | What can be done | anything with the value inside | a fixed few operations |
+
+    A `Mutex` gives the wide ability "anything can be done with the value inside while the guard is held". A guard, poison and waiting come along with that ability. This counter does not need it. All that is done is "add 1" and "read", and an atomic does each as a single operation. There is no reason to pay on every request for an ability that is not used.
+
+    Look at the panic requirement too. In A the single statement `*hits.lock().unwrap() += 1;` has next to no way to panic. So it is hard to say that A breaks the requirement right now. The problem is that the `Mutex` is **a type that can be poisoned.** Once someone puts the guard in a variable with `let mut h = hits.lock().unwrap();` and does something below it that can panic, one worker's panic becomes the panic of every thread that uses `hits`. B has no such path, because there is no guard.
+
+    About `Ordering::Relaxed`, take away one thing. `fetch_add` loses no addition under any `Ordering`. `Ordering` decides **in what order this operation is seen relative to other memory accesses.** For an independent counter with no order to keep against other values, `Relaxed` is right.
+
+    The order of choosing comes down to this.
+
+    | What to ask | If the answer is "no" |
+    |---|---|
+    | Does another thread have to see it while running? | Do not share. The value of `join()` |
+    | Is the value one number or flag, changed by one operation? | `Mutex` |
+    | (both "yes") | an atomic |
+
+    On seeing `Arc<Mutex<u64>>`, `Arc<Mutex<bool>>` or `Arc<Mutex<usize>>` in a review, see whether it can be changed to an atomic. If other values are changed together under that guard, the `Mutex` is right, and if it is only raised or read in one statement, an atomic is right.

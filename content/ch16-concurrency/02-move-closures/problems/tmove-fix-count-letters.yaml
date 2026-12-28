@@ -1,0 +1,161 @@
+id: tmove-fix-count-letters
+kind: fix
+title:
+  ko: thread에서 세고 main에서도 쓰기
+  en: Counting on a thread and using it in main too
+prompt:
+  ko: |-
+    새 thread가 `words`의 글자 수를 모두 더하고, `main`은 그 합과 함께 `words`의 개수를 출력하려 합니다. 지금은 `E0373`으로 컴파일되지 않습니다. 아래 출력이 나오게 고치세요.
+
+    - 글자 수의 합은 thread에서 계산해야 합니다.
+    - closure에 `move`만 붙이면 다른 에러가 납니다. 왜 그런지 먼저 예측해 보세요.
+  en: |-
+    A new thread adds up the letters of `words`, and `main` wants to print that sum together with the number of `words`. As it stands it does not compile, with `E0373`. Fix it so that the output below comes out.
+
+    - The sum of the letters has to be computed on a thread.
+    - Adding only `move` to the closure gives another error. Predict why first.
+code: |
+  use std::thread;
+
+  fn main() {
+      let words = vec!["apple", "kiwi", "banana"];
+
+      let handle = thread::spawn(|| {
+          words.iter().map(|w| w.len()).sum::<usize>()
+      });
+
+      let total = handle.join().unwrap();
+      println!("{} words, {total} letters", words.len());
+  }
+starter:
+  error: E0373
+expect:
+  stdout: |
+    3 words, 15 letters
+solution: |
+  use std::thread;
+
+  fn main() {
+      let words = vec!["apple", "kiwi", "banana"];
+
+      let total = thread::scope(|s| {
+          let handle = s.spawn(|| words.iter().map(|w| w.len()).sum::<usize>());
+          handle.join().unwrap()
+      });
+
+      println!("{} words, {total} letters", words.len());
+  }
+require:
+  - pattern: 'spawn\('
+    message:
+      ko: "글자 수의 합은 thread에서 계산해야 합니다. `thread::spawn`이나 scope의 `spawn`을 쓰세요."
+      en: "The sum of the letters has to be computed on a thread. Use `thread::spawn` or the `spawn` of a scope."
+  - pattern: 'println!\("\{\} words, \{total\} letters", '
+    message:
+      ko: "마지막 `println!`의 format 문자열은 그대로 둡니다."
+      en: "Leave the format string of the last `println!` as it is."
+explain:
+  ko: |-
+    closure가 `words`를 빌리는데, `thread::spawn`은 빌린 것을 받지 않습니다. 그래서 `E0373`입니다.
+
+    `move`만 붙이면 `words`가 thread로 넘어가고, 11번 줄의 `words.len()`이 `E0382`가 됩니다. `main`도 `words`가 필요하기 때문입니다. 고치는 길은 "양쪽이 다 쓰게 하는 방법"을 고르는 것이고, 셋이 있습니다.
+
+    **1. scope로 빌려준다.**
+
+    ```rust
+    let total = thread::scope(|s| {
+        let handle = s.spawn(|| words.iter().map(|w| w.len()).sum::<usize>());
+        handle.join().unwrap()
+    });
+
+    println!("{} words, {total} letters", words.len());
+    ```
+
+    thread는 `words`를 빌려 읽기만 하고, scope가 끝나면 `words`는 `main`의 것 그대로입니다. 복사가 없습니다.
+
+    **2. main이 필요한 값을 미리 꺼내 둔다.**
+
+    ```rust
+    let count = words.len();
+
+    let handle = thread::spawn(move || {
+        words.iter().map(|w| w.len()).sum::<usize>()
+    });
+
+    let total = handle.join().unwrap();
+    println!("{} words, {total} letters", count);
+    ```
+
+    `main`이 `words`에서 필요한 것은 개수 하나뿐입니다. 그것을 spawn 전에 꺼내 두면 `words`를 통째로 넘겨도 됩니다. 이것도 복사가 없습니다.
+
+    **3. 복사본을 넘긴다.**
+
+    ```rust
+    let for_worker = words.clone();
+
+    let handle = thread::spawn(move || {
+        for_worker.iter().map(|w| w.len()).sum::<usize>()
+    });
+    ```
+
+    가장 고민 없이 쓸 수 있는 방법이고, 여기서는 `&str` 셋을 복사할 뿐이라 비용도 작습니다. 원소가 수백만 개이거나 `String`이라면 이야기가 달라집니다.
+
+    | 방법 | 복사 | 맞는 경우 |
+    |---|---|---|
+    | `thread::scope` | 없다 | thread가 이 함수 안에서 끝난다 |
+    | 필요한 값만 미리 꺼낸다 | 없다 | 한쪽이 작은 값만 필요하다 |
+    | `clone()` | 값 전체 | 값이 작다. 또는 thread가 함수보다 오래 살아야 하고 `Arc`를 쓸 만큼은 아니다 |
+
+    리뷰에서 `E0373`을 고친 diff를 볼 때 확인할 것은 "컴파일되는가"가 아니라 **이 셋 중 어느 것을 골랐고 그 이유가 상황에 맞는가**입니다. 가장 흔한 것은 이유 없이 고른 3번입니다.
+  en: |-
+    The closure borrows `words`, and `thread::spawn` does not accept anything borrowed. Hence `E0373`.
+
+    Add only `move`, and `words` goes over to the thread, and the `words.len()` on line 11 becomes `E0382`, because `main` needs `words` too. The fix is to choose a "way for both sides to use it", and there are three.
+
+    **1. Lend it with a scope.**
+
+    ```rust
+    let total = thread::scope(|s| {
+        let handle = s.spawn(|| words.iter().map(|w| w.len()).sum::<usize>());
+        handle.join().unwrap()
+    });
+
+    println!("{} words, {total} letters", words.len());
+    ```
+
+    The thread borrows `words` and only reads it, and when the scope ends `words` is `main`'s as before. Nothing is copied.
+
+    **2. Take out beforehand the value main needs.**
+
+    ```rust
+    let count = words.len();
+
+    let handle = thread::spawn(move || {
+        words.iter().map(|w| w.len()).sum::<usize>()
+    });
+
+    let total = handle.join().unwrap();
+    println!("{} words, {total} letters", count);
+    ```
+
+    All `main` needs from `words` is the one count. With that taken out before the spawn, `words` can be handed over whole. Nothing is copied here either.
+
+    **3. Hand over a copy.**
+
+    ```rust
+    let for_worker = words.clone();
+
+    let handle = thread::spawn(move || {
+        for_worker.iter().map(|w| w.len()).sum::<usize>()
+    });
+    ```
+
+    This is the way that takes the least thought, and here it copies only three `&str`, so the cost is small. With millions of elements, or with `String`s, it is another matter.
+
+    | Way | Copy | When it fits |
+    |---|---|---|
+    | `thread::scope` | none | The thread ends inside this function |
+    | Take out only the value needed | none | One side needs only a small value |
+    | `clone()` | the whole value | The value is small. Or the thread has to outlive the function and an `Arc` is not worth it |
+
+    In a review of a diff that fixed `E0373`, the thing to check is not "does it compile" but **which of these three was chosen, and whether the reason fits the situation.** The most common is the third, chosen for no reason.

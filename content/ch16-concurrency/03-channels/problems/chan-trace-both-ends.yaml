@@ -1,0 +1,128 @@
+id: chan-trace-both-ends
+kind: trace
+title:
+  ko: channel의 양 끝이 사라질 때
+  en: When the ends of a channel go away
+prompt:
+  ko: |-
+    thread 없이 channel 하나를 한 thread 안에서 씁니다. 값을 둘 보내고 `tx`를 drop한 뒤 네 번 받습니다. 그다음 새 channel에서는 `rx`를 먼저 drop하고 보냅니다. 출력을 예측하세요.
+  en: |-
+    One channel is used inside a single thread, with no other threads. Two values are sent, `tx` is dropped, and then four receives follow. After that, on a new channel, `rx` is dropped first and then a value is sent. Predict the output.
+notes:
+  ko: |-
+    - `rx.recv()`는 `Result<T, RecvError>`를 돌려줍니다. 값이 없으면 올 때까지 기다립니다.
+    - `rx.try_recv()`는 기다리지 않습니다. 돌려주는 에러는 `Empty` 또는 `Disconnected`입니다.
+    - `{:?}`는 `Result`를 `Ok(1)`, `Err(Empty)`처럼 출력합니다.
+  en: |-
+    - `rx.recv()` returns a `Result<T, RecvError>`. If there is no value it waits until one arrives.
+    - `rx.try_recv()` does not wait. The error it returns is `Empty` or `Disconnected`.
+    - `{:?}` prints a `Result` as `Ok(1)` or `Err(Empty)`.
+code: |
+  use std::sync::mpsc;
+
+  fn main() {
+      let (tx, rx) = mpsc::channel();
+      println!("{:?}", rx.try_recv());
+
+      tx.send(1).unwrap();
+      tx.send(2).unwrap();
+      drop(tx);
+
+      println!("{:?}", rx.try_recv());
+      println!("{:?}", rx.recv());
+      println!("{:?}", rx.recv());
+      println!("{:?}", rx.try_recv());
+
+      let (tx, rx) = mpsc::channel();
+      drop(rx);
+      println!("{}", tx.send(3).is_err());
+  }
+expect:
+  stdout: |
+    Err(Empty)
+    Ok(1)
+    Ok(2)
+    Err(RecvError)
+    Err(Disconnected)
+    true
+explain:
+  ko: |-
+    ```text
+    Err(Empty)
+    Ok(1)
+    Ok(2)
+    Err(RecvError)
+    Err(Disconnected)
+    true
+    ```
+
+    | 줄 | channel 안의 값 | `Sender` | 호출 | 결과 |
+    |---|---|---|---|---|
+    | 5 | 없음 | 있다 | `try_recv()` | `Err(Empty)`. 지금은 없지만 올 수 있다 |
+    | 7~9 | `1`, `2` | drop되었다 | | |
+    | 11 | `1`, `2` | 없다 | `try_recv()` | `Ok(1)` |
+    | 12 | `2` | 없다 | `recv()` | `Ok(2)` |
+    | 13 | 없음 | 없다 | `recv()` | `Err(RecvError)`. 기다리지 않는다 |
+    | 14 | 없음 | 없다 | `try_recv()` | `Err(Disconnected)` |
+
+    **보낸 값은 `Sender`가 사라져도 남습니다.** 9번 줄에서 `tx`를 drop했지만 `1`과 `2`는 channel 안에 있고, 11번과 12번 줄에서 차례로 나옵니다. "닫혔다"는 "더 들어올 수 없다"는 뜻이지 "비워졌다"는 뜻이 아닙니다.
+
+    **`recv()`가 기다리는지는 `Sender`가 있는지에 달려 있습니다.** 13번 줄에서 channel은 비어 있습니다. `Sender`가 하나라도 살아 있었다면 `recv()`는 여기서 영원히 멈췄을 것입니다. 살아 있는 `Sender`가 없으므로 "더 올 수 없다"는 것이 확실하고, 바로 `Err(RecvError)`를 돌려줍니다.
+
+    **`try_recv()`의 에러 두 가지는 뜻이 다릅니다.**
+
+    | 에러 | 뜻 | 받는 쪽이 할 일 |
+    |---|---|---|
+    | `Empty` | 지금은 없다. `Sender`가 살아 있으니 나중에 올 수 있다 | 다른 일을 하고 다시 확인한다 |
+    | `Disconnected` | 없고, 앞으로도 오지 않는다 | 끝낸다 |
+
+    5번 줄과 14번 줄은 둘 다 "값이 없다"이지만 결과가 다릅니다. `try_recv()`로 loop를 돌리는 코드가 이 둘을 구별하지 않고 `Err(_)`로 뭉뚱그리면, 보내는 쪽이 모두 끝난 뒤에도 loop가 계속 돕니다. CPU를 100% 쓰면서 아무 일도 하지 않는 thread가 그렇게 만들어집니다.
+
+    **반대쪽 끝.** 16~18번 줄은 받는 쪽이 먼저 사라진 경우입니다. `send`는 `Err`를 돌려주고 `true`가 출력됩니다. 받을 쪽이 없는 channel에 넣은 값은 누구도 꺼낼 수 없으므로, 넣지 않고 돌려줍니다.
+
+    | 사라진 쪽 | 남은 쪽의 호출 | 결과 |
+    |---|---|---|
+    | `Sender` 전부 | `recv()` | 남은 값을 다 준 뒤 `Err(RecvError)` |
+    | `Receiver` | `send(v)` | `Err(SendError(v))`. 값을 돌려준다 |
+
+    그래서 `tx.send(v).unwrap()`은 "받는 쪽이 살아 있다"는 가정입니다. 받는 쪽이 에러를 만나 먼저 끝나는 프로그램에서는 그 `unwrap()`이 보내는 thread를 panic시킵니다.
+  en: |-
+    ```text
+    Err(Empty)
+    Ok(1)
+    Ok(2)
+    Err(RecvError)
+    Err(Disconnected)
+    true
+    ```
+
+    | Line | Values in the channel | `Sender` | Call | Result |
+    |---|---|---|---|---|
+    | 5 | none | alive | `try_recv()` | `Err(Empty)`. Nothing now, but something may come |
+    | 7–9 | `1`, `2` | dropped | | |
+    | 11 | `1`, `2` | none | `try_recv()` | `Ok(1)` |
+    | 12 | `2` | none | `recv()` | `Ok(2)` |
+    | 13 | none | none | `recv()` | `Err(RecvError)`. It does not wait |
+    | 14 | none | none | `try_recv()` | `Err(Disconnected)` |
+
+    **Values that were sent stay when the `Sender` goes away.** Line 9 dropped `tx`, but `1` and `2` are in the channel and come out in order on lines 11 and 12. "Closed" means "nothing more can come in", not "emptied".
+
+    **Whether `recv()` waits depends on whether a `Sender` exists.** On line 13 the channel is empty. Had even one `Sender` been alive, `recv()` would have stopped here forever. No `Sender` is alive, so it is certain that "no more can come", and it returns `Err(RecvError)` at once.
+
+    **The two errors of `try_recv()` mean different things.**
+
+    | Error | Meaning | What the receiver should do |
+    |---|---|---|
+    | `Empty` | Nothing now. A `Sender` is alive, so something may come later | Do something else and check again |
+    | `Disconnected` | Nothing, and nothing will come | Stop |
+
+    Lines 5 and 14 are both "there is no value", with different results. If code that loops on `try_recv()` lumps the two together as `Err(_)`, the loop keeps going after every sender has finished. That is how a thread comes about that uses 100% of a CPU and does nothing.
+
+    **The other end.** Lines 16–18 are the case of the receiver going away first. `send` returns an `Err`, and `true` is printed. A value put into a channel with no receiver could never be taken out, so it is not put in; it is handed back.
+
+    | What went away | Call on the remaining side | Result |
+    |---|---|---|
+    | Every `Sender` | `recv()` | The remaining values, then `Err(RecvError)` |
+    | The `Receiver` | `send(v)` | `Err(SendError(v))`. The value is handed back |
+
+    So `tx.send(v).unwrap()` is the assumption that "the receiver is alive". In a program whose receiver hits an error and ends first, that `unwrap()` makes the sending thread panic.

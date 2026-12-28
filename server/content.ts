@@ -83,6 +83,9 @@ function checkProblem(def: ProblemDef, file: string, repos: Map<string, Repo>): 
   // The title is shown as plain text, in the page and in the step list.
   if (def.title.ko.includes('`') || def.title.en.includes('`')) fail('a title is plain text: write it without backticks');
 
+  if (def.kind === 'cli' && (def.expect.exit === undefined) !== (def.expect.ends === false))
+    fail('expect.exit is required, except with `ends: false`, where the program has no exit code');
+
   if (def.kind === 'trace' || def.kind === 'compile' || def.kind === 'fix' || def.kind === 'tests' || def.kind === 'cli') {
     if ((def.code === undefined) === (def.files === undefined)) fail('set exactly one of code and files');
     // In test mode the files are a cargo package, which may be a library.

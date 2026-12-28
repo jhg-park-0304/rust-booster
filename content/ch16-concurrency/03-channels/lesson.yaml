@@ -1,0 +1,16 @@
+id: ch16-channels
+title:
+  ko: channel로 값 보내기
+  en: Sending values through a channel
+book:
+  section: "16.2"
+  url: https://doc.rust-lang.org/book/ch16-02-message-passing.html
+probes:
+  - chan-probe-single-producer
+problems:
+  - chan-compile-use-after-send
+  - chan-trace-both-ends
+  - chan-cli-clone-keeps-open
+  - chan-cli-many-producers
+  - chan-cli-join-before-send
+  - chan-fix-close-channel

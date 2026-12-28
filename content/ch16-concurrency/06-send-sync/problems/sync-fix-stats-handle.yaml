@@ -1,0 +1,243 @@
+id: sync-fix-stats-handle
+kind: fix
+title:
+  ko: thread로 넘어가야 하는 Stats
+  en: A Stats that has to go to a thread
+prompt:
+  ko: |-
+    `Stats`는 숫자를 모으는 handle입니다. `clone()`하면 **같은 목록을 가리키는** handle이 하나 더 생깁니다. thread 하나짜리 프로그램에서 쓰던 코드라 `Rc<RefCell<..>>`로 되어 있습니다.
+
+    이제 worker thread가 handle 하나를 가져가 `1`, `2`, `3`을 기록하고, `main`은 자기 handle로 `10`을 기록해야 합니다. 컴파일되지 않습니다. 아래 출력이 나오게 고치세요.
+
+    - `main`은 그대로 둡니다. `Stats`의 정의와 method 본문을 고칩니다.
+    - `unsafe`는 쓰지 않습니다.
+  en: |-
+    `Stats` is a handle that collects numbers. Calling `clone()` gives one more handle **pointing at the same list.** It was code for a program with one thread, so it is built on `Rc<RefCell<..>>`.
+
+    Now a worker thread has to take one handle and record `1`, `2` and `3`, and `main` has to record `10` through its own handle. It does not compile. Fix it so that the output below comes out.
+
+    - Leave `main` as it is. Change the definition of `Stats` and the bodies of its methods.
+    - Do not use `unsafe`.
+code: |
+  use std::cell::RefCell;
+  use std::rc::Rc;
+  use std::thread;
+
+  #[derive(Clone)]
+  struct Stats {
+      seen: Rc<RefCell<Vec<u32>>>,
+  }
+
+  impl Stats {
+      fn new() -> Stats {
+          Stats { seen: Rc::new(RefCell::new(Vec::new())) }
+      }
+
+      fn record(&self, n: u32) {
+          self.seen.borrow_mut().push(n);
+      }
+
+      fn total(&self) -> u32 {
+          self.seen.borrow().iter().sum()
+      }
+  }
+
+  fn main() {
+      let stats = Stats::new();
+      let for_worker = stats.clone();
+
+      let worker = thread::spawn(move || {
+          for n in 1..=3 {
+              for_worker.record(n);
+          }
+      });
+
+      stats.record(10);
+      worker.join().unwrap();
+      println!("total {}", stats.total());
+  }
+starter:
+  error: E0277
+expect:
+  stdout: |
+    total 16
+solution: |
+  use std::sync::{Arc, Mutex};
+  use std::thread;
+
+  #[derive(Clone)]
+  struct Stats {
+      seen: Arc<Mutex<Vec<u32>>>,
+  }
+
+  impl Stats {
+      fn new() -> Stats {
+          Stats { seen: Arc::new(Mutex::new(Vec::new())) }
+      }
+
+      fn record(&self, n: u32) {
+          self.seen.lock().unwrap().push(n);
+      }
+
+      fn total(&self) -> u32 {
+          self.seen.lock().unwrap().iter().sum()
+      }
+  }
+
+  fn main() {
+      let stats = Stats::new();
+      let for_worker = stats.clone();
+
+      let worker = thread::spawn(move || {
+          for n in 1..=3 {
+              for_worker.record(n);
+          }
+      });
+
+      stats.record(10);
+      worker.join().unwrap();
+      println!("total {}", stats.total());
+  }
+require:
+  - pattern: 'let for_worker = stats\.clone\(\);\s*let worker = thread::spawn\(move \|\| \{\s*for n in 1\.\.=3 \{\s*for_worker\.record\(n\);\s*\}\s*\}\);\s*stats\.record\(10\);\s*worker\.join\(\)\.unwrap\(\);'
+    message:
+      ko: "`main`은 그대로 둡니다."
+      en: "Leave `main` as it is."
+forbid:
+  - pattern: '\bunsafe\b'
+    message:
+      ko: "`unsafe`는 쓰지 않습니다. 타입을 바꿔서 고칩니다."
+      en: "Do not use `unsafe`. Fix it by changing the types."
+explain:
+  ko: |-
+    ```rust
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone)]
+    struct Stats {
+        seen: Arc<Mutex<Vec<u32>>>,
+    }
+
+    fn record(&self, n: u32) {
+        self.seen.lock().unwrap().push(n);
+    }
+
+    fn total(&self) -> u32 {
+        self.seen.lock().unwrap().iter().sum()
+    }
+    ```
+
+    원래 코드의 에러는 28번 줄의 `E0277`입니다.
+
+    ```text
+    error[E0277]: `Rc<RefCell<Vec<u32>>>` cannot be sent between threads safely
+    ```
+
+    ```text
+    note: required because it appears within the type `Stats`
+    ```
+
+    closure가 `for_worker: Stats`를 가져가려 하고, `Stats` 안에 `Rc`가 있습니다. 에러는 `Rc`만 말하지만, 고쳐야 할 층은 둘입니다.
+
+    | 층 | 원래 | 문제 | 고친 뒤 |
+    |---|---|---|---|
+    | 소유자를 여럿으로 | `Rc` | `Send`가 아니다 | `Arc` |
+    | `&self`로 바꾸기 | `RefCell` | `Sync`가 아니다 | `Mutex` |
+
+    `Rc`만 `Arc`로 바꾸면 에러가 `RefCell`로 옮겨 갑니다. `Arc<T>`가 `Send`이려면 `T`가 `Sync`여야 하고, `RefCell`은 `Sync`가 아니기 때문입니다. 컴파일러는 한 번에 한 층씩 알려 주므로, 표의 두 줄을 함께 기억해 두면 왕복을 줄일 수 있습니다.
+
+    method 본문은 호출 이름만 바뀝니다.
+
+    | 원래 | 고친 뒤 |
+    |---|---|
+    | `self.seen.borrow_mut().push(n)` | `self.seen.lock().unwrap().push(n)` |
+    | `self.seen.borrow().iter().sum()` | `self.seen.lock().unwrap().iter().sum()` |
+
+    **`main`은 한 글자도 바뀌지 않았습니다.** `Stats::new()`, `clone()`, `record()`, `total()`의 signature가 그대로이기 때문입니다. 공유와 잠금을 `Stats` 안에 감춰 둔 덕분입니다. `main`이 `Rc<RefCell<Vec<u32>>>`를 직접 들고 `borrow_mut()`을 부르고 있었다면, thread를 넣는 변경이 `main` 전체로 퍼졌을 것입니다. 공유 상태를 struct 안에 넣고 method로만 다루게 하면, 잠금 구간도 method 하나 안으로 한정됩니다. guard가 method 밖으로 나갈 수 없으므로, 앞 lesson에서 본 "guard를 쥔 채 기다리는" 실수가 생길 자리가 줄어듭니다.
+
+    `#[derive(Clone)]`이 하는 일도 그대로입니다. `Stats`를 clone하면 `Arc`가 clone되고, 목록은 복사되지 않습니다. 두 handle은 같은 `Vec`을 가리킵니다.
+
+    출력이 항상 `total 16`인 이유도 봅니다. `main`의 `record(10)`과 worker의 `record(1)`, `record(2)`, `record(3)`이 어떤 순서로 섞일지는 정해져 있지 않습니다. `Vec` 안의 순서는 실행마다 다를 수 있습니다. 그러나 합은 순서와 상관이 없고, `total()`은 `join()` 뒤에 부르므로 네 값이 모두 들어 있습니다.
+
+    **이 문제가 `unsafe`를 금지한 이유.** 아래 한 줄을 넣으면 원래 코드가 컴파일되고, `total 16`도 출력합니다.
+
+    ```rust
+    unsafe impl Send for Stats {}
+    ```
+
+    이 줄은 "`Stats`는 thread로 보내도 안전하다. 내가 보증한다"는 선언입니다. 컴파일러는 그 말을 믿고 검사를 멈춥니다. 그런데 그 보증은 거짓입니다. `main`의 `stats`와 worker의 `for_worker`는 같은 `Rc`의 count와 같은 `RefCell`의 borrow 표시를 lock 없이 함께 바꿉니다. data race이고, 정의되지 않은 동작입니다. 실행해서 `total 16`이 나왔다는 것은 아무것도 증명하지 않습니다. 이번 실행에서 두 thread의 타이밍이 겹치지 않았을 뿐입니다.
+
+    | | `Arc<Mutex<..>>`로 바꾼다 | `unsafe impl Send`를 넣는다 |
+    |---|---|---|
+    | 컴파일 | 된다 | 된다 |
+    | 이번 실행의 출력 | `total 16` | `total 16` |
+    | 두 thread가 동시에 `record`하면 | 한 thread가 기다린다 | 정의되지 않은 동작 |
+    | 테스트로 잡을 수 있는가 | | 거의 잡지 못한다 |
+
+    리뷰에서 `unsafe impl Send`나 `unsafe impl Sync`를 보면, 그 타입의 모든 field가 정말 thread 사이에서 안전한지를 **사람이 대신 증명**해야 합니다. 컴파일 에러를 없애려고 넣은 것이라면 되돌리고 타입을 바꿉니다.
+  en: |-
+    ```rust
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone)]
+    struct Stats {
+        seen: Arc<Mutex<Vec<u32>>>,
+    }
+
+    fn record(&self, n: u32) {
+        self.seen.lock().unwrap().push(n);
+    }
+
+    fn total(&self) -> u32 {
+        self.seen.lock().unwrap().iter().sum()
+    }
+    ```
+
+    The error in the original code is `E0277` on line 28.
+
+    ```text
+    error[E0277]: `Rc<RefCell<Vec<u32>>>` cannot be sent between threads safely
+    ```
+
+    ```text
+    note: required because it appears within the type `Stats`
+    ```
+
+    The closure wants to take `for_worker: Stats`, and inside `Stats` there is an `Rc`. The error mentions only the `Rc`, but there are two layers to fix.
+
+    | Layer | Original | Problem | Fixed |
+    |---|---|---|---|
+    | Several owners | `Rc` | not `Send` | `Arc` |
+    | Changing through `&self` | `RefCell` | not `Sync` | `Mutex` |
+
+    Changing only `Rc` to `Arc` moves the error on to the `RefCell`. For `Arc<T>` to be `Send`, `T` has to be `Sync`, and `RefCell` is not `Sync`. The compiler reports one layer at a time, so keeping both rows of the table in mind saves a round trip.
+
+    In the method bodies only the names of the calls change.
+
+    | Original | Fixed |
+    |---|---|
+    | `self.seen.borrow_mut().push(n)` | `self.seen.lock().unwrap().push(n)` |
+    | `self.seen.borrow().iter().sum()` | `self.seen.lock().unwrap().iter().sum()` |
+
+    **Not one character of `main` changed.** The signatures of `Stats::new()`, `clone()`, `record()` and `total()` are the same. That is thanks to the sharing and the locking being hidden inside `Stats`. Had `main` held an `Rc<RefCell<Vec<u32>>>` directly and called `borrow_mut()`, the change that brings in a thread would have spread over all of `main`. Putting shared state inside a struct and handling it only through methods also confines each stretch of locking to one method. The guard cannot get out of the method, so there is less room for the "waiting while holding a guard" mistake seen in the previous lesson.
+
+    What `#[derive(Clone)]` does is the same too. Cloning a `Stats` clones the `Arc`, and the list is not copied. The two handles point at the same `Vec`.
+
+    Look at why the output is always `total 16`, too. The order in which `main`'s `record(10)` and the worker's `record(1)`, `record(2)`, `record(3)` interleave is not fixed. The order inside the `Vec` can differ from run to run. But a sum does not depend on order, and `total()` is called after `join()`, so all four values are in.
+
+    **Why this problem forbids `unsafe`.** Add the one line below and the original code compiles, and prints `total 16` as well.
+
+    ```rust
+    unsafe impl Send for Stats {}
+    ```
+
+    This line declares "`Stats` is safe to send to a thread. I guarantee it". The compiler believes it and stops checking. But the guarantee is false. `main`'s `stats` and the worker's `for_worker` change the count of the same `Rc` and the borrow flag of the same `RefCell` together with no lock. It is a data race, and undefined behavior. That running it gave `total 16` proves nothing. The timing of the two threads just did not overlap in this run.
+
+    | | Change to `Arc<Mutex<..>>` | Add `unsafe impl Send` |
+    |---|---|---|
+    | Compiles | yes | yes |
+    | Output of this run | `total 16` | `total 16` |
+    | When two threads `record` at the same time | one thread waits | undefined behavior |
+    | Can a test catch it | | hardly ever |
+
+    On seeing `unsafe impl Send` or `unsafe impl Sync` in a review, **a person has to prove in the compiler's place** that every field of that type really is safe between threads. If it was put in to get rid of a compile error, revert it and change the types.

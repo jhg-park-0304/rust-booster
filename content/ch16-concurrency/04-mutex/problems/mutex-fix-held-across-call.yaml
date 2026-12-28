@@ -1,0 +1,237 @@
+id: mutex-fix-held-across-call
+kind: fix
+title:
+  ko: 멈춰 버리는 Journal
+  en: A Journal that gets stuck
+prompt:
+  ko: |-
+    `Journal`은 줄을 `Mutex<Vec<String>>`에 모읍니다. `add`는 한 줄을 넣고, `add_all`은 지금 몇 줄인지 출력한 뒤 여러 줄을 `add`로 넣습니다. 15.5에서 `RefCell`로 본 코드와 같은 구조입니다.
+
+    이 프로그램은 컴파일되지만 `added start`와 `had 1`을 출력한 뒤 **끝나지 않습니다.** 아래 출력이 나오고 정상 종료하게 고치세요.
+
+    - `lines`의 타입과 `add`는 바꾸지 않습니다. `add_all`은 계속 `add`를 불러서 줄을 넣어야 합니다.
+  en: |-
+    `Journal` collects lines in a `Mutex<Vec<String>>`. `add` puts in one line, and `add_all` prints how many lines there are now and then puts in several lines with `add`. It has the same structure as the code seen with `RefCell` in 15.5.
+
+    This program compiles, but after printing `added start` and `had 1` it **never ends.** Fix it so that the output below comes out and it ends normally.
+
+    - Do not change the type of `lines` or `add`. `add_all` has to go on putting lines in by calling `add`.
+code: |
+  use std::sync::Mutex;
+
+  struct Journal {
+      lines: Mutex<Vec<String>>,
+  }
+
+  impl Journal {
+      fn add(&self, line: &str) {
+          self.lines.lock().unwrap().push(line.to_string());
+      }
+
+      fn add_all(&self, extra: &[&str]) {
+          let lines = self.lines.lock().unwrap();
+          println!("had {}", lines.len());
+          for line in extra {
+              self.add(line);
+          }
+      }
+  }
+
+  fn main() {
+      let journal = Journal { lines: Mutex::new(Vec::new()) };
+      journal.add("start");
+      println!("added start");
+      journal.add_all(&["a", "b"]);
+      println!("total {}", journal.lines.lock().unwrap().len());
+  }
+starter: {}
+runs:
+  - args: []
+    expect:
+      stdout: |
+        added start
+        had 1
+        total 3
+      stderr: ""
+      exit: 0
+solution: |
+  use std::sync::Mutex;
+
+  struct Journal {
+      lines: Mutex<Vec<String>>,
+  }
+
+  impl Journal {
+      fn add(&self, line: &str) {
+          self.lines.lock().unwrap().push(line.to_string());
+      }
+
+      fn add_all(&self, extra: &[&str]) {
+          println!("had {}", self.lines.lock().unwrap().len());
+          for line in extra {
+              self.add(line);
+          }
+      }
+  }
+
+  fn main() {
+      let journal = Journal { lines: Mutex::new(Vec::new()) };
+      journal.add("start");
+      println!("added start");
+      journal.add_all(&["a", "b"]);
+      println!("total {}", journal.lines.lock().unwrap().len());
+  }
+require:
+  - pattern: 'lines:\s*Mutex<Vec<String>>,'
+    message:
+      ko: "`lines`의 타입은 `Mutex<Vec<String>>` 그대로 둡니다."
+      en: "Leave the type of `lines` as `Mutex<Vec<String>>`."
+  - pattern: 'fn add\(&self, line: &str\) \{\s*self\.lines\.lock\(\)\.unwrap\(\)\.push\(line\.to_string\(\)\);\s*\}'
+    message:
+      ko: "`add`는 바꾸지 않습니다."
+      en: "Do not change `add`."
+  - pattern: 'self\.add\(line\)'
+    message:
+      ko: "`add_all`은 `self.add(line)`으로 줄을 넣어야 합니다."
+      en: "`add_all` has to put lines in with `self.add(line)`."
+explain:
+  ko: |-
+    ```rust
+    fn add_all(&self, extra: &[&str]) {
+        println!("had {}", self.lines.lock().unwrap().len());   // guard가 이 문장에서 끝난다
+        for line in extra {
+            self.add(line);
+        }
+    }
+    ```
+
+    원래 코드가 멈춘 자리는 9번 줄, `add` 안의 `lock()`입니다. **원인은 13번 줄에 있습니다.**
+
+    | 줄 | 일어나는 일 | 살아 있는 guard |
+    |---|---|---|
+    | 23 | `add("start")`. 잠그고, 넣고, 그 문장에서 푼다 | |
+    | 13 | `add_all`이 guard를 `lines`에 담는다 | `lines` |
+    | 14 | `had 1` 출력 | `lines` |
+    | 16 | `self.add(line)`을 부른다 | `lines` |
+    | 9 | `add`가 `lock()`을 부른다. 잠겨 있으므로 풀리기를 기다린다 | `lines` |
+
+    잠금을 풀 수 있는 것은 `lines`가 사라지는 것뿐이고, `lines`는 `add_all`이 끝나야 사라집니다. `add_all`은 `add`가 돌아오기를 기다리고, `add`는 잠금이 풀리기를 기다립니다. **같은 thread가 자기 자신을 기다립니다.** thread가 하나뿐인 프로그램에서도 deadlock이 생깁니다.
+
+    15.5에서 같은 구조의 `RefCell` 코드는 panic했습니다.
+
+    | | 15.5의 `RefCell` | 이 문제의 `Mutex` |
+    |---|---|---|
+    | 9번 줄의 호출 | `borrow_mut()` | `lock()` |
+    | 이미 열려 있을 때 | panic. `RefCell already borrowed` | 기다린다 |
+    | 증상 | 메시지와 줄 번호가 찍히고 죽는다 | 아무 메시지 없이 멈춰 있다 |
+    | 찾는 단서 | panic 메시지 | 없다. 어디서 멈췄는지부터 찾아야 한다 |
+
+    `Mutex` 쪽이 훨씬 찾기 어렵습니다. 로그에는 `had 1`이 마지막 줄로 남아 있을 뿐입니다. 표준 라이브러리 문서는 같은 thread가 다시 잠그는 경우의 동작을 정해 두지 않고 "돌아오지 않는다"고만 하므로, 환경에 따라 panic으로 나타날 수도 있습니다. 어느 쪽이든 프로그램은 계속되지 않습니다.
+
+    고친 코드에서는 guard가 `println!` 문장 안에서만 삽니다. 길이를 읽고 문장이 끝나면 잠금이 풀리고, 그 뒤의 `add`는 각자 잠갔다 풉니다.
+
+    guard를 변수에 담아야 한다면 `add`를 부르기 전에 풀어 줍니다.
+
+    ```rust
+    let lines = self.lines.lock().unwrap();
+    println!("had {}", lines.len());
+    drop(lines);
+    for line in extra {
+        self.add(line);
+    }
+    ```
+
+    **고친 코드가 포기한 것도 봐야 합니다.** 이제 "길이를 읽는 것"과 "줄을 넣는 것"은 서로 다른 잠금 구간입니다. 다른 thread가 그 사이에 줄을 넣을 수 있고, `add` 사이사이에도 끼어들 수 있습니다. `had 1`이라고 출력한 뒤 실제로는 2줄 뒤에 붙을 수도 있습니다. 그것이 문제가 되는 요구사항이라면 방법이 달라집니다.
+
+    | 요구사항 | 구조 |
+    |---|---|
+    | 줄이 섞여도 된다 | 위의 고친 코드 |
+    | `add_all`의 줄들이 연달아 들어가야 한다 | 잠금을 한 번 얻고, **잠긴 채로 넣는 내부 함수**를 따로 둔다 |
+
+    ```rust
+    fn push_locked(lines: &mut Vec<String>, line: &str) {
+        lines.push(line.to_string());
+    }
+
+    fn add_all(&self, extra: &[&str]) {
+        let mut lines = self.lines.lock().unwrap();
+        println!("had {}", lines.len());
+        for line in extra {
+            Self::push_locked(&mut lines, line);
+        }
+    }
+    ```
+
+    "잠그는 public method"와 "이미 잠긴 값을 `&mut`로 받는 내부 함수"를 나누는 것이 흔한 모양입니다. 내부 함수는 `&mut Vec<String>`을 받으므로 **잠그지 않고는 부를 수 없고, 다시 잠글 수도 없습니다.** 타입이 규칙을 대신 지킵니다. 이 문제에서는 `add`를 그대로 쓰라고 했으므로 첫 번째 방법이 답입니다.
+
+    리뷰에서 찾는 방법은 15.5와 같습니다. guard가 변수에 담긴 곳을 찾고, 그 scope 안에서 부르는 함수가 같은 `Mutex`를 잠그는지 봅니다. 직접 잠그지 않아도 그 함수가 부르는 함수, 넘겨받은 callback이 잠글 수 있습니다.
+  en: |-
+    ```rust
+    fn add_all(&self, extra: &[&str]) {
+        println!("had {}", self.lines.lock().unwrap().len());   // the guard ends in this statement
+        for line in extra {
+            self.add(line);
+        }
+    }
+    ```
+
+    The place the original code got stuck is line 9, the `lock()` inside `add`. **The cause is on line 13.**
+
+    | Line | What happens | Guard alive |
+    |---|---|---|
+    | 23 | `add("start")`. Locks, pushes, and unlocks within that statement | |
+    | 13 | `add_all` puts the guard in `lines` | `lines` |
+    | 14 | prints `had 1` | `lines` |
+    | 16 | calls `self.add(line)` | `lines` |
+    | 9 | `add` calls `lock()`. It is locked, so it waits for the release | `lines` |
+
+    The only thing that can release the lock is `lines` going away, and `lines` goes away only when `add_all` ends. `add_all` waits for `add` to return, and `add` waits for the lock to be released. **The same thread is waiting for itself.** A deadlock happens even in a program with a single thread.
+
+    In 15.5 the `RefCell` code of the same structure panicked.
+
+    | | The `RefCell` of 15.5 | The `Mutex` of this problem |
+    |---|---|---|
+    | The call on line 9 | `borrow_mut()` | `lock()` |
+    | When it is already open | panic. `RefCell already borrowed` | waits |
+    | Symptom | a message and a line number are printed and it dies | it sits there with no message |
+    | The clue for finding it | the panic message | none. First you have to find where it is stuck |
+
+    The `Mutex` side is much harder to find. All the log shows is `had 1` as its last line. The standard library documentation leaves the behavior of the same thread locking again open and says only that it "will not return", so depending on the environment it may show as a panic. Either way the program does not go on.
+
+    In the fixed code the guard lives only within the `println!` statement. It reads the length, the statement ends and the lock is released, and each `add` after that locks and unlocks on its own.
+
+    If the guard has to be in a variable, release it before calling `add`.
+
+    ```rust
+    let lines = self.lines.lock().unwrap();
+    println!("had {}", lines.len());
+    drop(lines);
+    for line in extra {
+        self.add(line);
+    }
+    ```
+
+    **What the fixed code gave up needs looking at too.** "Reading the length" and "putting in the lines" are now separate stretches of locking. Another thread can put a line in between them, and between one `add` and the next. Having printed `had 1`, the lines may in fact be appended after 2. If the requirements make that a problem, the approach changes.
+
+    | Requirement | Structure |
+    |---|---|
+    | The lines may interleave | The fixed code above |
+    | The lines of one `add_all` have to go in together | Lock once, and have a separate **inner function that pushes while locked** |
+
+    ```rust
+    fn push_locked(lines: &mut Vec<String>, line: &str) {
+        lines.push(line.to_string());
+    }
+
+    fn add_all(&self, extra: &[&str]) {
+        let mut lines = self.lines.lock().unwrap();
+        println!("had {}", lines.len());
+        for line in extra {
+            Self::push_locked(&mut lines, line);
+        }
+    }
+    ```
+
+    Splitting "public methods that lock" from "inner functions that take the already locked value by `&mut`" is a common shape. The inner function takes a `&mut Vec<String>`, so **it cannot be called without locking, and it cannot lock again.** The types keep the rule for you. This problem said to keep using `add`, so the first way is the answer.
+
+    The way to find it in a review is the same as in 15.5. Find where a guard is put in a variable, and look at whether the functions called within its scope lock the same `Mutex`. Even if they do not lock it directly, a function they call, or a callback passed in, may.

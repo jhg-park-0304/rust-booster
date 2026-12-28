@@ -1,0 +1,198 @@
+id: arc-fix-shared-map
+kind: fix
+title:
+  ko: thread마다 map에 한 줄씩
+  en: One entry per thread into a map
+prompt:
+  ko: |-
+    단어마다 thread를 하나씩 만들어, 각 thread가 공유 map `lengths`에 `(단어, 길이)`를 넣게 하려 합니다. `Arc`로 map을 나눠 주었지만 컴파일되지 않습니다. 아래 출력이 나오게 고치세요.
+
+    - 각 thread가 `lengths`에 **직접** `insert(word, word.len())`을 하는 구조는 그대로 둡니다.
+    - thread는 `thread::spawn`으로 만듭니다.
+  en: |-
+    The plan is one thread per word, each thread putting `(word, length)` into the shared map `lengths`. The map is shared out with `Arc`, but it does not compile. Fix it so that the output below comes out.
+
+    - Keep the structure in which each thread calls `insert(word, word.len())` on `lengths` **itself**.
+    - Create the threads with `thread::spawn`.
+code: |
+  use std::collections::HashMap;
+  use std::sync::Arc;
+  use std::thread;
+
+  fn main() {
+      let lengths = Arc::new(HashMap::new());
+      let mut handles = Vec::new();
+
+      for word in ["apple", "kiwi", "banana"] {
+          let lengths = Arc::clone(&lengths);
+          handles.push(thread::spawn(move || {
+              lengths.insert(word, word.len());
+          }));
+      }
+      for handle in handles {
+          handle.join().unwrap();
+      }
+
+      let mut entries: Vec<_> = lengths.iter().collect();
+      entries.sort();
+      println!("{entries:?}");
+  }
+starter:
+  error: E0596
+expect:
+  stdout: |
+    [("apple", 5), ("banana", 6), ("kiwi", 4)]
+solution: |
+  use std::collections::HashMap;
+  use std::sync::{Arc, Mutex};
+  use std::thread;
+
+  fn main() {
+      let lengths = Arc::new(Mutex::new(HashMap::new()));
+      let mut handles = Vec::new();
+
+      for word in ["apple", "kiwi", "banana"] {
+          let lengths = Arc::clone(&lengths);
+          handles.push(thread::spawn(move || {
+              lengths.lock().unwrap().insert(word, word.len());
+          }));
+      }
+      for handle in handles {
+          handle.join().unwrap();
+      }
+
+      let lengths = lengths.lock().unwrap();
+      let mut entries: Vec<_> = lengths.iter().collect();
+      entries.sort();
+      println!("{entries:?}");
+  }
+require:
+  - pattern: 'thread::spawn'
+    message:
+      ko: "thread는 `thread::spawn`으로 만듭니다."
+      en: "Create the threads with `thread::spawn`."
+  - pattern: '\.insert\(word, word\.len\(\)\)'
+    message:
+      ko: "각 thread가 `insert(word, word.len())`으로 map에 직접 넣는 구조를 유지합니다."
+      en: "Keep the structure in which each thread puts into the map itself with `insert(word, word.len())`."
+explain:
+  ko: |-
+    ```rust
+    let lengths = Arc::new(Mutex::new(HashMap::new()));
+
+    // thread 안에서
+    lengths.lock().unwrap().insert(word, word.len());
+
+    // join이 끝난 뒤
+    let lengths = lengths.lock().unwrap();
+    let mut entries: Vec<_> = lengths.iter().collect();
+    ```
+
+    원래 코드의 에러는 12번 줄의 `E0596`입니다.
+
+    ```text
+    error[E0596]: cannot borrow data in an `Arc` as mutable
+    ```
+
+    `insert`는 `&mut HashMap`이 필요하고, `Arc`는 `&`만 줍니다. 소유자를 나누는 것(`Arc`)과 나눈 값을 바꾸는 것(`Mutex`)은 별개의 일이고, 원래 코드에는 앞의 것만 있었습니다.
+
+    바뀐 곳은 셋입니다.
+
+    | 줄 | 원래 | 고친 뒤 | 이유 |
+    |---|---|---|---|
+    | 6 | `Arc::new(HashMap::new())` | `Arc::new(Mutex::new(HashMap::new()))` | 바꿀 수 있게 `Mutex`로 감싼다 |
+    | 12 | `lengths.insert(..)` | `lengths.lock().unwrap().insert(..)` | guard를 통해 `&mut HashMap`을 얻는다 |
+    | 19 | `lengths.iter()` | `lengths.lock().unwrap()`을 변수에 담고 `.iter()` | 읽을 때도 잠가야 한다 |
+
+    세 번째를 놓치기 쉽습니다. thread가 모두 끝난 뒤라 `main`만 남았지만, 타입은 여전히 `Arc<Mutex<HashMap<..>>>`이고 안의 값에 닿는 길은 `lock()`뿐입니다. 그리고 guard를 **변수에 담아야** 합니다.
+
+    ```rust
+    let mut entries: Vec<_> = lengths.lock().unwrap().iter().collect();   // E0716
+    ```
+
+    `entries`는 map 안의 key와 value를 가리키는 reference의 `Vec`입니다. 한 문장 안에서 잠그면 guard가 그 문장 끝에서 사라지고, reference들은 잠금이 풀린 값을 가리키게 됩니다. 컴파일러가 막습니다. guard가 `entries`보다 오래 살도록 변수에 담습니다. 앞 lesson에서 본 "guard 밖으로 reference를 내보낼 수 없다"와 같은 규칙입니다.
+
+    12번 줄에서는 반대로 guard를 **담지 않습니다.** `lock().unwrap().insert(..)` 한 문장에서 잠그고, 넣고, 풉니다. 각 thread가 lock을 쥐는 시간은 `insert` 한 번입니다.
+
+    출력을 정렬하는 이유도 봅니다. `HashMap`은 순서를 보장하지 않고(8장), 세 thread가 넣는 순서도 정해져 있지 않습니다. 이 프로그램에서 정해져 있는 것은 "join이 끝난 뒤 map에 세 항목이 들어 있다"뿐입니다. 정렬해서 출력하므로 결과가 항상 같습니다.
+
+    **이 구조가 최선인지는 따로 물어야 합니다.** 문제는 "각 thread가 map에 직접 넣는다"를 조건으로 주었습니다. 조건이 없다면, 각 thread는 결과를 **돌려주기만** 하면 됩니다.
+
+    ```rust
+    for word in ["apple", "kiwi", "banana"] {
+        handles.push(thread::spawn(move || (word, word.len())));
+    }
+
+    let lengths: HashMap<&str, usize> =
+        handles.into_iter().map(|h| h.join().unwrap()).collect();
+    ```
+
+    `Arc`도 `Mutex`도 없습니다. map은 `main`만 갖고, thread는 `(단어, 길이)`를 `join()`의 값으로 넘깁니다. 출력은 같습니다. 잠글 것이 없으므로 lock을 기다리는 thread도, poison도, deadlock도 없습니다.
+
+    | 구조 | 맞는 자리 |
+    |---|---|
+    | `join()`의 값으로 모은다 | thread마다 결과가 하나이고, 끝난 뒤에 모으면 된다 |
+    | channel로 보낸다 | 결과가 여러 개이거나, 나오는 대로 처리해야 한다 |
+    | `Arc<Mutex<_>>`에 넣는다 | thread들이 실행 **도중에** 서로의 결과를 읽어야 한다. cache, 중복 검사 |
+
+    리뷰에서 `Arc<Mutex<HashMap<..>>>`에 thread들이 `insert`만 하고 아무도 중간에 읽지 않는다면, 위의 두 가지로 바꿀 수 있는 코드입니다.
+  en: |-
+    ```rust
+    let lengths = Arc::new(Mutex::new(HashMap::new()));
+
+    // inside the thread
+    lengths.lock().unwrap().insert(word, word.len());
+
+    // after the joins
+    let lengths = lengths.lock().unwrap();
+    let mut entries: Vec<_> = lengths.iter().collect();
+    ```
+
+    The error in the original code is `E0596` on line 12.
+
+    ```text
+    error[E0596]: cannot borrow data in an `Arc` as mutable
+    ```
+
+    `insert` needs a `&mut HashMap`, and `Arc` gives only `&`. Sharing out ownership (`Arc`) and changing the shared value (`Mutex`) are separate jobs, and the original code had only the first.
+
+    Three places changed.
+
+    | Line | Original | Fixed | Why |
+    |---|---|---|---|
+    | 6 | `Arc::new(HashMap::new())` | `Arc::new(Mutex::new(HashMap::new()))` | wrap in a `Mutex` so it can be changed |
+    | 12 | `lengths.insert(..)` | `lengths.lock().unwrap().insert(..)` | get a `&mut HashMap` through the guard |
+    | 19 | `lengths.iter()` | put `lengths.lock().unwrap()` in a variable, then `.iter()` | reading needs the lock too |
+
+    The third is easy to miss. All the threads have ended and only `main` is left, but the type is still `Arc<Mutex<HashMap<..>>>`, and the only way to the value inside is `lock()`. And the guard **has to go in a variable.**
+
+    ```rust
+    let mut entries: Vec<_> = lengths.lock().unwrap().iter().collect();   // E0716
+    ```
+
+    `entries` is a `Vec` of references to the keys and values inside the map. Locking within the one statement makes the guard go away at the end of that statement, leaving the references pointing at an unlocked value. The compiler stops it. Put the guard in a variable so that it lives longer than `entries`. It is the same rule as "a reference cannot be let out past the guard" from the previous lesson.
+
+    On line 12 it is the other way round: the guard is **not** put in a variable. The single statement `lock().unwrap().insert(..)` locks, inserts and unlocks. Each thread holds the lock for one `insert`.
+
+    Look at why the output is sorted, too. A `HashMap` guarantees no order (chapter 8), and the order in which the three threads insert is not fixed either. All that is fixed in this program is "after the joins, the map holds three entries". Sorting before printing makes the result always the same.
+
+    **Whether this structure is the best one is a separate question.** The problem gave "each thread puts into the map itself" as a condition. Without that condition, each thread only needs to **give back** its result.
+
+    ```rust
+    for word in ["apple", "kiwi", "banana"] {
+        handles.push(thread::spawn(move || (word, word.len())));
+    }
+
+    let lengths: HashMap<&str, usize> =
+        handles.into_iter().map(|h| h.join().unwrap()).collect();
+    ```
+
+    There is no `Arc` and no `Mutex`. Only `main` has the map, and each thread hands over `(word, length)` as the value of `join()`. The output is the same. With nothing to lock, there is no thread waiting for a lock, no poison and no deadlock.
+
+    | Structure | Where it fits |
+    |---|---|
+    | Collect through the value of `join()` | One result per thread, and collecting after they end is fine |
+    | Send over a channel | Several results, or they have to be handled as they come |
+    | Put into an `Arc<Mutex<_>>` | The threads have to read each other's results **while** running. A cache, a duplicate check |
+
+    If, in a review, threads only `insert` into an `Arc<Mutex<HashMap<..>>>` and nobody reads it midway, it is code that can be changed into one of the two above.

@@ -1,0 +1,109 @@
+id: sync-compile-generic-bound
+kind: compile
+title:
+  ko: 값을 thread로 넘기는 generic 함수
+  en: A generic function that gives a value to a thread
+prompt:
+  ko: |-
+    `report_later`는 출력할 수 있는 값을 받아, 새 thread에서 출력합니다. `'static` bound는 16.1에서 본 `spawn`의 요구를 채우려고 적었습니다. `main`이 넘기는 `42`와 `String`은 둘 다 `Send`입니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `report_later` takes a value that can be printed and prints it on a new thread. The `'static` bound was written to meet the requirement of `spawn` seen in 16.1. The `42` and the `String` that `main` passes are both `Send`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::fmt::Display;
+  use std::thread;
+
+  fn report_later<T: Display + 'static>(value: T) -> thread::JoinHandle<()> {
+      thread::spawn(move || {
+          println!("report: {value}");
+      })
+  }
+
+  fn main() {
+      report_later(42).join().unwrap();
+      report_later(String::from("ready")).join().unwrap();
+  }
+expect:
+  compiles: false
+  error: E0277
+  line: 5
+explain:
+  ko: |-
+    컴파일되지 않습니다. 5번 줄에서 `E0277`입니다.
+
+    ```text
+    error[E0277]: `T` cannot be sent between threads safely
+    ```
+
+    에러가 난 곳은 `main`의 호출이 아니라 **함수 본문**입니다. `main`이 `42`를 넘기든 `String`을 넘기든 상관이 없습니다. `main`의 두 줄을 지워도 같은 에러가 납니다.
+
+    generic 함수는 **`T`에 대해 signature에 적힌 것만** 알고 본문을 검사받습니다(10장). `report_later`가 `T`에 대해 아는 것은 둘입니다.
+
+    | bound | 본문에서 할 수 있게 되는 일 |
+    |---|---|
+    | `Display` | `{value}`로 출력한다 |
+    | `'static` | 빌린 것이 없으므로 thread가 오래 살아도 된다 |
+
+    `spawn`은 closure에게 `Send`도 요구합니다. closure는 `value: T`를 갖고 있고, `T`가 `Send`인지는 signature 어디에도 적혀 있지 않습니다. `Display + 'static`을 채우면서 `Send`가 아닌 타입이 있습니다. `Rc<String>`이 그렇습니다. 이 함수가 컴파일된다면 `report_later(Rc::new(String::from("x")))`도 컴파일될 것이고, `Rc`가 thread로 넘어갑니다.
+
+    rustc가 고칠 곳을 알려 줍니다.
+
+    ```text
+    help: consider further restricting type parameter `T` with trait `Send`
+    ```
+
+    ```rust
+    fn report_later<T: Display + Send + 'static>(value: T) -> thread::JoinHandle<()> {
+    ```
+
+    이제 `report: 42`와 `report: ready`를 출력합니다. 그리고 `Rc<String>`을 넘기는 호출은 **호출하는 자리에서** 에러가 됩니다.
+
+    `Send`와 `'static`은 서로 다른 것을 지킵니다. 둘 다 있어야 합니다.
+
+    | bound | 막는 것 | 빠졌을 때 통과할 뻔한 타입 |
+    |---|---|---|
+    | `'static` | thread가 이미 사라진 값을 가리키는 것 | `&String` (지역 변수의 reference) |
+    | `Send` | lock 없이 두 thread가 같은 상태에 닿는 것 | `Rc<String>` |
+
+    이 문제가 보여 주는 것은 **`Send`가 특별한 언어 기능이 아니라 보통의 trait bound**라는 점입니다. `spawn`의 signature에 `F: Send`가 적혀 있고, 그 요구가 호출하는 쪽으로 거슬러 올라갑니다. 값을 thread로 넘기는 함수를 감싸는 함수는 같은 bound를 자기 signature에 다시 적어야 합니다. `T: Display`가 필요한 함수를 감쌀 때 `T: Display`를 적는 것과 똑같습니다.
+
+    리뷰에서는 반대 방향으로도 읽습니다. 함수 signature에 `T: Send + 'static`이 보이면 "**이 함수는 받은 값을 다른 thread로 넘긴다**"는 뜻으로 읽을 수 있습니다. 본문을 열어 보지 않아도 signature가 그것을 말해 줍니다. 그 bound가 본문에서 쓰이지 않는데 붙어 있다면, 호출하는 쪽을 필요 없이 제한하고 있는 것입니다.
+  en: |-
+    It does not compile. `E0277` on line 5.
+
+    ```text
+    error[E0277]: `T` cannot be sent between threads safely
+    ```
+
+    The error is not at the calls in `main` but in **the body of the function.** Whether `main` passes `42` or a `String` makes no difference. Delete the two lines of `main` and the same error appears.
+
+    A generic function has its body checked knowing **only what the signature says about `T`** (chapter 10). `report_later` knows two things about `T`.
+
+    | Bound | What it lets the body do |
+    |---|---|
+    | `Display` | print with `{value}` |
+    | `'static` | nothing is borrowed, so the thread may live long |
+
+    `spawn` requires `Send` of the closure as well. The closure has `value: T`, and nowhere does the signature say whether `T` is `Send`. There are types that meet `Display + 'static` and are not `Send`. `Rc<String>` is one. If this function compiled, `report_later(Rc::new(String::from("x")))` would compile too, and an `Rc` would go to a thread.
+
+    rustc tells you where to fix it.
+
+    ```text
+    help: consider further restricting type parameter `T` with trait `Send`
+    ```
+
+    ```rust
+    fn report_later<T: Display + Send + 'static>(value: T) -> thread::JoinHandle<()> {
+    ```
+
+    Now it prints `report: 42` and `report: ready`. And a call that passes an `Rc<String>` becomes an error **at the place of the call.**
+
+    `Send` and `'static` guard different things. Both are needed.
+
+    | Bound | What it rules out | A type that would have got through without it |
+    |---|---|---|
+    | `'static` | a thread pointing at a value that is already gone | `&String` (a reference to a local variable) |
+    | `Send` | two threads reaching the same state with no lock | `Rc<String>` |
+
+    What this problem shows is **that `Send` is not a special language feature but an ordinary trait bound.** `F: Send` is written in the signature of `spawn`, and that requirement travels back up to the caller. A function that wraps a function giving a value to a thread has to state the same bound again in its own signature. It is exactly like writing `T: Display` when wrapping a function that needs `T: Display`.
+
+    In a review, read it in the other direction too. A `T: Send + 'static` in a function's signature can be read as **"this function gives the value it receives to another thread"**. The signature says so without opening the body. If that bound is there and the body does not use it, it is restricting callers for nothing.

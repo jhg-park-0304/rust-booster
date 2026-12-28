@@ -124,6 +124,83 @@
         "rendered": "error[E0432]: unresolved imports `art::PrimaryColor`, `art::mix`\n --> src/main.rs:1:11\n  |\n1 | use art::{PrimaryColor, mix};\n  |           ^^^^^^^^^^^^  ^^^ no `mix` in the root\n  |           |\n  |           no `PrimaryColor` in the root"
       }
     },
+    "arc-cli-join-holding": {
+      "hash": "8a748aa1f3be19c6",
+      "facts": {
+        "kind": "cli",
+        "stdout": "main added",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": null
+      }
+    },
+    "arc-compile-no-mutex": {
+      "hash": "8b1ae0346af62ddf",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0596",
+        "primaryLine": 9,
+        "relatedLines": [],
+        "rendered": "error[E0596]: cannot borrow data in an `Arc` as mutable\n --> main.rs:9:9\n  |\n9 |         worker_hits.push(1);\n  |         ^^^^^^^^^^^ cannot borrow as mutable\n  |\n  = help: trait `DerefMut` is required to modify through a dereference, but it is not implemented for `Arc<Vec<i32>>`"
+      }
+    },
+    "arc-compile-rc-mutex": {
+      "hash": "a86ddede8b6aec6b",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 9,
+        "relatedLines": [],
+        "rendered": "error[E0277]: `Rc<std::sync::Mutex<i32>>` cannot be sent between threads safely\n   --> main.rs:9:32\n    |\n  9 |       let worker = thread::spawn(move || {\n    |                    ------------- ^------\n    |                    |             |\n    |  __________________|_____________within this `{closure@main.rs:9:32: 9:39}`\n    | |                  |\n    | |                  required by a bound introduced by this call\n 10 | |         *worker_counter.lock().unwrap() += 1;\n 11 | |     });\n    | |_____^ `Rc<std::sync::Mutex<i32>>` cannot be sent between threads safely\n    |\n    = help: within `{closure@main.rs:9:32: 9:39}`, the trait `Send` is not implemented for `Rc<std::sync::Mutex<i32>>`\nnote: required because it's used within this closure\n   --> main.rs:9:32\n    |\n  9 |     let worker = thread::spawn(move || {\n    |                                ^^^^^^^\nnote: required by a bound in `spawn`\n   --> <rust-src>/library/std/src/thread/functions.rs:128:8\n    |\n125 | pub fn spawn<F, T>(f: F) -> JoinHandle<T>\n    |        ----- required by a bound in this function\n...\n128 |     F: Send + 'static,\n    |        ^^^^ required by this bound in `spawn`"
+      }
+    },
+    "arc-fix-shared-map": {
+      "hash": "f0302fb8beddaf80",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0596]: cannot borrow data in an `Arc` as mutable\n  --> main.rs:12:13\n   |\n12 |             lengths.insert(word, word.len());\n   |             ^^^^^^^ cannot borrow as mutable\n   |\n   = help: trait `DerefMut` is required to modify through a dereference, but it is not implemented for `Arc<HashMap<&str, usize>>`"
+      }
+    },
+    "arc-probe-loop-move": {
+      "hash": "d57b1359e8f8c259",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 9,
+        "relatedLines": [
+          {
+            "line": 8,
+            "label": "inside of this loop"
+          },
+          {
+            "line": 10,
+            "label": "use occurs due to use in closure"
+          },
+          {
+            "line": 5,
+            "label": "move occurs because `counter` has type `std::sync::Mutex<i32>`, which does not implement the `Copy` trait"
+          }
+        ],
+        "rendered": "error[E0382]: use of moved value: `counter`\n  --> main.rs:9:36\n   |\n 5 |     let counter = Mutex::new(0);\n   |         ------- move occurs because `counter` has type `std::sync::Mutex<i32>`, which does not implement the `Copy` trait\n...\n 8 |     for _ in 0..3 {\n   |     ------------- inside of this loop\n 9 |         let handle = thread::spawn(move || {\n   |                                    ^^^^^^^ value moved into closure here, in previous iteration of loop\n10 |             *counter.lock().unwrap() += 1;\n   |              ------- use occurs due to use in closure"
+      }
+    },
+    "arc-trace-counter": {
+      "hash": "13a1d3a22e9d6183",
+      "facts": {
+        "kind": "trace",
+        "stdout": "owners 1\ncount 1000"
+      }
+    },
+    "arc-trace-read-only": {
+      "hash": "2845ac6cf6e44330",
+      "facts": {
+        "kind": "trace",
+        "stdout": "[6, 15]\n6 1"
+      }
+    },
     "arg-cli-count": {
       "hash": "007e6b71a58a52c2",
       "facts": {
@@ -680,6 +757,77 @@
         "stderr": "",
         "stderrKind": "none",
         "exit": 1
+      }
+    },
+    "chan-cli-clone-keeps-open": {
+      "hash": "6c46f92753387750",
+      "facts": {
+        "kind": "cli",
+        "stdout": "got 10\ngot 20\ngot 30",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": null
+      }
+    },
+    "chan-cli-join-before-send": {
+      "hash": "d5b8b17465358ce2",
+      "facts": {
+        "kind": "cli",
+        "stdout": "worker waits",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": null
+      }
+    },
+    "chan-cli-many-producers": {
+      "hash": "cd16589bf54c3963",
+      "facts": {
+        "kind": "cli",
+        "stdout": "6\n[1, 2, 2, 3, 4, 6]",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": 0
+      }
+    },
+    "chan-compile-use-after-send": {
+      "hash": "1cf59e26c6915e97",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 10,
+        "relatedLines": [
+          {
+            "line": 9,
+            "label": "value moved here"
+          },
+          {
+            "line": 8,
+            "label": "move occurs because `report` has type `String`, which does not implement the `Copy` trait"
+          }
+        ],
+        "rendered": "error[E0382]: borrow of moved value: `report`\n  --> main.rs:10:35\n   |\n 8 |         let report = String::from(\"3 files checked\");\n   |             ------ move occurs because `report` has type `String`, which does not implement the `Copy` trait\n 9 |         tx.send(report).unwrap();\n   |                 ------ value moved here\n10 |         println!(\"sent {} bytes\", report.len());\n   |                                   ^^^^^^ value borrowed here after move"
+      }
+    },
+    "chan-fix-close-channel": {
+      "hash": "faf9645a382f7fe0",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "$ cargo run\n\n(still running after 5 seconds: stopped)"
+      }
+    },
+    "chan-probe-single-producer": {
+      "hash": "2bdea1e66fb4d076",
+      "facts": {
+        "kind": "trace",
+        "stdout": "got 10\ngot 20\ngot 30\ndone"
+      }
+    },
+    "chan-trace-both-ends": {
+      "hash": "db9b92e911fcc72a",
+      "facts": {
+        "kind": "trace",
+        "stdout": "Err(Empty)\nOk(1)\nOk(2)\nErr(RecvError)\nErr(Disconnected)\ntrue"
       }
     },
     "clab-compare-new-or-build": {
@@ -2895,6 +3043,61 @@
         "stdout": "got a\ndrop a\nend of main\ndrop b"
       }
     },
+    "mutex-cli-poisoned": {
+      "hash": "407b89ea69922226",
+      "facts": {
+        "kind": "cli",
+        "stdout": "worker ok: false\npoisoned: true",
+        "stderr": "\nthread '<unnamed>' panicked at src/main.rs:11:13:\nworker failed\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\nthread 'main' panicked at src/main.rs:17:30:\ncalled `Result::unwrap()` on an `Err` value: PoisonError { .. }",
+        "stderrKind": "panic",
+        "exit": 101
+      }
+    },
+    "mutex-compile-no-lock": {
+      "hash": "81c59e690f7c514a",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0599",
+        "primaryLine": 6,
+        "relatedLines": [],
+        "rendered": "error[E0599]: no method named `push` found for struct `std::sync::Mutex<T>` in the current scope\n    --> main.rs:6:12\n     |\n   6 |     scores.push(3);\n     |            ^^^^ method not found in `std::sync::Mutex<Vec<{integer}>>`\n     |\nnote: the method `push` exists on the type `Vec<{integer}>`\n    --> <rust-src>/library/alloc/src/vec/mod.rs:1003:5\n     |\n1003 |     pub fn push(&mut self, value: T) {\n     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nhelp: use `.lock().unwrap()` to borrow the `Vec<{integer}>`, blocking the current thread until it can be acquired\n     |\n   6 |     scores.lock().unwrap().push(3);\n     |           ++++++++++++++++"
+      }
+    },
+    "mutex-compile-reference-escapes": {
+      "hash": "6f5d3db10372749a",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0515",
+        "primaryLine": 4,
+        "relatedLines": [],
+        "rendered": "error[E0515]: cannot return value referencing temporary value\n --> main.rs:4:5\n  |\n4 |     &names.lock().unwrap()[0]\n  |     ^---------------------^^^\n  |     ||\n  |     |temporary value created here\n  |     returns a value referencing data owned by the current function"
+      }
+    },
+    "mutex-fix-held-across-call": {
+      "hash": "8b2bb32e4597456e",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "$ cargo run\nadded start\nhad 1\n(still running after 5 seconds: stopped)"
+      }
+    },
+    "mutex-probe-push-without-mut": {
+      "hash": "ab0b74f79e77ff6b",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "[1, 2, 3]"
+      }
+    },
+    "mutex-trace-guard-scope": {
+      "hash": "100d6e8228d12153",
+      "facts": {
+        "kind": "trace",
+        "stdout": "in block: false\nafter block: true\nafter statement: true\nlast use next: 11\nafter last use: false"
+      }
+    },
     "option-compile-match-ref": {
       "hash": "524a7c4f7b4099a0",
       "facts": {
@@ -4673,6 +4876,64 @@
         "stdout": "[hello] [big world] 3"
       }
     },
+    "spawn-cli-worker-panics": {
+      "hash": "230ddc39b043707b",
+      "facts": {
+        "kind": "cli",
+        "stdout": "worker failed\nmain done",
+        "stderr": "\nthread '<unnamed>' panicked at src/main.rs:6:14:\nindex out of bounds: the len is 0 but the index is 0\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
+        "stderrKind": "panic",
+        "exit": 0
+      }
+    },
+    "spawn-compile-join-twice": {
+      "hash": "d9c5d2ee265b8879",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 7,
+        "relatedLines": [
+          {
+            "line": 6,
+            "label": "`handle` moved due to this method call"
+          },
+          {
+            "line": 4,
+            "label": "move occurs because `handle` has type `JoinHandle<i32>`, which does not implement the `Copy` trait"
+          }
+        ],
+        "rendered": "error[E0382]: use of moved value: `handle`\n   --> main.rs:7:18\n    |\n  4 |     let handle = thread::spawn(|| 5);\n    |         ------ move occurs because `handle` has type `JoinHandle<i32>`, which does not implement the `Copy` trait\n  5 |\n  6 |     let first = handle.join().unwrap();\n    |                        ------ `handle` moved due to this method call\n  7 |     let second = handle.join().unwrap();\n    |                  ^^^^^^ value used here after move\n    |\nnote: `JoinHandle::<T>::join` takes ownership of the receiver `self`, which moves `handle`\n   --> <rust-src>/library/std/src/thread/join_handle.rs:149:17\n    |\n149 |     pub fn join(self) -> Result<T> {\n    |                 ^^^^"
+      }
+    },
+    "spawn-fix-lost-output": {
+      "hash": "59cd5f0f7902b397",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "$ cargo run\ndone\n(exit code 0)"
+      }
+    },
+    "spawn-probe-main-ends-first": {
+      "hash": "bf27c9cb09797524",
+      "facts": {
+        "kind": "trace",
+        "stdout": "main done"
+      }
+    },
+    "spawn-trace-join-order": {
+      "hash": "6b4f968150cca1aa",
+      "facts": {
+        "kind": "trace",
+        "stdout": "worker 1\nworker 2\nworker 3\nmain 1\nmain 2"
+      }
+    },
+    "spawn-trace-join-value": {
+      "hash": "9032b713b8a5755a",
+      "facts": {
+        "kind": "trace",
+        "stdout": "spawned\nslow\nfast\n56"
+      }
+    },
     "str-compile-for-string": {
       "hash": "d262e70a78b1ea77",
       "facts": {
@@ -4898,6 +5159,77 @@
         "kind": "review"
       }
     },
+    "sync-compile-cell-moved": {
+      "hash": "c06e26882d1d38a0",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "11"
+      }
+    },
+    "sync-compile-cell-shared": {
+      "hash": "fb58f23b2fffdc9a",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 8,
+        "relatedLines": [],
+        "rendered": "error[E0277]: `Cell<i32>` cannot be shared between threads safely\n   --> main.rs:8:17\n    |\n  8 |         s.spawn(|| counter.set(counter.get() + 10));\n    |           ----- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Cell<i32>` cannot be shared between threads safely\n    |           |\n    |           required by a bound introduced by this call\n    |\n    = help: the trait `Sync` is not implemented for `Cell<i32>`\n    = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::RwLock` or `std::sync::atomic::AtomicI32` instead\n    = note: required for `&Cell<i32>` to implement `Send`\nnote: required because it's used within this closure\n   --> main.rs:8:17\n    |\n  8 |         s.spawn(|| counter.set(counter.get() + 10));\n    |                 ^^\nnote: required by a bound in `Scope::<'scope, 'env>::spawn`\n   --> <rust-src>/library/std/src/thread/scoped.rs:203:28\n    |\n201 |     pub fn spawn<F, T>(&'scope self, f: F) -> ScopedJoinHandle<'scope, T>\n    |            ----- required by a bound in this associated function\n202 |     where\n203 |         F: FnOnce() -> T + Send + 'scope,\n    |                            ^^^^ required by this bound in `Scope::<'scope, 'env>::spawn`"
+      }
+    },
+    "sync-compile-generic-bound": {
+      "hash": "1f2984d7a542e721",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 5,
+        "relatedLines": [],
+        "rendered": "error[E0277]: `T` cannot be sent between threads safely\n   --> main.rs:5:19\n    |\n  5 |       thread::spawn(move || {\n    |       ------------- ^------\n    |       |             |\n    |  _____|_____________within this `{closure@main.rs:5:19: 5:26}`\n    | |     |\n    | |     required by a bound introduced by this call\n  6 | |         println!(\"report: {value}\");\n  7 | |     })\n    | |_____^ `T` cannot be sent between threads safely\n    |\nnote: required because it's used within this closure\n   --> main.rs:5:19\n    |\n  5 |     thread::spawn(move || {\n    |                   ^^^^^^^\nnote: required by a bound in `spawn`\n   --> <rust-src>/library/std/src/thread/functions.rs:128:8\n    |\n125 | pub fn spawn<F, T>(f: F) -> JoinHandle<T>\n    |        ----- required by a bound in this function\n...\n128 |     F: Send + 'static,\n    |        ^^^^ required by this bound in `spawn`\nhelp: consider further restricting type parameter `T` with trait `Send`\n    |\n  4 | fn report_later<T: Display + 'static + std::marker::Send>(value: T) -> thread::JoinHandle<()> {\n    |                                      +++++++++++++++++++"
+      }
+    },
+    "sync-compile-struct-field": {
+      "hash": "164663c5b291b595",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 18,
+        "relatedLines": [],
+        "rendered": "error[E0277]: `Rc<String>` cannot be sent between threads safely\n   --> main.rs:18:32\n    |\n 18 |       let worker = thread::spawn(move || {\n    |                    ------------- ^------\n    |                    |             |\n    |  __________________|_____________within this `{closure@main.rs:18:32: 18:39}`\n    | |                  |\n    | |                  required by a bound introduced by this call\n 19 | |         println!(\"{}\", job.describe());\n 20 | |     });\n    | |_____^ `Rc<String>` cannot be sent between threads safely\n    |\n    = help: within `{closure@main.rs:18:32: 18:39}`, the trait `Send` is not implemented for `Rc<String>`\nnote: required because it appears within the type `Job`\n   --> main.rs:4:8\n    |\n  4 | struct Job {\n    |        ^^^\nnote: required because it's used within this closure\n   --> main.rs:18:32\n    |\n 18 |     let worker = thread::spawn(move || {\n    |                                ^^^^^^^\nnote: required by a bound in `spawn`\n   --> <rust-src>/library/std/src/thread/functions.rs:128:8\n    |\n125 | pub fn spawn<F, T>(f: F) -> JoinHandle<T>\n    |        ----- required by a bound in this function\n...\n128 |     F: Send + 'static,\n    |        ^^^^ required by this bound in `spawn`"
+      }
+    },
+    "sync-compile-which-assert": {
+      "hash": "2bcdf46c1579a1f6",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 12,
+        "relatedLines": [],
+        "rendered": "error[E0277]: `Rc<i32>` cannot be sent between threads safely\n  --> main.rs:12:18\n   |\n12 |     needs_sync::<Mutex<Rc<i32>>>();\n   |                  ^^^^^^^^^^^^^^ `Rc<i32>` cannot be sent between threads safely\n   |\n   = help: the trait `Send` is not implemented for `Rc<i32>`\n   = note: required for `std::sync::Mutex<Rc<i32>>` to implement `Sync`\nnote: required by a bound in `needs_sync`\n  --> main.rs:6:18\n   |\n 6 | fn needs_sync<T: Sync>() {}\n   |                  ^^^^ required by this bound in `needs_sync`"
+      }
+    },
+    "sync-fix-stats-handle": {
+      "hash": "8c9c65c9ffe2ae49",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0277]: `Rc<RefCell<Vec<u32>>>` cannot be sent between threads safely\n   --> main.rs:28:32\n    |\n 28 |       let worker = thread::spawn(move || {\n    |                    ------------- ^------\n    |                    |             |\n    |  __________________|_____________within this `{closure@main.rs:28:32: 28:39}`\n    | |                  |\n    | |                  required by a bound introduced by this call\n 29 | |         for n in 1..=3 {\n 30 | |             for_worker.record(n);\n 31 | |         }\n 32 | |     });\n    | |_____^ `Rc<RefCell<Vec<u32>>>` cannot be sent between threads safely\n    |\n    = help: within `{closure@main.rs:28:32: 28:39}`, the trait `Send` is not implemented for `Rc<RefCell<Vec<u32>>>`\nnote: required because it appears within the type `Stats`\n   --> main.rs:6:8\n    |\n  6 | struct Stats {\n    |        ^^^^^\nnote: required because it's used within this closure\n   --> main.rs:28:32\n    |\n 28 |     let worker = thread::spawn(move || {\n    |                                ^^^^^^^\nnote: required by a bound in `spawn`\n   --> <rust-src>/library/std/src/thread/functions.rs:128:8\n    |\n125 | pub fn spawn<F, T>(f: F) -> JoinHandle<T>\n    |        ----- required by a bound in this function\n...\n128 |     F: Send + 'static,\n    |        ^^^^ required by this bound in `spawn`"
+      }
+    },
+    "sync-probe-arc-refcell": {
+      "hash": "4a044a133888313e",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 9,
+        "relatedLines": [],
+        "rendered": "error[E0277]: `RefCell<Vec<&str>>` cannot be shared between threads safely\n   --> main.rs:9:32\n    |\n  9 |       let worker = thread::spawn(move || {\n    |  __________________-------------_^\n    | |                  |\n    | |                  required by a bound introduced by this call\n 10 | |         worker_log.borrow_mut().push(\"worker\");\n 11 | |     });\n    | |_____^ `RefCell<Vec<&str>>` cannot be shared between threads safely\n    |\n    = help: the trait `Sync` is not implemented for `RefCell<Vec<&str>>`\n    = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::RwLock` instead\n    = note: required for `Arc<RefCell<Vec<&str>>>` to implement `Send`\nnote: required because it's used within this closure\n   --> main.rs:9:32\n    |\n  9 |     let worker = thread::spawn(move || {\n    |                                ^^^^^^^\nnote: required by a bound in `spawn`\n   --> <rust-src>/library/std/src/thread/functions.rs:128:8\n    |\n125 | pub fn spawn<F, T>(f: F) -> JoinHandle<T>\n    |        ----- required by a bound in this function\n...\n128 |     F: Send + 'static,\n    |        ^^^^ required by this bound in `spawn`"
+      }
+    },
     "tdd-compile-borrows-contents": {
       "hash": "54be4947edec8bb0",
       "facts": {
@@ -4999,6 +5331,36 @@
         "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 3 tests\ntest tests::no_result ... ok\ntest tests::one_result ... FAILED\ntest tests::whole_line ... ok\n\nfailures:\n\n---- tests::one_result stdout ----\n\nthread 'tests::one_result' panicked at src/lib.rs:24:9:\nassertion `left == right` failed\n  left: [\"safe, fast, productive.\"]\n right: []\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    tests::one_result\n\ntest result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`"
       }
     },
+    "thlab-compare-collect-results": {
+      "hash": "d2ec6a96bb187552",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "thlab-compare-lend-lines": {
+      "hash": "7db168d7f4031fc2",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "thlab-design-hit-counter": {
+      "hash": "a6ee82ddc3ad6913",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "thlab-design-progress-events": {
+      "hash": "628f60ada8fba670",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "thlab-review-shop-orders": {
+      "hash": "a86f6b48391a1c26",
+      "facts": {
+        "kind": "review"
+      }
+    },
     "tlab-compare-brittle": {
       "hash": "b0b3eeda96bcd0a4",
       "facts": {
@@ -5027,6 +5389,121 @@
       "hash": "3414b0cca07d4306",
       "facts": {
         "kind": "review"
+      }
+    },
+    "tmove-compile-moved-reference": {
+      "hash": "52223a187452caa3",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0597",
+        "primaryLine": 5,
+        "relatedLines": [
+          {
+            "line": 13,
+            "label": "`names` dropped here while still borrowed"
+          },
+          {
+            "line": 4,
+            "label": "binding `names` declared here"
+          },
+          {
+            "line": 7,
+            "label": "argument requires that `names` is borrowed for `'static`"
+          }
+        ],
+        "rendered": "error[E0597]: `names` does not live long enough\n   --> main.rs:5:16\n    |\n  4 |       let names = vec![String::from(\"kim\"), String::from(\"lee\")];\n    |           ----- binding `names` declared here\n  5 |       let view = &names;\n    |                  ^^^^^^ borrowed value does not live long enough\n  6 |\n  7 |       let handle = thread::spawn(move || {\n    |  __________________-\n  8 | |         println!(\"worker sees {}\", view.len());\n  9 | |     });\n    | |______- argument requires that `names` is borrowed for `'static`\n...\n 13 |   }\n    |   - `names` dropped here while still borrowed\n    |\nnote: requirement that the value outlives `'static` introduced here\n   --> <rust-src>/library/std/src/thread/functions.rs:128:15\n    |\n128 |     F: Send + 'static,\n    |               ^^^^^^^"
+      }
+    },
+    "tmove-compile-scoped-borrow": {
+      "hash": "1664d2d484140fb4",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "6 15 6"
+      }
+    },
+    "tmove-compile-scoped-two-writers": {
+      "hash": "d697036c8e60b269",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0499",
+        "primaryLine": 8,
+        "relatedLines": [
+          {
+            "line": 7,
+            "label": "first mutable borrow occurs here"
+          },
+          {
+            "line": 7,
+            "label": "first borrow occurs due to use of `hits` in closure"
+          },
+          {
+            "line": 6,
+            "label": "has type `&'1 Scope<'1, '_>`"
+          },
+          {
+            "line": 7,
+            "label": "argument requires that `hits` is borrowed for `'1`"
+          }
+        ],
+        "rendered": "error[E0499]: cannot borrow `hits` as mutable more than once at a time\n   --> main.rs:8:17\n    |\n  6 |     thread::scope(|s| {\n    |                    - has type `&'1 Scope<'1, '_>`\n  7 |         s.spawn(|| hits.push(1));\n    |         ------------------------\n    |         |       |  |\n    |         |       |  first borrow occurs due to use of `hits` in closure\n    |         |       first mutable borrow occurs here\n    |         argument requires that `hits` is borrowed for `'1`\n  8 |         s.spawn(|| hits.push(2));\n    |                 ^^ ---- second borrow occurs due to use of `hits` in closure\n    |                 |\n    |                 second mutable borrow occurs here\n    |\nnote: requirement that the value outlives `'1` introduced here\n   --> <rust-src>/library/std/src/thread/scoped.rs:203:35\n    |\n203 |         F: FnOnce() -> T + Send + 'scope,\n    |                                   ^^^^^^"
+      }
+    },
+    "tmove-compile-use-after-move": {
+      "hash": "458868c409b6281d",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 11,
+        "relatedLines": [
+          {
+            "line": 6,
+            "label": "value moved into closure here"
+          },
+          {
+            "line": 7,
+            "label": "variable moved due to use in closure"
+          },
+          {
+            "line": 4,
+            "label": "move occurs because `names` has type `Vec<String>`, which does not implement the `Copy` trait"
+          }
+        ],
+        "rendered": "error[E0382]: borrow of moved value: `names`\n  --> main.rs:11:30\n   |\n 4 |     let names = vec![String::from(\"kim\"), String::from(\"lee\")];\n   |         ----- move occurs because `names` has type `Vec<String>`, which does not implement the `Copy` trait\n 5 |\n 6 |     let handle = thread::spawn(move || {\n   |                                ------- value moved into closure here\n 7 |         println!(\"worker sees {}\", names.len());\n   |                                    ----- variable moved due to use in closure\n...\n11 |     println!(\"main sees {}\", names.len());\n   |                              ^^^^^ value borrowed here after move\n   |\nhelp: consider cloning the value before moving it into the closure\n   |\n 6 ~     let value = names.clone();\n 7 ~     let handle = thread::spawn(move || {\n 8 ~         println!(\"worker sees {}\", value.len());\n   |"
+      }
+    },
+    "tmove-fix-count-letters": {
+      "hash": "5c9c21ef7441c200",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0373]: closure may outlive the current function, but it borrows `words`, which is owned by the current function\n --> main.rs:6:32\n  |\n6 |     let handle = thread::spawn(|| {\n  |                                ^^ may outlive borrowed value `words`\n7 |         words.iter().map(|w| w.len()).sum::<usize>()\n  |         ----- `words` is borrowed here\n  |\nnote: function requires argument type to outlive `'static`\n --> main.rs:6:18\n  |\n6 |       let handle = thread::spawn(|| {\n  |  __________________^\n7 | |         words.iter().map(|w| w.len()).sum::<usize>()\n8 | |     });\n  | |______^\nhelp: to force the closure to take ownership of `words` (and any other referenced variables), use the `move` keyword\n  |\n6 |     let handle = thread::spawn(move || {\n  |                                ++++"
+      }
+    },
+    "tmove-probe-borrowed-vec": {
+      "hash": "009f9c11bfbaa066",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0373",
+        "primaryLine": 6,
+        "relatedLines": [
+          {
+            "line": 7,
+            "label": "`names` is borrowed here"
+          }
+        ],
+        "rendered": "error[E0373]: closure may outlive the current function, but it borrows `names`, which is owned by the current function\n --> main.rs:6:32\n  |\n6 |     let handle = thread::spawn(|| {\n  |                                ^^ may outlive borrowed value `names`\n7 |         println!(\"worker sees {}\", names.len());\n  |                                    ----- `names` is borrowed here\n  |\nnote: function requires argument type to outlive `'static`\n --> main.rs:6:18\n  |\n6 |       let handle = thread::spawn(|| {\n  |  __________________^\n7 | |         println!(\"worker sees {}\", names.len());\n8 | |     });\n  | |______^\nhelp: to force the closure to take ownership of `names` (and any other referenced variables), use the `move` keyword\n  |\n6 |     let handle = thread::spawn(move || {\n  |                                ++++"
+      }
+    },
+    "tmove-trace-copy-and-vec": {
+      "hash": "eac2caef89da03ad",
+      "facts": {
+        "kind": "trace",
+        "stdout": "10 2\n1"
       }
     },
     "trait-compile-extra-method": {

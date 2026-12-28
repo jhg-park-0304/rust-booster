@@ -140,6 +140,8 @@ export interface CliProblem extends ProblemBase {
   env: Record<string, string>;
   /** Whether the command is `cargo run --release`. */
   release?: boolean;
+  /** The learner also says whether the program ends at all. */
+  asksEnds: boolean;
 }
 
 /** What `cargo test` reports for one test. `skip`: it did not run. */
@@ -210,7 +212,7 @@ export type Answer =
   | { kind: 'compile'; compiles: boolean; line?: number; file?: string; reason?: string }
   | { kind: 'fix'; code: string }
   | { kind: 'tests'; outcomes: Record<string, TestOutcome>; reason?: string }
-  | { kind: 'cli'; stdout: string; stderr: StderrKind; exit: number; reason?: string }
+  | { kind: 'cli'; stdout: string; stderr: StderrKind; /** `null`: it never ends. */ exit: number | null; reason?: string }
   | { kind: 'panic'; panics: string[]; reason?: string }
   | { kind: 'compare'; choice: string; reason: string }
   | { kind: 'review'; review: string }
@@ -325,7 +327,8 @@ export type Reveal =
       /** What the program wrote to standard error, verbatim. */
       stderr: string;
       stderrKind: StderrKind;
-      exit: number;
+      /** `null`: the program never ended and was stopped. */
+      exit: number | null;
     })
   | (RevealBase & {
       kind: 'panic';

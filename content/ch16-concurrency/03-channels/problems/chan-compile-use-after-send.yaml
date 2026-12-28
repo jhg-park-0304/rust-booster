@@ -1,0 +1,113 @@
+id: chan-compile-use-after-send
+kind: compile
+title:
+  ko: 보낸 값을 다시 쓰기
+  en: Using a value after sending it
+prompt:
+  ko: |-
+    worker thread가 `report`를 channel로 보낸 다음, 보낸 내용의 길이를 출력하려 합니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    The worker thread sends `report` through the channel and then wants to print the length of what it sent. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::sync::mpsc;
+  use std::thread;
+
+  fn main() {
+      let (tx, rx) = mpsc::channel();
+
+      let worker = thread::spawn(move || {
+          let report = String::from("3 files checked");
+          tx.send(report).unwrap();
+          println!("sent {} bytes", report.len());
+      });
+
+      println!("{}", rx.recv().unwrap());
+      worker.join().unwrap();
+  }
+expect:
+  compiles: false
+  error: E0382
+  line: 10
+explain:
+  ko: |-
+    컴파일되지 않습니다. 10번 줄에서 `E0382`입니다.
+
+    ```text
+    error[E0382]: borrow of moved value: `report`
+    ```
+
+    ```text
+    9 |         tx.send(report).unwrap();
+      |                 ------ value moved here
+    ```
+
+    `send`의 signature는 `fn send(&self, t: T) -> Result<(), SendError<T>>`입니다. 값을 `T`로, 즉 소유권째로 받습니다. 9번 줄에서 `report`는 channel 안으로 move되었고, 10번 줄의 worker에는 `report`가 없습니다.
+
+    4장의 move 규칙 그대로이지만, thread 사이에서는 이 규칙이 하는 일이 더 큽니다. 이 코드가 컴파일된다고 해 보겠습니다.
+
+    | 시점 | worker thread | main thread |
+    |---|---|---|
+    | 9번 줄 뒤 | `report`를 여전히 갖고 있다 | 같은 `String`을 `recv()`로 받았다 |
+    | 그 뒤 | `report.len()`으로 읽는다 | 받은 `String`을 바꾸거나 drop할 수 있다 |
+
+    같은 `String`을 두 thread가 동시에 갖게 됩니다. main이 그것을 drop한 뒤 worker가 읽으면 해제된 메모리를 읽습니다. `send`가 소유권을 가져가기 때문에 이 상황은 만들어질 수 없습니다. **보낸 값은 보낸 쪽에서 사라지고, 받은 쪽만 갖습니다.**
+
+    channel이 "공유하지 않고 주고받는다"는 방식이 되는 근거가 이것입니다. Python의 `queue.Queue`도 같은 방식으로 쓰자는 약속이지만, `q.put(report)` 뒤에 `report`를 계속 쓰는 것을 막는 장치는 없습니다.
+
+    고치려면 필요한 값을 보내기 전에 꺼내 둡니다.
+
+    ```rust
+    let report = String::from("3 files checked");
+    let size = report.len();
+    tx.send(report).unwrap();
+    println!("sent {size} bytes");
+    ```
+
+    | 보낸 뒤에 필요한 것 | 방법 |
+    |---|---|
+    | 길이, id 같은 작은 값 | 보내기 전에 변수에 담는다 |
+    | 값 전체 | `tx.send(report.clone())`. 복사 비용이 든다 |
+    | 보내는 데 실패했을 때의 값 | `send`가 돌려주는 `Err(SendError(value))` 안에 들어 있다 |
+
+    마지막 줄은 알아 둘 만합니다. 받는 쪽이 이미 사라져서 `send`가 실패하면, 보내려던 값은 사라지지 않고 `Err` 안에 담겨 돌아옵니다. 소유권을 넘기려다 실패했으니 돌려주는 것입니다.
+  en: |-
+    It does not compile. `E0382` on line 10.
+
+    ```text
+    error[E0382]: borrow of moved value: `report`
+    ```
+
+    ```text
+    9 |         tx.send(report).unwrap();
+      |                 ------ value moved here
+    ```
+
+    The signature of `send` is `fn send(&self, t: T) -> Result<(), SendError<T>>`. It takes the value as a `T`, that is, with its ownership. On line 9 `report` was moved into the channel, and on line 10 the worker has no `report`.
+
+    This is the move rule of chapter 4, but between threads the rule does more. Suppose this code compiled.
+
+    | Moment | worker thread | main thread |
+    |---|---|---|
+    | after line 9 | still has `report` | has received the same `String` through `recv()` |
+    | after that | reads it with `report.len()` | may change or drop the `String` it received |
+
+    Two threads would have the same `String` at once. If main dropped it and the worker then read it, the worker would read freed memory. Because `send` takes ownership, this situation cannot be built. **A value that is sent is gone from the sender, and only the receiver has it.**
+
+    This is what makes a channel a way of "passing things instead of sharing them". Python's `queue.Queue` is an agreement to work the same way, but nothing stops code from going on using `report` after `q.put(report)`.
+
+    To fix it, take out the value you need before sending.
+
+    ```rust
+    let report = String::from("3 files checked");
+    let size = report.len();
+    tx.send(report).unwrap();
+    println!("sent {size} bytes");
+    ```
+
+    | What is needed after sending | How |
+    |---|---|
+    | A small value such as a length or an id | Put it in a variable before sending |
+    | The whole value | `tx.send(report.clone())`. It costs a copy |
+    | The value, when sending failed | It is inside the `Err(SendError(value))` that `send` returns |
+
+    The last row is worth knowing. If `send` fails because the receiver is already gone, the value is not lost; it comes back inside the `Err`. Handing over ownership failed, so it is handed back.

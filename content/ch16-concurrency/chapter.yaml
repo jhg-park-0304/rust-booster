@@ -1,0 +1,16 @@
+id: ch16
+number: 16
+title:
+  ko: Fearless Concurrency
+  en: "Fearless Concurrency"
+summary:
+  ko: 여러 thread가 함께 도는 코드를 읽는다. `spawn`과 `join`이 순서에 대해 보장하는 것, `move` closure가 가져가는 것, channel이 닫히는 때, `Mutex`의 guard가 살아 있는 구간, `Arc`로 나누는 소유권, `Send`와 `Sync`가 막아 주는 것을 예측하고, 컴파일러가 잡지 못하는 deadlock과 끝나지 않는 프로그램을 찾아낸다.
+  en: Read code in which several threads run together. Predict what `spawn` and `join` guarantee about order, what a `move` closure takes, when a channel closes, how long a `Mutex` guard stays alive, the ownership shared through `Arc`, and what `Send` and `Sync` rule out, and find the deadlocks and never-ending programs that the compiler does not catch.
+lessons:
+  - 01-spawn-join
+  - 02-move-closures
+  - 03-channels
+  - 04-mutex
+  - 05-arc-mutex
+  - 06-send-sync
+  - 07-review-lab

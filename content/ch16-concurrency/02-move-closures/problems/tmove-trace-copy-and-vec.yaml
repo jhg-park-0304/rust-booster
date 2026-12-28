@@ -1,0 +1,103 @@
+id: tmove-trace-copy-and-vec
+kind: trace
+title:
+  ko: thread가 가져간 count
+  en: The count the thread took
+prompt:
+  ko: |-
+    `move` closure가 `count`와 `log`를 가져가서 둘 다 바꾸고, 바꾼 결과를 tuple로 돌려줍니다. 그 뒤 `main`은 자기 `count`에 1을 더합니다. 이 프로그램은 **경고 없이 컴파일됩니다.** 출력을 예측하세요.
+  en: |-
+    A `move` closure takes `count` and `log`, changes both, and returns the results as a tuple. After that `main` adds 1 to its own `count`. This program **compiles with no warning.** Predict the output.
+code: |
+  use std::thread;
+
+  fn main() {
+      let mut count = 0;
+      let mut log = vec![String::from("start")];
+
+      let handle = thread::spawn(move || {
+          count += 10;
+          log.push(String::from("worker"));
+          (count, log.len())
+      });
+
+      let (worker_count, worker_len) = handle.join().unwrap();
+      count += 1;
+      println!("{worker_count} {worker_len}");
+      println!("{count}");
+  }
+expect:
+  stdout: |
+    10 2
+    1
+explain:
+  ko: |-
+    ```text
+    10 2
+    1
+    ```
+
+    마지막 줄이 `11`이 아니라 `1`입니다. thread가 올린 것은 `main`의 `count`가 아닙니다.
+
+    | 변수 | 타입 | `move`가 한 일 | 그 뒤 main에서 |
+    |---|---|---|---|
+    | `count` | `i32` (`Copy`) | **복사**했다. closure가 자기 `count`를 갖는다 | 원래 `count`가 `0`인 채로 남아 있다 |
+    | `log` | `Vec<String>` | **move**했다 | 쓸 수 없다. 쓰면 `E0382` |
+
+    | 줄 | closure의 `count` | main의 `count` | `log` |
+    |---|---|---|---|
+    | 4~5 | | `0` | main에 있다 |
+    | 7 | `0` (복사본) | `0` | closure로 넘어갔다 |
+    | 8~9 | `10` | `0` | 원소 둘 |
+    | 13 | 사라졌다. 값 `10`은 tuple로 돌아왔다 | `0` | 사라졌다. 길이 `2`만 돌아왔다 |
+    | 14 | | `1` | |
+
+    4장의 규칙이 그대로입니다. `Copy`인 타입은 "move"해도 복사가 일어나고 원래 값이 남습니다. `move` closure도 예외가 아닙니다. 그래서 같은 `move` 한 단어가 변수마다 다른 결과를 냅니다.
+
+    **위험한 쪽은 `count`입니다.** `log`를 main에서 다시 쓰면 컴파일러가 막아 주지만, `count`는 그대로 쓸 수 있고 아무 경고도 없습니다. "thread에서 counter를 올렸는데 main에서 보니 그대로다"는 버그가 이렇게 만들어집니다. 원인을 모르면 "thread가 실행되지 않았나?"부터 의심하게 됩니다.
+
+    thread가 한 일을 main이 알려면 길은 둘입니다.
+
+    | 방법 | 코드 |
+    |---|---|
+    | 값을 돌려받는다 | 이 코드의 `(count, log.len())`처럼 `join()`으로 받는다 |
+    | 같은 값을 함께 본다 | `Arc<Mutex<i32>>`나 `Arc<AtomicI32>`(16.3) |
+
+    Python에서는 thread가 `global count`를 바꾸면 main에서 그대로 보입니다. 모든 thread가 같은 변수를 보기 때문입니다. Rust에서 그 동작은 기본이 아니고, 타입으로 요청해야 합니다.
+
+    리뷰할 때는 `move` closure 안에서 **대입이나 `+=`의 대상이 되는 변수**를 봅니다. 그 변수가 `Copy`이고 closure 밖에서도 쓰인다면, 작성자가 "같은 변수"라고 믿고 있는지 확인합니다.
+  en: |-
+    ```text
+    10 2
+    1
+    ```
+
+    The last line is `1`, not `11`. What the thread incremented is not `main`'s `count`.
+
+    | Variable | Type | What `move` did | In main afterwards |
+    |---|---|---|---|
+    | `count` | `i32` (`Copy`) | **Copied** it. The closure has its own `count` | The original `count` is still there, at `0` |
+    | `log` | `Vec<String>` | **Moved** it | Cannot be used. Using it is `E0382` |
+
+    | Line | The closure's `count` | main's `count` | `log` |
+    |---|---|---|---|
+    | 4–5 | | `0` | in main |
+    | 7 | `0` (a copy) | `0` | gone into the closure |
+    | 8–9 | `10` | `0` | two elements |
+    | 13 | gone. The value `10` came back in the tuple | `0` | gone. Only the length `2` came back |
+    | 14 | | `1` | |
+
+    The rule of chapter 4 holds as it is. A `Copy` type is copied even when "moved", and the original value stays. A `move` closure is no exception. So the same one word `move` has a different result for each variable.
+
+    **The dangerous one is `count`.** Use `log` again in main and the compiler stops you, but `count` can be used as it is, with no warning. This is how the bug "the thread incremented the counter, and in main it is unchanged" comes about. Without knowing the cause, the first suspicion is "did the thread not run?".
+
+    For main to learn what the thread did, there are two ways.
+
+    | Way | Code |
+    |---|---|
+    | Get the value back | Receive it with `join()`, like the `(count, log.len())` of this code |
+    | See the same value together | `Arc<Mutex<i32>>` or `Arc<AtomicI32>` (16.3) |
+
+    In Python, when a thread changes `global count`, main sees it as it is, because every thread sees the same variable. In Rust that behavior is not the default; it has to be asked for with a type.
+
+    In a review, look at the variables that are **the target of an assignment or a `+=`** inside a `move` closure. If such a variable is `Copy` and is also used outside the closure, check whether the author believes it is "the same variable".

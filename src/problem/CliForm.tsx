@@ -23,12 +23,17 @@ export function CliForm({ problem, step, busy, onSubmit }: FormProps<CliProblem>
   const reveal = step.reveal?.kind === 'cli' ? step.reveal : undefined;
   const [stdout, setStdout] = useState(answered?.stdout ?? '');
   const [stderr, setStderr] = useState<StderrKind | undefined>(answered?.stderr);
-  const [exit, setExit] = useState(answered ? String(answered.exit) : '');
+  const [exit, setExit] = useState(answered && answered.exit !== null ? String(answered.exit) : '');
+  // Only asked where a program may never end; everywhere else it is taken to end.
+  const [ends, setEnds] = useState<boolean | undefined>(
+    problem.asksEnds ? (answered ? answered.exit !== null : undefined) : true,
+  );
   const [reason, setReason] = useState(answered?.reason ?? '');
   const exitId = useId();
 
-  const exitCode = /^\d{1,3}$/.test(exit.trim()) ? Number(exit.trim()) : undefined;
-  const ready = stderr !== undefined && exitCode !== undefined && exitCode <= 255;
+  const typed = /^\d{1,3}$/.test(exit.trim()) ? Number(exit.trim()) : undefined;
+  const exitCode = ends === false ? null : typed !== undefined && typed <= 255 ? typed : undefined;
+  const ready = stderr !== undefined && ends !== undefined && exitCode !== undefined;
 
   const mark = (right: boolean) =>
     right ? (
@@ -45,7 +50,7 @@ export function CliForm({ problem, step, busy, onSubmit }: FormProps<CliProblem>
         className="answer"
         onSubmit={(e) => {
           e.preventDefault();
-          if (stderr === undefined || exitCode === undefined) return;
+          if (stderr === undefined || ends === undefined || exitCode === undefined) return;
           onSubmit({ kind: 'cli', stdout, stderr, exit: exitCode, reason: reason.trim() || undefined });
         }}
       >
@@ -97,31 +102,65 @@ export function CliForm({ problem, step, busy, onSubmit }: FormProps<CliProblem>
               </p>
             )}
           </li>
-          <li className="case" data-right={detail && reveal ? detail.exit : undefined}>
-            <label className="case-label" htmlFor={exitId}>
-              exit code
-            </label>
-            <input
-              id={exitId}
-              className="exit-input"
-              type="text"
-              inputMode="numeric"
-              autoComplete="off"
-              maxLength={3}
-              placeholder="0–255"
-              value={exit}
-              readOnly={!!answered}
-              onChange={(e) => setExit(e.target.value.replace(/\D/g, ''))}
-            />
-            {detail && reveal && (
-              <p className="case-actual">
-                {mark(detail.exit)}
-                <span>
-                  <strong>{reveal.exit}</strong>
-                </span>
-              </p>
-            )}
-          </li>
+          {problem.asksEnds && (
+            <li
+              className="case"
+              data-right={answered && reveal ? (answered.exit === null) === (reveal.exit === null) : undefined}
+            >
+              <span className="case-label">{t('cliEnds')}</span>
+              <div className="segmented" role="radiogroup" aria-label={t('cliEnds')}>
+                {[true, false].map((value) => (
+                  <button
+                    key={String(value)}
+                    type="button"
+                    role="radio"
+                    aria-checked={ends === value}
+                    disabled={!!answered}
+                    onClick={() => setEnds(value)}
+                  >
+                    {t(value ? 'cliEndsYes' : 'cliEndsNo')}
+                  </button>
+                ))}
+              </div>
+              {answered && reveal && (
+                <p className="case-actual">
+                  {mark((answered.exit === null) === (reveal.exit === null))}
+                  <span>
+                    <strong>{t(reveal.exit === null ? 'cliEndsNo' : 'cliEndsYes')}</strong>
+                  </span>
+                </p>
+              )}
+            </li>
+          )}
+          {/* A program that never ends has no exit code to predict. After a wrong "never ends",
+              the row comes back to show the code the program did end with. */}
+          {(ends !== false || (reveal && reveal.exit !== null)) && (
+            <li className="case" data-right={detail && reveal ? detail.exit : undefined}>
+              <label className="case-label" htmlFor={exitId}>
+                exit code
+              </label>
+              <input
+                id={exitId}
+                className="exit-input"
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={3}
+                placeholder="0–255"
+                value={exit}
+                readOnly={!!answered}
+                onChange={(e) => setExit(e.target.value.replace(/\D/g, ''))}
+              />
+              {detail && reveal && (
+                <p className="case-actual">
+                  {mark(detail.exit)}
+                  <span>
+                    <strong>{reveal.exit ?? t('cliNoExit')}</strong>
+                  </span>
+                </p>
+              )}
+            </li>
+          )}
         </ul>
 
         {(!answered || answered.reason) && (

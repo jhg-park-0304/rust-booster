@@ -1,0 +1,126 @@
+id: tmove-compile-use-after-move
+kind: compile
+title:
+  ko: move한 뒤 main에서 쓰기
+  en: Using it in main after the move
+prompt:
+  ko: |-
+    앞의 코드에 `move`를 붙였습니다. 그리고 thread가 끝난 뒤 `main`에서도 `names`의 길이를 출력합니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `move` was added to the earlier code. And after the thread has ended, `main` prints the length of `names` as well. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::thread;
+
+  fn main() {
+      let names = vec![String::from("kim"), String::from("lee")];
+
+      let handle = thread::spawn(move || {
+          println!("worker sees {}", names.len());
+      });
+
+      handle.join().unwrap();
+      println!("main sees {}", names.len());
+  }
+expect:
+  compiles: false
+  error: E0382
+  line: 11
+explain:
+  ko: |-
+    컴파일되지 않습니다. 11번 줄에서 `E0382`입니다.
+
+    ```text
+    error[E0382]: borrow of moved value: `names`
+    ```
+
+    rustc는 move가 일어난 자리를 6번 줄로 표시합니다.
+
+    ```text
+    6 |     let handle = thread::spawn(move || {
+      |                                ------- value moved into closure here
+    ```
+
+    `move` closure는 **만들어지는 순간에** 자기가 쓰는 변수를 가져갑니다. 6번 줄에서 `names`는 closure 안으로 들어갔고, closure는 `spawn`을 통해 새 thread로 넘어갔습니다. 11번 줄의 `main`에는 `names`가 없습니다.
+
+    10번 줄에서 thread가 끝났다는 사실은 도움이 되지 않습니다. thread가 끝나면 closure도 사라지고, closure가 가진 `names`도 그때 정리됩니다. 돌려받은 것이 아닙니다.
+
+    closure 안에서 `names.len()`만 불렀다는 것도 상관없습니다. `move`가 없을 때는 "어떻게 쓰는가"에 따라 빌릴지 가져갈지가 정해지지만, `move`가 있으면 쓰는 방식과 상관없이 가져갑니다.
+
+    고치는 방법은 main이 무엇을 필요로 하는지에 달려 있습니다.
+
+    | main이 필요한 것 | 방법 |
+    |---|---|
+    | 길이 같은 작은 값 | spawn 전에 꺼내 둔다. `let count = names.len();` |
+    | 값 전체, thread가 쓴 뒤에 | thread가 값을 돌려준다. closure의 마지막 식을 `names`로 하고 `join()`으로 받는다 |
+    | 값 전체, thread와 동시에 | 복사본을 넘긴다. 또는 `thread::scope`로 빌려준다 |
+
+    두 번째 방법은 값을 thread에 **빌려줬다가 돌려받는** 모양입니다.
+
+    ```rust
+    let handle = thread::spawn(move || {
+        println!("worker sees {}", names.len());
+        names                                   // 돌려준다
+    });
+
+    let names = handle.join().unwrap();         // 다시 main의 것이 된다
+    println!("main sees {}", names.len());
+    ```
+
+    소유권이 main에서 thread로, 다시 main으로 옮겨 갑니다. 복사는 한 번도 일어나지 않습니다.
+
+    rustc가 제안하는 것은 `clone`입니다.
+
+    ```text
+    help: consider cloning the value before moving it into the closure
+    ```
+
+    컴파일은 되지만 `Vec` 전체와 그 안의 `String`을 모두 복사합니다. 값이 작으면 가장 간단한 답이고, 크면 위의 다른 방법을 먼저 봅니다. 리뷰에서 "컴파일러가 시키는 대로 고쳤다"는 diff에 `clone()`이 들어 있으면 무엇이 얼마나 복사되는지 확인합니다.
+  en: |-
+    It does not compile. `E0382` on line 11.
+
+    ```text
+    error[E0382]: borrow of moved value: `names`
+    ```
+
+    rustc marks line 6 as the place where the move happened.
+
+    ```text
+    6 |     let handle = thread::spawn(move || {
+      |                                ------- value moved into closure here
+    ```
+
+    A `move` closure takes the variables it uses **at the moment it is made.** On line 6 `names` went into the closure, and the closure went to the new thread through `spawn`. On line 11 `main` has no `names`.
+
+    That the thread has ended by line 10 does not help. When the thread ends the closure is gone, and the `names` it held is cleaned up at that point. It was not given back.
+
+    That the closure only calls `names.len()` does not matter either. Without `move`, "how it is used" decides between borrowing and taking; with `move`, it is taken whatever the use.
+
+    The fix depends on what main needs.
+
+    | What main needs | How |
+    |---|---|
+    | A small value such as the length | Take it out before the spawn. `let count = names.len();` |
+    | The whole value, after the thread has used it | The thread returns the value. Make `names` the last expression of the closure and receive it with `join()` |
+    | The whole value, at the same time as the thread | Hand over a copy. Or lend it with `thread::scope` |
+
+    The second way has the shape of **lending the value to the thread and getting it back.**
+
+    ```rust
+    let handle = thread::spawn(move || {
+        println!("worker sees {}", names.len());
+        names                                   // give it back
+    });
+
+    let names = handle.join().unwrap();         // it is main's again
+    println!("main sees {}", names.len());
+    ```
+
+    Ownership goes from main to the thread and back to main. Nothing is copied at any point.
+
+    What rustc suggests is a `clone`.
+
+    ```text
+    help: consider cloning the value before moving it into the closure
+    ```
+
+    It compiles, but it copies the whole `Vec` and every `String` in it. For a small value it is the simplest answer; for a large one, look at the other ways above first. In a review, when a diff that "fixed it as the compiler said" contains a `clone()`, check what is copied and how much.

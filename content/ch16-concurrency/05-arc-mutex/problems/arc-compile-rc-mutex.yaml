@@ -1,0 +1,115 @@
+id: arc-compile-rc-mutex
+kind: compile
+title:
+  ko: Rc로 감싼 Mutex
+  en: A Mutex wrapped in an Rc
+prompt:
+  ko: |-
+    15.4에서 소유자를 여럿으로 만들 때 `Rc`를 썼습니다. 여기서도 `Mutex`를 `Rc`로 감싸 소유자를 둘로 만들고, 하나를 worker thread로 옮깁니다. 값을 바꾸는 일은 모두 `lock()`을 거칩니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    In 15.4 `Rc` was used to make several owners. Here too the `Mutex` is wrapped in an `Rc` to make two owners, and one is moved into the worker thread. Every change to the value goes through `lock()`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::rc::Rc;
+  use std::sync::Mutex;
+  use std::thread;
+
+  fn main() {
+      let counter = Rc::new(Mutex::new(0));
+      let worker_counter = Rc::clone(&counter);
+
+      let worker = thread::spawn(move || {
+          *worker_counter.lock().unwrap() += 1;
+      });
+
+      worker.join().unwrap();
+      println!("{}", *counter.lock().unwrap());
+  }
+expect:
+  compiles: false
+  error: E0277
+  line: 9
+explain:
+  ko: |-
+    컴파일되지 않습니다. 9번 줄에서 `E0277`입니다.
+
+    ```text
+    error[E0277]: `Rc<std::sync::Mutex<i32>>` cannot be sent between threads safely
+    ```
+
+    ```text
+    = help: within `{closure@src/main.rs:9:32: 9:39}`, the trait `Send` is not implemented for `Rc<std::sync::Mutex<i32>>`
+    ```
+
+    **`Mutex` 안의 값은 안전합니다. 안전하지 않은 것은 `Rc` 자신입니다.**
+
+    `Rc`는 소유자 수를 세는 count를 갖고 있습니다. `Rc::clone`은 그 count를 올리고, `Rc`가 drop되면 내립니다. `Rc`는 이 count를 **보통의 덧셈과 뺄셈으로** 바꿉니다. 이 프로그램에서는 `main`의 `counter`와 worker의 `worker_counter`가 같은 count를 가리킵니다. worker가 끝나며 `worker_counter`를 drop하는 순간과 `main`이 `counter`를 clone하거나 drop하는 순간이 겹치면, 두 thread가 lock 없이 같은 숫자를 바꾸게 됩니다. count가 틀리면 값이 두 번 해제되거나, 아직 쓰는 중에 해제됩니다.
+
+    | 지키는 것 | `Rc<Mutex<i32>>`에서 | 누가 지키는가 |
+    |---|---|---|
+    | 안의 `i32` | 안전하다 | `Mutex` |
+    | 소유자 수 count | **안전하지 않다** | 아무도 |
+
+    `Mutex`는 자기 안의 값만 지킵니다. `Rc`의 count는 `Mutex`의 바깥에 있습니다.
+
+    컴파일러는 이것을 `Send`라는 trait로 압니다. `thread::spawn`의 signature가 closure에게 `Send`를 요구합니다.
+
+    ```text
+    note: required by a bound in `spawn`
+    ```
+
+    closure가 `Send`이려면 그것이 잡은 값이 모두 `Send`여야 하는데, `Rc<T>`는 `Send`가 아닙니다. `Send`와 `Sync`는 다음 lesson에서 자세히 봅니다. 여기서는 "**thread로 보낼 수 없는 타입이 있고, 컴파일러가 그것을 안다**"는 것만 가져갑니다.
+
+    고치는 방법은 `Rc`를 `Arc`로 바꾸는 것입니다.
+
+    ```rust
+    use std::sync::{Arc, Mutex};
+
+    let counter = Arc::new(Mutex::new(0));
+    let worker_counter = Arc::clone(&counter);
+    ```
+
+    `Arc`의 A는 atomic입니다. count를 atomic 연산으로 바꾸므로 여러 thread가 동시에 clone하고 drop해도 count가 맞습니다. API는 `Rc`와 같습니다.
+
+    그렇다면 왜 `Rc`가 따로 있을까요. atomic 연산은 보통의 덧셈보다 비쌉니다. thread 하나에서만 쓰는 값에 그 비용을 낼 이유가 없으므로 `Rc`가 있고, **`Rc`를 thread로 보내는 실수는 컴파일러가 잡아 주므로** 안심하고 `Rc`를 쓸 수 있습니다. 다른 언어에서는 "이 객체가 thread에 안전한가"를 문서에서 찾아야 합니다. Rust에서는 틀리면 컴파일되지 않습니다.
+  en: |-
+    It does not compile. `E0277` on line 9.
+
+    ```text
+    error[E0277]: `Rc<std::sync::Mutex<i32>>` cannot be sent between threads safely
+    ```
+
+    ```text
+    = help: within `{closure@src/main.rs:9:32: 9:39}`, the trait `Send` is not implemented for `Rc<std::sync::Mutex<i32>>`
+    ```
+
+    **The value inside the `Mutex` is safe. What is not safe is the `Rc` itself.**
+
+    An `Rc` has a count of its owners. `Rc::clone` raises that count, and dropping an `Rc` lowers it. `Rc` changes this count **with ordinary addition and subtraction.** In this program `main`'s `counter` and the worker's `worker_counter` point at the same count. If the moment the worker ends and drops `worker_counter` overlaps with a moment `main` clones or drops `counter`, two threads change the same number with no lock. With a wrong count the value is freed twice, or freed while still in use.
+
+    | What is protected | In `Rc<Mutex<i32>>` | Who protects it |
+    |---|---|---|
+    | The `i32` inside | safe | the `Mutex` |
+    | The count of owners | **not safe** | nobody |
+
+    A `Mutex` protects only the value inside it. The count of the `Rc` is outside the `Mutex`.
+
+    The compiler knows this through a trait called `Send`. The signature of `thread::spawn` requires `Send` of the closure.
+
+    ```text
+    note: required by a bound in `spawn`
+    ```
+
+    For a closure to be `Send`, every value it captured has to be `Send`, and `Rc<T>` is not `Send`. `Send` and `Sync` are looked at closely in the next lesson. Here, take away only that "**there are types that cannot be sent to a thread, and the compiler knows them**".
+
+    The fix is to change `Rc` to `Arc`.
+
+    ```rust
+    use std::sync::{Arc, Mutex};
+
+    let counter = Arc::new(Mutex::new(0));
+    let worker_counter = Arc::clone(&counter);
+    ```
+
+    The A in `Arc` is for atomic. It changes the count with atomic operations, so the count stays right even when several threads clone and drop at the same time. The API is the same as `Rc`'s.
+
+    Then why is there a separate `Rc`? Atomic operations cost more than ordinary addition. There is no reason to pay that cost for a value used by one thread only, so `Rc` exists, and **because the compiler catches the mistake of sending an `Rc` to a thread**, `Rc` can be used without worry. In other languages you have to look in the documentation for "is this object thread-safe". In Rust, getting it wrong does not compile.

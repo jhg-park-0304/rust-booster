@@ -1,0 +1,15 @@
+id: ch16-mutex
+title:
+  ko: Mutex와 guard
+  en: Mutex and its guard
+book:
+  section: "16.3"
+  url: https://doc.rust-lang.org/book/ch16-03-shared-state.html
+probes:
+  - mutex-probe-push-without-mut
+problems:
+  - mutex-trace-guard-scope
+  - mutex-compile-no-lock
+  - mutex-compile-reference-escapes
+  - mutex-cli-poisoned
+  - mutex-fix-held-across-call

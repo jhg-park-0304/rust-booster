@@ -171,16 +171,18 @@ async function verify(def: ProblemDef, repos: Map<string, Repo>): Promise<Proble
       const built = await cargoRun(packageOf(def, ENTRY_FILE), [def.run]);
       mustBeClean(built.compile, 'code');
       const run = built.runs![0];
-      if (run.timedOut) fail('code timed out');
+      const never = def.expect.ends === false;
+      if (run.timedOut && !never) fail('code timed out');
+      if (!run.timedOut && never) fail(`\`${runCommand(def.run)}\` ended with exit code ${run.exitCode}, but expect says it never ends`);
       const kind = stderrKindOf(run);
       const said = (text: string) => (text.trim() ? `\n${indent(text.trimEnd())}` : ' nothing');
       if (normalizeOutput(run.stdout) !== normalizeOutput(def.expect.stdout))
         fail(`\`${runCommand(def.run)}\` printed something else.\n    expected:${said(def.expect.stdout)}\n    actual:${said(run.stdout)}`);
       if (kind !== def.expect.stderr)
         fail(`\`${runCommand(def.run)}\` wrote ${kind} to standard error, not ${def.expect.stderr}:${said(run.stderr)}`);
-      if (run.exitCode !== def.expect.exit)
+      if (!never && run.exitCode !== def.expect.exit)
         fail(`\`${runCommand(def.run)}\` exited with ${run.exitCode}, not ${def.expect.exit}:${said(run.stderr)}`);
-      return { kind: 'cli', stdout: run.stdout.trimEnd(), stderr: run.stderr.trimEnd(), stderrKind: kind, exit: run.exitCode };
+      return { kind: 'cli', stdout: run.stdout.trimEnd(), stderr: run.stderr.trimEnd(), stderrKind: kind, exit: never ? null : run.exitCode };
     }
 
     case 'fix': {
@@ -198,7 +200,10 @@ async function verify(def: ProblemDef, repos: Map<string, Repo>): Promise<Proble
           const wrong = starter.runs!.flatMap((run, i) => (runMatches(run, runs[i].expect) ? [] : [{ run, command: runCommand(runs[i]) }]));
           if (wrong.length === 0) fail('starter already does what every run requires');
           starterRendered = wrong
-            .map(({ run, command }) => `$ ${command}\n${(run.stdout + run.stderr).trimEnd()}\n(exit code ${run.exitCode})`)
+            .map(
+              ({ run, command }) =>
+                `$ ${command}\n${(run.stdout + run.stderr).trimEnd()}\n(${run.timedOut ? 'still running after 5 seconds: stopped' : `exit code ${run.exitCode}`})`,
+            )
             .join('\n\n');
         }
         const solution = await cargoRun(fixPackage(def, def.solution), runs);

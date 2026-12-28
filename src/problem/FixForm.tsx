@@ -134,7 +134,7 @@ export function FixForm({ problem, step, busy, onSubmit }: FormProps<FixProblem>
                   <RunView
                     key={run.command}
                     command={run.command}
-                    stdout={run.timedOut ? t('timedOut') : run.stdout}
+                    stdout={run.stdout}
                     stderr={run.stderr}
                     exit={run.exit}
                     tone="error"

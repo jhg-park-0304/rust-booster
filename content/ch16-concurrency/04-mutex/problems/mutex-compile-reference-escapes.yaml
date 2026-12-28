@@ -1,0 +1,104 @@
+id: mutex-compile-reference-escapes
+kind: compile
+title:
+  ko: 잠금 밖으로 reference 내보내기
+  en: Handing a reference out of the lock
+prompt:
+  ko: |-
+    `first`는 `Mutex` 안의 `Vec`에서 첫 이름의 reference를 돌려주려 합니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `first` wants to return a reference to the first name in the `Vec` inside the `Mutex`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::sync::Mutex;
+
+  fn first(names: &Mutex<Vec<String>>) -> &String {
+      &names.lock().unwrap()[0]
+  }
+
+  fn main() {
+      let names = Mutex::new(vec![String::from("kim"), String::from("lee")]);
+      println!("{}", first(&names));
+  }
+expect:
+  compiles: false
+  error: E0515
+  line: 4
+explain:
+  ko: |-
+    컴파일되지 않습니다. 4번 줄에서 `E0515`입니다.
+
+    ```text
+    error[E0515]: cannot return value referencing temporary value
+    ```
+
+    rustc가 말하는 "temporary value"는 guard입니다.
+
+    | 4번 줄의 조각 | 무엇인가 | 언제까지 사는가 |
+    |---|---|---|
+    | `names.lock().unwrap()` | `MutexGuard<Vec<String>>`. 변수에 담기지 않은 임시 값 | 이 함수가 끝날 때까지 |
+    | `[0]` | guard를 **통해** 닿은 `String` | |
+    | `&...` | 그 `String`의 reference | guard보다 오래 살 수 없다 |
+
+    reference는 `names`에서 바로 나온 것이 아니라 guard를 거쳐 나왔습니다. guard는 함수가 끝나면 사라지고, 그때 잠금이 풀립니다. 그 reference를 함수 밖으로 내보낸다는 것은 **잠금이 풀린 뒤에도 안의 값을 가리키는 reference가 남는다**는 뜻입니다.
+
+    이것이 허용된다면 어떤 일이 생기는지 보면 이유가 분명합니다.
+
+    | thread A | thread B |
+    |---|---|
+    | `first(&names)`로 `&String`을 받았다. 잠금은 이미 풀렸다 | |
+    | | `names.lock().unwrap().clear()`. 잠금을 정상으로 얻었다 |
+    | 받아 둔 `&String`을 읽는다 | 그 `String`은 이미 해제되었다 |
+
+    두 thread 모두 규칙대로 `lock()`을 불렀는데 해제된 메모리를 읽게 됩니다. `Mutex`가 지켜 주는 것이 아무것도 없어집니다. lifetime 규칙이 이것을 막습니다. guard에서 얻은 reference는 guard의 lifetime에 묶여 있고, guard보다 오래 살 수 없습니다. **안의 값에 닿아 있는 동안은 반드시 잠겨 있습니다.**
+
+    15.5에서 `RefCell`의 `borrow()`로 얻은 reference를 함수 밖으로 내보내려 할 때도 같은 에러가 납니다. 이유도 같습니다.
+
+    | 하고 싶은 것 | 방법 |
+    |---|---|
+    | 값을 꺼내 쓴다 | 복사해서 내보낸다. `-> String`으로 바꾸고 `names.lock().unwrap()[0].clone()` |
+    | 값으로 계산한다 | 계산을 잠금 안에서 하고 결과만 내보낸다. `-> usize`로 `names.lock().unwrap()[0].len()` |
+    | 호출한 쪽이 직접 다룬다 | guard를 돌려준다. `-> MutexGuard<'_, Vec<String>>` |
+    | 일을 넘겨받아 안에서 한다 | closure를 받는다. `fn with_first<R>(names: &Mutex<Vec<String>>, f: impl FnOnce(&String) -> R) -> R` |
+
+    첫 번째가 가장 흔하고, 리뷰에서 볼 것도 거기 있습니다. `Mutex`에서 값을 읽는 getter는 대개 `clone()`을 합니다. 값이 작으면 문제없지만, 큰 `Vec`이나 `HashMap`을 호출할 때마다 통째로 복사하는 getter는 비쌉니다. 그런 getter가 loop 안에서 불리는지 확인합니다.
+
+    세 번째처럼 guard를 돌려주면 복사는 없지만, **호출한 쪽이 guard를 쥐고 있는 동안 잠겨 있습니다.** 잠금의 길이가 함수 밖으로 새어 나가므로, 그 함수를 쓰는 모든 곳을 봐야 합니다.
+  en: |-
+    It does not compile. `E0515` on line 4.
+
+    ```text
+    error[E0515]: cannot return value referencing temporary value
+    ```
+
+    The "temporary value" rustc speaks of is the guard.
+
+    | Piece of line 4 | What it is | How long it lives |
+    |---|---|---|
+    | `names.lock().unwrap()` | a `MutexGuard<Vec<String>>`, a temporary not put in a variable | until this function ends |
+    | `[0]` | the `String` reached **through** the guard | |
+    | `&...` | a reference to that `String` | cannot outlive the guard |
+
+    The reference did not come straight from `names`; it came through the guard. The guard goes away when the function ends, and the lock is released then. Handing that reference out of the function means **a reference to the value inside remains after the lock has been released.**
+
+    What would happen if this were allowed makes the reason clear.
+
+    | thread A | thread B |
+    |---|---|
+    | got a `&String` from `first(&names)`. The lock is already released | |
+    | | `names.lock().unwrap().clear()`. It got the lock properly |
+    | reads the `&String` it kept | that `String` has already been freed |
+
+    Both threads called `lock()` by the rules, and freed memory is read. The `Mutex` would guard nothing. The lifetime rules prevent this. A reference obtained from a guard is tied to the guard's lifetime and cannot outlive it. **As long as you are in touch with the value inside, it is locked.**
+
+    Trying to hand out of a function a reference obtained with the `borrow()` of a `RefCell` in 15.5 gives the same error, for the same reason.
+
+    | What you want | How |
+    |---|---|
+    | Take the value out and use it | Hand out a copy. Change to `-> String` and `names.lock().unwrap()[0].clone()` |
+    | Compute with the value | Compute inside the lock and hand out only the result. `-> usize` with `names.lock().unwrap()[0].len()` |
+    | Let the caller deal with it | Return the guard. `-> MutexGuard<'_, Vec<String>>` |
+    | Take the work in and do it inside | Take a closure. `fn with_first<R>(names: &Mutex<Vec<String>>, f: impl FnOnce(&String) -> R) -> R` |
+
+    The first is the most common, and that is where a reviewer should look. A getter that reads a value from a `Mutex` usually does a `clone()`. With a small value that is fine, but a getter that copies a large `Vec` or `HashMap` whole on every call is expensive. Check whether such a getter is called inside a loop.
+
+    Returning the guard, as in the third, has no copy, but **it stays locked for as long as the caller holds the guard.** The length of the lock leaks out of the function, so every place that uses the function has to be looked at.

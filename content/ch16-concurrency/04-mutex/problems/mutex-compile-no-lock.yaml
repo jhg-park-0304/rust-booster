@@ -1,0 +1,107 @@
+id: mutex-compile-no-lock
+kind: compile
+title:
+  ko: 잠그지 않고 쓰기
+  en: Using it without locking
+prompt:
+  ko: |-
+    6번 줄이 `lock()`을 부르지 않고 `scores`에 바로 `push`합니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    Line 6 calls `push` on `scores` directly, without calling `lock()`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::sync::Mutex;
+
+  fn main() {
+      let scores = Mutex::new(vec![1, 2]);
+
+      scores.push(3);
+
+      println!("{}", scores.lock().unwrap().len());
+  }
+expect:
+  compiles: false
+  error: E0599
+  line: 6
+explain:
+  ko: |-
+    컴파일되지 않습니다. 6번 줄에서 `E0599`입니다.
+
+    ```text
+    error[E0599]: no method named `push` found for struct `std::sync::Mutex<T>` in the current scope
+    ```
+
+    `scores`의 타입은 `Vec<i32>`가 아니라 `Mutex<Vec<i32>>`입니다. `Mutex`에는 `push`가 없습니다. `Vec`은 `Mutex` **안에** 있고, 거기에 닿는 길은 `lock()`이 내주는 guard뿐입니다. rustc도 그 길을 알려 줍니다.
+
+    ```text
+    help: use `.lock().unwrap()` to borrow the `Vec<{integer}>`, blocking the current thread until it can be acquired
+    ```
+
+    `Box`나 `Rc`였다면 `scores.push(3)`이 `Deref`를 거쳐 안의 `Vec`에 닿았을 것입니다(15.2). `Mutex`는 **일부러 `Deref`를 구현하지 않았습니다.** 구현했다면 잠그지 않고 안의 값을 쓸 수 있게 되기 때문입니다. `Deref`가 있는 것은 guard 쪽입니다.
+
+    | 타입 | `Deref`로 닿는 것 | 닿으려면 |
+    |---|---|---|
+    | `Box<Vec<i32>>` | `Vec<i32>` | 바로 |
+    | `Mutex<Vec<i32>>` | 없다 | `lock()`을 불러 guard를 얻는다 |
+    | `MutexGuard<Vec<i32>>` | `Vec<i32>` | 바로. guard가 있다는 것이 잠갔다는 증거다 |
+
+    이것이 Rust의 `Mutex`가 다른 언어의 lock과 다른 점입니다.
+
+    ```python
+    lock = threading.Lock()
+    scores = [1, 2]
+
+    scores.append(3)        # lock을 잡지 않았다. 실행된다
+    ```
+
+    Python에서 `lock`과 `scores`는 서로 모르는 두 변수입니다. "`scores`를 쓸 때는 `lock`을 잡는다"는 것은 사람끼리의 약속이고, 한 곳에서 잊어도 프로그램은 실행됩니다. 문제는 두 thread가 같은 순간에 그 줄을 지날 때만 드러납니다. C, Java, Go의 mutex도 같은 구조입니다.
+
+    Rust에서는 그 약속이 타입에 들어 있습니다. **"lock을 잡는 것을 잊었다"는 컴파일 에러입니다.**
+
+    | 실수 | Python | Rust |
+    |---|---|---|
+    | lock을 잡지 않고 값을 쓴다 | 실행된다. 가끔 틀린 결과 | `E0599` |
+    | 다른 lock을 잡고 값을 쓴다 | 실행된다 | 일어날 수 없다. 값은 자기 `Mutex` 안에만 있다 |
+    | lock 푸는 것을 잊는다 | `acquire()`만 썼다면 다음 thread가 영원히 기다린다 | 일어날 수 없다. guard의 `Drop`이 푼다 |
+
+    리뷰어에게 이것은 확인할 범위가 줄어든다는 뜻입니다. Python에서는 공유되는 값을 쓰는 모든 줄에서 "여기서 lock을 잡고 있는가"를 물어야 합니다. Rust에서는 그 질문에 컴파일러가 이미 답했습니다. 남는 질문은 **lock을 얼마나 오래 쥐고 있는가**와 **어떤 순서로 잡는가**이고, 이 둘은 컴파일러가 보지 않습니다.
+  en: |-
+    It does not compile. `E0599` on line 6.
+
+    ```text
+    error[E0599]: no method named `push` found for struct `std::sync::Mutex<T>` in the current scope
+    ```
+
+    The type of `scores` is not `Vec<i32>` but `Mutex<Vec<i32>>`. A `Mutex` has no `push`. The `Vec` is **inside** the `Mutex`, and the only way to it is the guard that `lock()` gives out. rustc points to that way too.
+
+    ```text
+    help: use `.lock().unwrap()` to borrow the `Vec<{integer}>`, blocking the current thread until it can be acquired
+    ```
+
+    With a `Box` or an `Rc`, `scores.push(3)` would have reached the `Vec` inside through `Deref` (15.2). `Mutex` **deliberately does not implement `Deref`.** If it did, the value inside could be used without locking. It is the guard that has `Deref`.
+
+    | Type | What `Deref` reaches | To reach it |
+    |---|---|---|
+    | `Box<Vec<i32>>` | `Vec<i32>` | directly |
+    | `Mutex<Vec<i32>>` | nothing | call `lock()` and get a guard |
+    | `MutexGuard<Vec<i32>>` | `Vec<i32>` | directly. Having the guard is the proof of having locked |
+
+    This is where Rust's `Mutex` differs from the locks of other languages.
+
+    ```python
+    lock = threading.Lock()
+    scores = [1, 2]
+
+    scores.append(3)        # did not take the lock. It runs
+    ```
+
+    In Python `lock` and `scores` are two variables that know nothing of each other. "Take `lock` when using `scores`" is an agreement between people, and the program runs even if one place forgets. The problem shows only when two threads pass that line at the same moment. The mutexes of C, Java and Go have the same structure.
+
+    In Rust that agreement is in the type. **"Forgot to take the lock" is a compile error.**
+
+    | Mistake | Python | Rust |
+    |---|---|---|
+    | Using the value without taking the lock | It runs. A wrong result now and then | `E0599` |
+    | Using the value while holding a different lock | It runs | Cannot happen. The value is only inside its own `Mutex` |
+    | Forgetting to release the lock | With a bare `acquire()`, the next thread waits forever | Cannot happen. The guard's `Drop` releases it |
+
+    For a reviewer this means less to check. In Python, every line that uses a shared value raises the question "is the lock held here?". In Rust the compiler has already answered it. The questions that remain are **how long the lock is held** and **in what order locks are taken**, and the compiler looks at neither.

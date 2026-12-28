@@ -1,0 +1,16 @@
+id: ch16-send-sync
+title:
+  ko: Send와 Sync
+  en: Send and Sync
+book:
+  section: "16.4"
+  url: https://doc.rust-lang.org/book/ch16-04-extensible-concurrency-sync-and-send.html
+probes:
+  - sync-probe-arc-refcell
+problems:
+  - sync-compile-cell-moved
+  - sync-compile-cell-shared
+  - sync-compile-struct-field
+  - sync-compile-generic-bound
+  - sync-compile-which-assert
+  - sync-fix-stats-handle

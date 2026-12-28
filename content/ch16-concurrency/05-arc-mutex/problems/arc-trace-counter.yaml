@@ -1,0 +1,124 @@
+id: arc-trace-counter
+kind: trace
+title:
+  ko: 네 thread가 더한 합
+  en: The sum four threads add up
+prompt:
+  ko: |-
+    thread 4개가 같은 counter에 각자 `step`을 100번씩 더합니다. `step`은 thread마다 1, 2, 3, 4입니다. thread들이 어떤 순서로 섞여 실행될지는 알 수 없습니다. 그래도 이 프로그램의 출력은 실행할 때마다 같습니다. 출력을 정확히 적으세요.
+  en: |-
+    4 threads each add their `step` 100 times to the same counter. `step` is 1, 2, 3 and 4, one per thread. There is no knowing in which order the threads interleave. Even so, this program prints the same thing every time it runs. Write the output exactly.
+notes:
+  ko: |-
+    - `Arc::strong_count(&a)`는 그 값의 소유자(`Arc`) 수를 돌려줍니다. 15.4의 `Rc::strong_count`와 같습니다.
+  en: |-
+    - `Arc::strong_count(&a)` returns the number of owners (`Arc`s) of the value. It is the same as `Rc::strong_count` from 15.4.
+code: |
+  use std::sync::{Arc, Mutex};
+  use std::thread;
+
+  fn main() {
+      let counter = Arc::new(Mutex::new(0));
+      let mut handles = Vec::new();
+
+      for step in 1..=4 {
+          let counter = Arc::clone(&counter);
+          handles.push(thread::spawn(move || {
+              for _ in 0..100 {
+                  *counter.lock().unwrap() += step;
+              }
+          }));
+      }
+
+      for handle in handles {
+          handle.join().unwrap();
+      }
+
+      println!("owners {}", Arc::strong_count(&counter));
+      println!("count {}", *counter.lock().unwrap());
+  }
+expect:
+  stdout: |
+    owners 1
+    count 1000
+explain:
+  ko: |-
+    ```text
+    owners 1
+    count 1000
+    ```
+
+    **`count 1000`.** 각 thread는 `step`을 100번 더합니다. 100 × (1 + 2 + 3 + 4) = 1000입니다.
+
+    네 thread의 400번의 덧셈이 어떤 순서로 일어나는지는 실행마다 다릅니다. 그런데 합은 순서와 상관이 없고, **덧셈 하나하나가 빠지지 않는다**는 것만 보장되면 됩니다. 그것을 12번 줄이 보장합니다.
+
+    ```rust
+    *counter.lock().unwrap() += step;
+    ```
+
+    `+=`는 "값을 읽고, 더하고, 다시 쓴다"입니다. 이 세 단계가 guard가 살아 있는 한 문장 안에서 일어나므로, 그 사이에 다른 thread가 끼어들 수 없습니다. lock이 없다면 두 thread가 같은 값을 읽고 각자 더해서 쓰는 일이 생기고, 덧셈 하나가 사라집니다. Rust에서는 그 "lock이 없는 코드"를 쓸 수 없습니다. `Arc` 안의 값은 `Mutex` 같은 것을 거치지 않고는 바꿀 수 없기 때문입니다.
+
+    **`owners 1`.** `Arc`의 소유자 수는 이렇게 변합니다.
+
+    | 시점 | 소유자 수 |
+    |---|---|
+    | 5번 줄, `Arc::new` | 1 |
+    | loop가 네 번 `Arc::clone` | 5 |
+    | 각 thread가 끝나며 자기 `counter`를 drop | 하나씩 줄어든다 |
+    | 17~19번 줄, 네 thread를 모두 join한 뒤 | 1 |
+
+    9번 줄의 `let counter = Arc::clone(&counter);`는 같은 이름으로 새 변수를 만듭니다(shadowing). 그 바퀴 안에서 `counter`는 새 소유자이고, `move` closure가 그것을 가져갑니다. loop 바깥의 `counter`는 그대로 `main`의 것입니다. 이름을 따로 짓지 않는 이 모양이 흔한 관용 표현입니다.
+
+    thread의 closure가 끝나면 그 closure가 가진 `Arc`가 drop됩니다. `join()`은 thread가 끝난 뒤에 돌아오므로, 21번 줄에서 남은 소유자는 `main`의 것 하나입니다. **`join`하기 전에 `strong_count`를 출력했다면 값은 실행마다 달랐을 것입니다.** 이 lesson의 문제들이 출력을 `join` 뒤에 두는 이유입니다.
+
+    `step`은 `i32`이고 `Copy`이므로 `move`가 복사해 갑니다(16.1).
+
+    마지막으로, 이 프로그램의 구조가 최선인지도 봅니다. counter 하나라면 `Mutex<i32>`보다 atomic이 가볍습니다.
+
+    ```rust
+    let counter = Arc::new(AtomicI32::new(0));
+    // thread 안에서
+    counter.fetch_add(step, Ordering::Relaxed);
+    ```
+
+    그리고 thread가 결과를 **돌려주기만** 하면 되는 일이었다면, 공유 상태 없이 각 thread가 자기 합을 `join()`의 값으로 돌려주고 `main`이 더하는 것이 가장 단순합니다.
+  en: |-
+    ```text
+    owners 1
+    count 1000
+    ```
+
+    **`count 1000`.** Each thread adds its `step` 100 times. 100 × (1 + 2 + 3 + 4) = 1000.
+
+    The order in which the 400 additions of the four threads happen differs from run to run. But a sum does not depend on order, and all that needs to be guaranteed is **that no single addition is lost.** Line 12 guarantees it.
+
+    ```rust
+    *counter.lock().unwrap() += step;
+    ```
+
+    `+=` is "read the value, add, write it back". These three steps happen within one statement while the guard is alive, so no other thread can get in between. Without the lock, two threads could read the same value, each add to it and write, and one addition would disappear. In Rust that "code without the lock" cannot be written. The value inside an `Arc` cannot be changed without going through something like a `Mutex`.
+
+    **`owners 1`.** The number of owners of the `Arc` changes like this.
+
+    | Point | Owners |
+    |---|---|
+    | Line 5, `Arc::new` | 1 |
+    | The loop calls `Arc::clone` four times | 5 |
+    | Each thread ends and drops its `counter` | goes down one at a time |
+    | Lines 17–19, after all four threads are joined | 1 |
+
+    `let counter = Arc::clone(&counter);` on line 9 makes a new variable with the same name (shadowing). Within that pass `counter` is the new owner, and the `move` closure takes it. The `counter` outside the loop is still `main`'s. This shape, with no separate name, is a common idiom.
+
+    When a thread's closure ends, the `Arc` that closure had is dropped. `join()` returns after the thread has ended, so on line 21 the one owner left is `main`'s. **Had `strong_count` been printed before the `join`s, the value would have differed from run to run.** That is why the problems in this lesson put their output after `join`.
+
+    `step` is an `i32` and `Copy`, so `move` copies it (16.1).
+
+    Last, look at whether the structure of this program is the best one. For a single counter, an atomic is lighter than a `Mutex<i32>`.
+
+    ```rust
+    let counter = Arc::new(AtomicI32::new(0));
+    // inside the thread
+    counter.fetch_add(step, Ordering::Relaxed);
+    ```
+
+    And had the job been one where the threads only need to **give back** a result, the simplest thing is no shared state at all: each thread returns its own sum as the value of `join()`, and `main` adds them.

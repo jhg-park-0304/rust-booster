@@ -1,0 +1,16 @@
+id: ch16-arc-mutex
+title:
+  ko: Arc로 나누고 Mutex로 바꾸기
+  en: Sharing with Arc, changing with Mutex
+book:
+  section: "16.3"
+  url: https://doc.rust-lang.org/book/ch16-03-shared-state.html
+probes:
+  - arc-probe-loop-move
+problems:
+  - arc-trace-counter
+  - arc-compile-no-mutex
+  - arc-compile-rc-mutex
+  - arc-trace-read-only
+  - arc-cli-join-holding
+  - arc-fix-shared-map

@@ -1,0 +1,192 @@
+id: chan-fix-close-channel
+kind: fix
+title:
+  ko: 끝나지 않는 집계
+  en: A tally that never ends
+prompt:
+  ko: |-
+    thread 세 개가 금액을 하나씩 보내고, `main`이 받아서 개수와 합을 출력하려 합니다. 이 프로그램은 컴파일되지만 **아무것도 출력하지 않고 끝나지 않습니다.** 아래 출력이 나오고 정상 종료하게 고치세요.
+
+    - 받는 loop `for amount in rx`는 그대로 둡니다. 받을 횟수를 세어서 끊지 않습니다.
+    - 세 thread가 각자 보내는 구조는 유지합니다.
+  en: |-
+    Three threads each send one amount, and `main` wants to receive them and print the count and the sum. This program compiles, but **it prints nothing and never ends.** Fix it so that the output below comes out and it ends normally.
+
+    - Leave the receiving loop `for amount in rx` as it is. Do not cut it off by counting how many to receive.
+    - Keep the structure of three threads each doing its own sending.
+code: |
+  use std::sync::mpsc;
+  use std::thread;
+
+  fn main() {
+      let (tx, rx) = mpsc::channel();
+
+      for id in 1..=3 {
+          let tx = tx.clone();
+          thread::spawn(move || {
+              tx.send(id * 100).unwrap();
+          });
+      }
+
+      let mut total = 0;
+      let mut count = 0;
+      for amount in rx {
+          total += amount;
+          count += 1;
+      }
+      println!("{count} reports, total {total}");
+  }
+starter: {}
+runs:
+  - args: []
+    expect:
+      stdout: |
+        3 reports, total 600
+      stderr: ""
+      exit: 0
+solution: |
+  use std::sync::mpsc;
+  use std::thread;
+
+  fn main() {
+      let (tx, rx) = mpsc::channel();
+
+      for id in 1..=3 {
+          let tx = tx.clone();
+          thread::spawn(move || {
+              tx.send(id * 100).unwrap();
+          });
+      }
+      drop(tx);
+
+      let mut total = 0;
+      let mut count = 0;
+      for amount in rx {
+          total += amount;
+          count += 1;
+      }
+      println!("{count} reports, total {total}");
+  }
+require:
+  - pattern: 'for amount in rx \{'
+    message:
+      ko: "받는 loop `for amount in rx`는 그대로 둡니다. channel이 닫히게 만들어야 합니다."
+      en: "Leave the receiving loop `for amount in rx` as it is. Make the channel close."
+  - pattern: 'thread::spawn'
+    message:
+      ko: "세 thread가 각자 보내는 구조는 유지합니다."
+      en: "Keep the structure of three threads each doing its own sending."
+forbid:
+  - pattern: '\bbreak\b|\breturn\b|process::exit'
+    message:
+      ko: "loop를 `break`나 `return`으로 끊지 마세요. `Sender`가 모두 사라지면 loop는 스스로 끝납니다."
+      en: "Do not cut the loop off with `break` or `return`. The loop ends by itself once every `Sender` is gone."
+explain:
+  ko: |-
+    한 줄이면 됩니다.
+
+    ```rust
+    for id in 1..=3 {
+        let tx = tx.clone();
+        thread::spawn(move || {
+            tx.send(id * 100).unwrap();
+        });
+    }
+    drop(tx);
+    ```
+
+    `Sender`를 세어 봅니다.
+
+    | `Sender` | 사라지는 때 |
+    |---|---|
+    | 8번 줄의 clone 셋 | 각 thread가 값을 보내고 끝날 때 |
+    | 5번 줄의 원본 `tx` | **원래 코드에서는 `main`의 끝** |
+
+    세 thread는 금방 끝나고 clone 셋도 사라집니다. 값 세 개는 channel에 들어 있습니다. 그런데 원본 `tx`가 `main`에 살아 있으므로 channel은 닫히지 않고, 16번 줄의 loop는 세 값을 받은 뒤 네 번째를 영원히 기다립니다. 20번 줄의 `println!`에 도달하지 못하므로 화면에는 아무것도 나오지 않습니다.
+
+    **세 값을 받아 더하기까지는 다 했는데도 출력이 하나도 없다**는 점이 이 버그를 찾기 어렵게 만듭니다. "thread가 값을 안 보내나?"를 먼저 의심하게 되지만, 보내는 쪽에는 문제가 없습니다.
+
+    `drop(tx)`를 loop 전에 두면 `main`에는 `Sender`가 없습니다. 세 thread가 끝나는 순간 channel이 닫히고 loop가 끝납니다.
+
+    다른 고치는 방법도 있습니다.
+
+    | 방법 | 평가 |
+    |---|---|
+    | `drop(tx)`를 받는 loop 앞에 둔다 | 가장 흔한 모양이다. 의도가 한 줄로 보인다 |
+    | 원본을 block 안에서 만들어 block이 끝날 때 사라지게 한다 | 같은 효과다. 보내는 부분을 함수로 뽑으면 자연스럽게 이렇게 된다 |
+    | `rx.iter().take(3)`으로 세 개만 받는다 | 끝나기는 한다. thread 수와 `3`이 따로 놀아서, 한쪽만 바꾸면 값을 놓치거나 다시 멈춘다 |
+    | 받는 loop 안에서 `count == 3`이면 `break` | 위와 같다 |
+
+    뒤의 두 방법은 "몇 개가 올지 받는 쪽이 안다"는 가정을 코드에 박아 넣습니다. channel이 닫히는 것으로 끝을 알리면 받는 쪽은 개수를 몰라도 됩니다. 이 문제에서 loop를 그대로 두라고 한 이유입니다.
+
+    보내는 부분을 함수로 뽑은 모양은 다음과 같습니다.
+
+    ```rust
+    fn start_workers(tx: mpsc::Sender<i32>) {
+        for id in 1..=3 {
+            let tx = tx.clone();
+            thread::spawn(move || {
+                tx.send(id * 100).unwrap();
+            });
+        }
+    }       // 인자로 받은 tx가 여기서 drop된다
+
+    let (tx, rx) = mpsc::channel();
+    start_workers(tx);
+    ```
+
+    `tx`를 값으로 넘기면 함수가 끝날 때 원본이 사라집니다. `&tx`로 넘기는 signature였다면 원본이 호출한 쪽에 남으므로 같은 버그가 생깁니다. **`Sender`를 받는 함수의 signature가 `Sender<T>`인지 `&Sender<T>`인지**는 리뷰에서 볼 만한 곳입니다.
+  en: |-
+    One line is enough.
+
+    ```rust
+    for id in 1..=3 {
+        let tx = tx.clone();
+        thread::spawn(move || {
+            tx.send(id * 100).unwrap();
+        });
+    }
+    drop(tx);
+    ```
+
+    Count the `Sender`s.
+
+    | `Sender` | When it goes away |
+    |---|---|
+    | the three clones of line 8 | when each thread has sent its value and ended |
+    | the original `tx` of line 5 | **in the original code, the end of `main`** |
+
+    The three threads end quickly, and the three clones are gone. The three values are in the channel. But the original `tx` is alive in `main`, so the channel does not close, and the loop on line 16 receives three values and waits forever for a fourth. It never reaches the `println!` on line 20, so nothing appears on the screen.
+
+    **Everything up to receiving and adding the three values has been done, and yet there is no output at all.** That is what makes this bug hard to find. The first suspicion is "are the threads not sending?", but nothing is wrong on the sending side.
+
+    With `drop(tx)` before the loop, `main` has no `Sender`. The moment the three threads end, the channel closes and the loop ends.
+
+    There are other fixes too.
+
+    | Way | Assessment |
+    |---|---|
+    | Put `drop(tx)` before the receiving loop | The most common shape. The intent shows in one line |
+    | Make the original inside a block so that it goes away when the block ends | The same effect. It comes about naturally when the sending part is pulled out into a function |
+    | Receive only three with `rx.iter().take(3)` | It does end. The number of threads and the `3` are separate, so changing only one loses values or gets stuck again |
+    | `break` inside the receiving loop when `count == 3` | The same as above |
+
+    The last two build into the code the assumption that "the receiver knows how many will come". When the end is signalled by the channel closing, the receiver does not need to know the count. That is why this problem says to leave the loop as it is.
+
+    With the sending part pulled out into a function it looks like this.
+
+    ```rust
+    fn start_workers(tx: mpsc::Sender<i32>) {
+        for id in 1..=3 {
+            let tx = tx.clone();
+            thread::spawn(move || {
+                tx.send(id * 100).unwrap();
+            });
+        }
+    }       // the tx taken as a parameter is dropped here
+
+    let (tx, rx) = mpsc::channel();
+    start_workers(tx);
+    ```
+
+    Passing `tx` by value makes the original go away when the function ends. Had the signature taken `&tx`, the original would stay with the caller and the same bug would arise. **Whether the signature of a function taking a `Sender` is `Sender<T>` or `&Sender<T>`** is a place worth looking at in a review.

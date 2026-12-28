@@ -83,7 +83,7 @@ function problemBlock(def: ProblemDef, locale: Locale, repos?: Repos): string {
       parts.push(
         tag(
           'asked',
-          `Predict three things about this run: what the program writes to standard output${def.run.redirect ? ` (which the command sends to ${def.run.redirect})` : ''}, whether standard error gets nothing, a panic report, or some other message, and the exit code.`,
+          `Predict three things about this run: what the program writes to standard output${def.run.redirect ? ` (which the command sends to ${def.run.redirect})` : ''}, whether standard error gets nothing, a panic report, or some other message, and ${def.expect.ends === undefined ? 'the exit code' : 'whether the program ends at all, with its exit code if it does'}.`,
         ),
       );
       break;
@@ -185,7 +185,7 @@ function answerBlock(answer: Answer): string {
         join(
           `Predicted standard output:\n${answer.stdout.trimEnd() || '(nothing)'}`,
           `Predicted standard error: ${{ none: 'nothing', message: 'a message that is not a panic report', panic: 'a panic report' }[answer.stderr]}`,
-          `Predicted exit code: ${answer.exit}`,
+          answer.exit === null ? 'Predicted that the program never ends.' : `Predicted exit code: ${answer.exit}`,
           answer.reason && `Reason given: ${answer.reason}`,
         ),
       );
@@ -254,7 +254,11 @@ function answerKeyBlock(def: ProblemDef, facts: ProblemFacts, locale: Locale): s
       const f = facts as Extract<ProblemFacts, { kind: 'cli' }>;
       parts.push(tag('actual_stdout', f.stdout || '(nothing)'));
       parts.push(tag('actual_stderr', f.stderr || '(nothing)'));
-      parts.push(tag('actual_exit_code', String(f.exit)));
+      parts.push(
+        f.exit === null
+          ? tag('actual_end', 'The program never ends. It was still running when it was stopped after 5 seconds; the output above is what it wrote until then.')
+          : tag('actual_exit_code', String(f.exit)),
+      );
       break;
     }
     case 'fix':
@@ -337,7 +341,7 @@ export function tutorSystem(ctx: TutorContext): string {
     ? 'The learner is reading the concept card of this lesson. Answer questions about it.'
     : submitted
       ? 'The learner has already submitted an answer to the problem on screen. Their answer and the verified answer key are below, so you can discuss all of it openly. Start from what they answered: if they were wrong, find the step in their reasoning that went wrong rather than restating the explanation.'
-      : `The learner has NOT submitted an answer to the problem on screen yet. Predicting first is the point of the exercise, so do not give the answer away: do not say whether the code compiles, what it prints, which line fails, which file or line a name is defined or declared in, which inputs panic, which tests pass, fail or do not run, what a command writes to standard output or standard error or which exit code it ends with, which option is best, or what a review should find. Explain concepts and syntax, point at what to look at, and ask a guiding question. If they ask for the answer outright, tell them to submit their best guess first and that you will go through it together afterwards.${problem.probe ? ' This problem is a warm-up shown before the concept card; a wrong guess costs nothing, so encourage them to guess.' : ''}`;
+      : `The learner has NOT submitted an answer to the problem on screen yet. Predicting first is the point of the exercise, so do not give the answer away: do not say whether the code compiles, what it prints, which line fails, which file or line a name is defined or declared in, which inputs panic, which tests pass, fail or do not run, what a command writes to standard output or standard error or which exit code it ends with or whether it ends at all, which option is best, or what a review should find. Explain concepts and syntax, point at what to look at, and ask a guiding question. If they ask for the answer outright, tell them to submit their best guess first and that you will go through it together afterwards.${problem.probe ? ' This problem is a warm-up shown before the concept card; a wrong guess costs nothing, so encourage them to guess.' : ''}`;
 
   return join(
     `You are the tutor inside Rust Booster, a local app that teaches Rust to working developers by having them read, predict and review code instead of memorising syntax. The goal is the judgement needed to review Rust that someone else, often an AI, wrote.${contrastLang ? ` The learner mostly writes ${CONTRAST_NAME[contrastLang] ?? contrastLang}; compare with it when that makes a point clearer.` : ''}`,

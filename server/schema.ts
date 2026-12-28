@@ -222,7 +222,14 @@ const Cli = z.strictObject({
     stdout: z.string(),
     /** `message` is anything that is not a panic report, such as an `eprintln!`. */
     stderr: z.enum(['none', 'message', 'panic']),
-    exit: exitCode,
+    /**
+     * Set, either way, when the learner is also asked whether the program ends
+     * at all. `false`: it is still running when the time limit stops it, and
+     * `stdout` and `stderr` are what it wrote until then.
+     */
+    ends: z.boolean().optional(),
+    /** Required unless `ends` is false. */
+    exit: exitCode.optional(),
   }),
 });
 
@@ -389,7 +396,8 @@ export const ProblemFacts = z.discriminatedUnion('kind', [
     /** What the program wrote to standard error, verbatim. */
     stderr: z.string(),
     stderrKind: z.enum(['none', 'message', 'panic']),
-    exit: z.number(),
+    /** `null`: the program never ended and was stopped. */
+    exit: z.number().nullable(),
   }),
   z.strictObject({
     kind: z.literal('panic'),

@@ -1,0 +1,15 @@
+id: ch16-spawn-join
+title:
+  ko: thread를 만들고 기다리기
+  en: Spawning threads and waiting for them
+book:
+  section: "16.1"
+  url: https://doc.rust-lang.org/book/ch16-01-threads.html
+probes:
+  - spawn-probe-main-ends-first
+problems:
+  - spawn-trace-join-order
+  - spawn-trace-join-value
+  - spawn-compile-join-twice
+  - spawn-cli-worker-panics
+  - spawn-fix-lost-output

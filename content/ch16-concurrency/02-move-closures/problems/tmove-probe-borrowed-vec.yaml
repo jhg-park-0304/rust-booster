@@ -1,0 +1,101 @@
+id: tmove-probe-borrowed-vec
+kind: compile
+title:
+  ko: thread 안에서 바깥의 Vec 읽기
+  en: Reading an outside Vec inside a thread
+prompt:
+  ko: |-
+    새 thread가 `main`의 `names`를 읽기만 합니다. `main`은 바로 아래에서 `join`으로 그 thread를 기다립니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    The new thread only reads `names` of `main`. `main` waits for that thread with `join` right below. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::thread;
+
+  fn main() {
+      let names = vec![String::from("kim"), String::from("lee")];
+
+      let handle = thread::spawn(|| {
+          println!("worker sees {}", names.len());
+      });
+
+      handle.join().unwrap();
+  }
+expect:
+  compiles: false
+  error: E0373
+  line: 6
+explain:
+  ko: |-
+    컴파일되지 않습니다. 6번 줄에서 `E0373`입니다.
+
+    ```text
+    error[E0373]: closure may outlive the current function, but it borrows `names`, which is owned by the current function
+    ```
+
+    closure는 `names.len()`만 부르므로 `names`를 `&`로 빌립니다(13장). rustc의 걱정은 "이 closure가 `main`보다 오래 살 수 있다"는 것입니다.
+
+    **"10번 줄에서 join하니까 `names`는 thread가 끝날 때까지 살아 있다"는 맞는 말입니다.** 사람이 읽으면 이 코드는 안전합니다. 그러나 컴파일러는 그것을 근거로 삼지 않습니다. rustc가 보는 것은 `spawn`의 signature입니다.
+
+    ```text
+    note: function requires argument type to outlive `'static`
+    ```
+
+    `spawn`은 closure가 `'static`이기를 요구합니다. 빌린 것이 하나도 없거나, 프로그램이 끝날 때까지 사는 것만 빌려야 한다는 뜻입니다. `names`는 `main`의 지역 변수이므로 그 조건을 채우지 못합니다. `join`을 부르는지, 어디서 부르는지는 signature에 나타나지 않습니다. handle을 다른 함수로 넘기거나 버릴 수도 있기 때문입니다.
+
+    rustc는 고치는 방법도 알려 줍니다.
+
+    ```text
+    help: to force the closure to take ownership of `names` (and any other referenced variables), use the `move` keyword
+    ```
+
+    ```rust
+    let handle = thread::spawn(move || {
+        println!("worker sees {}", names.len());
+    });
+    ```
+
+    `move`를 붙이면 closure가 `names`를 빌리지 않고 **가져갑니다.** closure 안에 빌린 것이 없으니 `'static`을 채웁니다. 그 대신 `names`는 이제 새 thread의 것이고, `main`에서는 더 쓸 수 없습니다.
+
+    | closure | `names`를 | `spawn`에 넘기면 |
+    |---|---|---|
+    | `\|\| ...` | 빌린다 | `E0373` |
+    | `move \|\| ...` | 가져간다 | 된다. main은 `names`를 잃는다 |
+
+    이 에러는 13장에서 closure를 배울 때 한 번 보았습니다. 이 lesson에서는 `move`를 붙인 **다음**에 무슨 일이 생기는지, 그리고 `move` 말고 어떤 길이 있는지를 봅니다.
+  en: |-
+    It does not compile. `E0373` on line 6.
+
+    ```text
+    error[E0373]: closure may outlive the current function, but it borrows `names`, which is owned by the current function
+    ```
+
+    The closure only calls `names.len()`, so it borrows `names` with `&` (chapter 13). What worries rustc is that "this closure may outlive `main`".
+
+    **"Line 10 joins, so `names` is alive until the thread ends" is true.** Read by a person, this code is safe. But the compiler does not take that as grounds. What rustc looks at is the signature of `spawn`.
+
+    ```text
+    note: function requires argument type to outlive `'static`
+    ```
+
+    `spawn` requires the closure to be `'static`: it must borrow nothing, or only things that live until the program ends. `names` is a local variable of `main`, so it does not meet that. Whether `join` is called, and where, does not appear in the signature, because the handle could as well be passed to another function or dropped.
+
+    rustc also says how to fix it.
+
+    ```text
+    help: to force the closure to take ownership of `names` (and any other referenced variables), use the `move` keyword
+    ```
+
+    ```rust
+    let handle = thread::spawn(move || {
+        println!("worker sees {}", names.len());
+    });
+    ```
+
+    With `move`, the closure does not borrow `names`; it **takes it.** Nothing inside the closure is borrowed, so `'static` is met. In exchange, `names` now belongs to the new thread, and `main` cannot use it any more.
+
+    | Closure | What it does with `names` | Given to `spawn` |
+    |---|---|---|
+    | `\|\| ...` | borrows it | `E0373` |
+    | `move \|\| ...` | takes it | Fine. main loses `names` |
+
+    You met this error once in chapter 13, when learning closures. This lesson looks at what happens **after** `move` is added, and at what ways there are besides `move`.

@@ -1,0 +1,14 @@
+id: ch16-review-lab
+title:
+  ko: 리뷰 실습
+  en: Review lab
+kind: lab
+book:
+  section: "16"
+  url: https://doc.rust-lang.org/book/ch16-00-concurrency.html
+problems:
+  - thlab-compare-collect-results
+  - thlab-compare-lend-lines
+  - thlab-review-shop-orders
+  - thlab-design-progress-events
+  - thlab-design-hit-counter

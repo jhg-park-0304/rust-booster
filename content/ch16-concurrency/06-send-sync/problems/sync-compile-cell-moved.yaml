@@ -1,0 +1,101 @@
+id: sync-compile-cell-moved
+kind: compile
+title:
+  ko: thread로 옮긴 Cell
+  en: A Cell moved into a thread
+prompt:
+  ko: |-
+    `Cell<i32>`은 15.5에서 본, `&`를 통해 값을 바꿀 수 있는 타입입니다. `RefCell`과 마찬가지로 thread에 안전한 검사를 하지 않습니다. 이 코드는 `counter`를 `move`로 worker thread에 넘기고, worker가 값을 바꾼 뒤 돌려줍니다. 이 코드는 컴파일될까요? 된다면 출력을 적으세요.
+  en: |-
+    `Cell<i32>` is the type seen in 15.5 whose value can be changed through `&`. Like `RefCell`, it does no check that is safe across threads. This code gives `counter` to the worker thread with `move`, and the worker changes the value and returns it. Does this code compile? If it does, write the output.
+code: |
+  use std::cell::Cell;
+  use std::thread;
+
+  fn main() {
+      let counter = Cell::new(1);
+
+      let worker = thread::spawn(move || {
+          counter.set(counter.get() + 10);
+          counter.get()
+      });
+
+      println!("{}", worker.join().unwrap());
+  }
+expect:
+  compiles: true
+  stdout: |
+    11
+explain:
+  ko: |-
+    컴파일됩니다.
+
+    ```text
+    11
+    ```
+
+    `Cell<i32>`은 **`Send`이고, `Sync`가 아닙니다.** 두 trait는 서로 다른 질문에 답합니다.
+
+    | trait | 질문 | `Cell<i32>` |
+    |---|---|---|
+    | `Send` | 이 값을 다른 thread로 **옮겨도** 되는가 | 된다 |
+    | `Sync` | 이 값을 여러 thread가 `&`로 **함께 봐도** 되는가 | 안 된다 |
+
+    이 코드는 `counter`를 옮깁니다. `move` closure가 `counter`를 통째로 가져가므로, 7번 줄 이후 `counter`를 가진 thread는 worker 하나뿐입니다. `main`에는 `counter`가 남아 있지 않습니다. 값에 닿을 수 있는 thread가 언제나 하나이므로, `Cell`이 lock 없이 값을 바꾸는 것이 문제가 되지 않습니다.
+
+    `Cell`이 위험해지는 것은 두 thread가 **같은** `Cell`을 `&`로 보면서 `set`을 부를 때입니다. 그 상황을 만들려면 `&Cell<i32>`를 다른 thread로 보내야 하고, 그것을 막는 것이 `Sync`입니다. 다음 문제가 그 경우입니다.
+
+    | 타입 | `Send` | `Sync` | 옮기기 | 함께 보기 |
+    |---|---|---|---|---|
+    | `i32`, `String` | O | O | 된다 | 된다 |
+    | `Cell<i32>`, `RefCell<T>` | O | X | 된다 | 안 된다 |
+    | `Rc<T>` | X | X | 안 된다 | 안 된다 |
+
+    `Rc`는 옮기는 것도 안 됩니다. `Rc`를 옮겨도 같은 count를 가리키는 다른 `Rc`가 원래 thread에 남아 있을 수 있기 때문입니다. `Cell`에는 그런 "남아 있는 짝"이 없습니다. 통째로 옮기면 원래 thread에는 아무것도 남지 않습니다.
+
+    이 구분은 실제 코드에서 쓸모가 있습니다. 안에 `Cell`이나 `RefCell`을 가진 값을 **만들어서 thread에 넘겨주는 것**은 됩니다. worker가 혼자 쓰는 상태라면 `Mutex`가 필요 없습니다.
+
+    ```rust
+    let state = RefCell::new(Vec::new());    // main에서 만들고
+    thread::spawn(move || {                  // worker에게 준다
+        state.borrow_mut().push(1);          // worker 혼자 쓴다
+    });
+    ```
+
+    "thread 안에서 `RefCell`을 쓰면 안 된다"가 아니라 "`RefCell`을 thread **사이에서 함께** 쓰면 안 된다"입니다. 컴파일러는 그 둘을 정확히 구분합니다.
+  en: |-
+    It compiles.
+
+    ```text
+    11
+    ```
+
+    `Cell<i32>` is **`Send`, and not `Sync`.** The two traits answer different questions.
+
+    | Trait | Question | `Cell<i32>` |
+    |---|---|---|
+    | `Send` | May this value be **moved** to another thread | yes |
+    | `Sync` | May several threads **look at it together** through `&` | no |
+
+    This code moves `counter`. The `move` closure takes `counter` whole, so after line 7 the worker is the only thread that has `counter`. No `counter` is left in `main`. Only one thread can ever reach the value, so the `Cell` changing its value with no lock is not a problem.
+
+    A `Cell` becomes dangerous when two threads look at the **same** `Cell` through `&` and call `set`. Making that situation takes sending a `&Cell<i32>` to another thread, and `Sync` is what stops it. The next problem is that case.
+
+    | Type | `Send` | `Sync` | Moving | Looking together |
+    |---|---|---|---|---|
+    | `i32`, `String` | yes | yes | works | works |
+    | `Cell<i32>`, `RefCell<T>` | yes | no | works | does not |
+    | `Rc<T>` | no | no | does not | does not |
+
+    `Rc` cannot even be moved. Even if an `Rc` is moved, another `Rc` pointing at the same count may stay behind in the original thread. A `Cell` has no such "partner left behind". Moved whole, nothing of it stays in the original thread.
+
+    The distinction is useful in real code. **Making a value that has a `Cell` or `RefCell` inside and handing it to a thread** works. If it is state the worker uses alone, no `Mutex` is needed.
+
+    ```rust
+    let state = RefCell::new(Vec::new());    // made in main
+    thread::spawn(move || {                  // given to the worker
+        state.borrow_mut().push(1);          // used by the worker alone
+    });
+    ```
+
+    It is not "a `RefCell` must not be used inside a thread" but "a `RefCell` must not be used **together between** threads". The compiler tells the two apart exactly.

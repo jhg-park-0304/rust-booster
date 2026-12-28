@@ -1,0 +1,129 @@
+id: sync-compile-which-assert
+kind: compile
+title:
+  ko: 네 타입 중 조건을 못 채우는 것
+  en: The one of four types that fails its condition
+prompt:
+  ko: |-
+    `needs_send::<T>()`는 `T`가 `Send`일 때만, `needs_sync::<T>()`는 `T`가 `Sync`일 때만 컴파일되는 빈 함수입니다. `main`은 네 타입을 차례로 검사합니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `needs_send::<T>()` is an empty function that compiles only when `T` is `Send`, and `needs_sync::<T>()` only when `T` is `Sync`. `main` checks four types in turn. Does this code compile? If not, pick the line rustc points at.
+notes:
+  ko: |-
+    - `Cell<i32>`은 `Send`이고 `Sync`가 아닙니다. `Rc<i32>`는 둘 다 아닙니다.
+    - 타입만 검사하므로 실행되는 thread는 없습니다.
+  en: |-
+    - `Cell<i32>` is `Send` and not `Sync`. `Rc<i32>` is neither.
+    - Only types are checked, so no thread runs.
+code: |
+  use std::cell::Cell;
+  use std::rc::Rc;
+  use std::sync::{Arc, Mutex};
+
+  fn needs_send<T: Send>() {}
+  fn needs_sync<T: Sync>() {}
+
+  fn main() {
+      needs_send::<Cell<i32>>();
+      needs_sync::<Mutex<Cell<i32>>>();
+      needs_send::<Arc<Mutex<Cell<i32>>>>();
+      needs_sync::<Mutex<Rc<i32>>>();
+      println!("checked");
+  }
+expect:
+  compiles: false
+  error: E0277
+  line: 12
+explain:
+  ko: |-
+    컴파일되지 않습니다. 12번 줄에서 `E0277`입니다. 9, 10, 11번 줄은 통과합니다.
+
+    ```text
+    error[E0277]: `Rc<i32>` cannot be sent between threads safely
+    ```
+
+    ```text
+    = note: required for `std::sync::Mutex<Rc<i32>>` to implement `Sync`
+    ```
+
+    | 줄 | 검사 | 결과 | 이유 |
+    |---|---|---|---|
+    | 9 | `Cell<i32>: Send` | 통과 | 통째로 옮기는 것은 안전하다 |
+    | 10 | `Mutex<Cell<i32>>: Sync` | 통과 | `Mutex<T>`는 `T`가 `Send`면 `Sync`다 |
+    | 11 | `Arc<Mutex<Cell<i32>>>: Send` | 통과 | `Arc<T>`는 `T`가 `Send + Sync`면 `Send`다. 10번 줄이 그 조건이다 |
+    | 12 | `Mutex<Rc<i32>>: Sync` | **실패** | `Rc<i32>`가 `Send`가 아니다 |
+
+    **10번 줄이 놀라운 줄입니다.** `Cell<i32>`은 `Sync`가 아닌데, `Mutex`로 감싸면 `Sync`가 됩니다. `Mutex`가 요구하는 것은 `T: Sync`가 아니라 **`T: Send`입니다.**
+
+    `Mutex`는 한 번에 한 thread만 안의 값에 닿게 합니다. 여러 thread가 `&Mutex<T>`를 함께 갖고 있어도, 안의 `T`를 **동시에** 보는 thread는 없습니다. 그러니 `T`가 "함께 봐도 되는 값"일 필요가 없습니다. `Mutex`가 하는 일은 `T`에 닿을 권리를 thread에서 thread로 **차례로 넘기는 것**이고, 그것은 `T`를 thread 사이에서 옮기는 것과 같습니다. 그래서 조건이 `Send`입니다.
+
+    | 타입 | `Sync`인가 | 이유 |
+    |---|---|---|
+    | `Cell<i32>` | 아니다 | lock 없이 `&`로 바꾼다 |
+    | `Mutex<Cell<i32>>` | 그렇다 | 한 번에 한 thread만 `Cell`에 닿는다. `Cell`은 옮겨도 되는 값이다 |
+    | `Mutex<Rc<i32>>` | 아니다 | `Rc`는 차례로 넘기는 것도 안 된다 |
+
+    **12번 줄이 실패하는 이유도 같은 규칙입니다.** `Rc<i32>`는 `Send`가 아닙니다. thread A가 `Mutex`를 잠그고 안의 `Rc`를 `Rc::clone`해서 밖으로 꺼낸 뒤 잠금을 풀 수 있습니다. 이제 thread A가 가진 `Rc`와 `Mutex` 안의 `Rc`가 같은 count를 가리키고, thread B가 `Mutex`를 잠가 안의 `Rc`를 clone하면 두 thread가 lock 밖에서 같은 count를 바꿉니다. `Mutex`는 **자기 안에 있는 동안만** 값을 지킵니다. clone되어 밖으로 나간 `Rc`는 지키지 못합니다.
+
+    그래서 "`Mutex`로 감싸면 무엇이든 thread에 안전해진다"는 틀린 말입니다.
+
+    | 안의 타입 | `Mutex`로 감싸면 |
+    |---|---|
+    | `Send`이고 `Sync`가 아닌 것 (`Cell`, `RefCell`) | `Sync`가 된다 |
+    | `Send`가 아닌 것 (`Rc`) | 여전히 thread로 보낼 수 없다 |
+
+    11번 줄은 이 규칙들을 쌓은 것입니다.
+
+    | 층 | 조건 | 채워지는가 |
+    |---|---|---|
+    | `Cell<i32>` | | `Send` |
+    | `Mutex<Cell<i32>>` | 안이 `Send` | `Send`이고 `Sync` |
+    | `Arc<Mutex<Cell<i32>>>` | 안이 `Send + Sync` | `Send`이고 `Sync` |
+
+    `needs_send`, `needs_sync` 같은 빈 함수는 실제 코드에서도 씁니다. 어떤 타입이 `Send`여야 한다는 것을 **테스트로 고정**해 두면, 누군가 그 타입에 `Rc` field를 더했을 때 그 자리에서 컴파일이 깨집니다. 멀리 있는 `spawn` 호출에서 깨지는 것보다 원인을 찾기 쉽습니다.
+  en: |-
+    It does not compile. `E0277` on line 12. Lines 9, 10 and 11 pass.
+
+    ```text
+    error[E0277]: `Rc<i32>` cannot be sent between threads safely
+    ```
+
+    ```text
+    = note: required for `std::sync::Mutex<Rc<i32>>` to implement `Sync`
+    ```
+
+    | Line | Check | Result | Why |
+    |---|---|---|---|
+    | 9 | `Cell<i32>: Send` | passes | moving it whole is safe |
+    | 10 | `Mutex<Cell<i32>>: Sync` | passes | `Mutex<T>` is `Sync` if `T` is `Send` |
+    | 11 | `Arc<Mutex<Cell<i32>>>: Send` | passes | `Arc<T>` is `Send` if `T` is `Send + Sync`. Line 10 is that condition |
+    | 12 | `Mutex<Rc<i32>>: Sync` | **fails** | `Rc<i32>` is not `Send` |
+
+    **Line 10 is the surprising one.** `Cell<i32>` is not `Sync`, and wrapping it in a `Mutex` makes it `Sync`. What `Mutex` requires is not `T: Sync` but **`T: Send`**.
+
+    A `Mutex` lets only one thread at a time reach the value inside. Even when several threads hold a `&Mutex<T>` together, no thread looks at the `T` inside **at the same time** as another. So `T` does not need to be "a value that may be looked at together". What a `Mutex` does is **pass the right to reach `T` from thread to thread in turn**, and that is the same as moving `T` between threads. That is why the condition is `Send`.
+
+    | Type | Is it `Sync` | Why |
+    |---|---|---|
+    | `Cell<i32>` | no | changes through `&` with no lock |
+    | `Mutex<Cell<i32>>` | yes | one thread at a time reaches the `Cell`. A `Cell` is a value that may be moved |
+    | `Mutex<Rc<i32>>` | no | an `Rc` may not even be passed in turn |
+
+    **Line 12 fails by the same rule.** `Rc<i32>` is not `Send`. Thread A can lock the `Mutex`, take an `Rc::clone` of the `Rc` inside out with it, and unlock. Now the `Rc` thread A has and the `Rc` inside the `Mutex` point at the same count, and when thread B locks the `Mutex` and clones the `Rc` inside, two threads change the same count outside the lock. A `Mutex` protects a value **only while it is inside.** It cannot protect an `Rc` that was cloned and went out.
+
+    So "wrapping it in a `Mutex` makes anything thread-safe" is wrong.
+
+    | The type inside | Wrapped in a `Mutex` |
+    |---|---|
+    | `Send` and not `Sync` (`Cell`, `RefCell`) | becomes `Sync` |
+    | Not `Send` (`Rc`) | still cannot be sent to a thread |
+
+    Line 11 stacks these rules.
+
+    | Layer | Condition | Holds |
+    |---|---|---|
+    | `Cell<i32>` | | `Send` |
+    | `Mutex<Cell<i32>>` | the inside is `Send` | `Send` and `Sync` |
+    | `Arc<Mutex<Cell<i32>>>` | the inside is `Send + Sync` | `Send` and `Sync` |
+
+    Empty functions like `needs_send` and `needs_sync` are used in real code too. **Pinning down with a test** that some type has to be `Send` makes the build break right there when someone adds an `Rc` field to that type. That is easier to trace than a break at a `spawn` call far away.

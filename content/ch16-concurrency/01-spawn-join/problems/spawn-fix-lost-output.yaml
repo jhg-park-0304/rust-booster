@@ -1,0 +1,183 @@
+id: spawn-fix-lost-output
+kind: fix
+title:
+  ko: 사라지는 결과
+  en: Results that go missing
+prompt:
+  ko: |-
+    `checksum`은 오래 걸리는 계산을 흉내 냅니다(0.3초). 세 문자열의 checksum을 thread 세 개로 동시에 구해 출력하려고 했는데, 이 프로그램은 `done`만 출력하고 끝납니다.
+
+    아래 출력이 **실행할 때마다 똑같이** 나오게 고치세요.
+
+    - 세 계산은 thread에서 동시에 실행되어야 합니다.
+    - `checksum` 함수는 바꾸지 않습니다. `sleep`을 더 넣어서 기다리지 않습니다.
+    - 줄의 순서는 `alpha`, `beta`, `gamma`, `done`이어야 합니다.
+  en: |-
+    `checksum` imitates a long computation (0.3 seconds). The idea was to get the checksums of three strings at the same time on three threads and print them, but this program prints only `done` and ends.
+
+    Fix it so that the output below comes out **the same on every run.**
+
+    - The three computations have to run concurrently on threads.
+    - Do not change the `checksum` function. Do not wait by adding more `sleep`s.
+    - The order of the lines has to be `alpha`, `beta`, `gamma`, `done`.
+code: |
+  use std::thread;
+  use std::time::Duration;
+
+  fn checksum(text: &str) -> u32 {
+      thread::sleep(Duration::from_millis(300));
+      text.bytes().map(u32::from).sum()
+  }
+
+  fn main() {
+      thread::spawn(|| println!("alpha {}", checksum("alpha")));
+      thread::spawn(|| println!("beta {}", checksum("beta")));
+      thread::spawn(|| println!("gamma {}", checksum("gamma")));
+
+      println!("done");
+  }
+starter: {}
+runs:
+  - args: []
+    expect:
+      stdout: |
+        alpha 518
+        beta 412
+        gamma 515
+        done
+      stderr: ""
+      exit: 0
+solution: |
+  use std::thread;
+  use std::time::Duration;
+
+  fn checksum(text: &str) -> u32 {
+      thread::sleep(Duration::from_millis(300));
+      text.bytes().map(u32::from).sum()
+  }
+
+  fn main() {
+      let alpha = thread::spawn(|| checksum("alpha"));
+      let beta = thread::spawn(|| checksum("beta"));
+      let gamma = thread::spawn(|| checksum("gamma"));
+
+      println!("alpha {}", alpha.join().unwrap());
+      println!("beta {}", beta.join().unwrap());
+      println!("gamma {}", gamma.join().unwrap());
+      println!("done");
+  }
+require:
+  - pattern: 'thread::spawn'
+    message:
+      ko: "세 계산은 `thread::spawn`으로 만든 thread에서 실행되어야 합니다."
+      en: "The three computations have to run on threads made with `thread::spawn`."
+  - pattern: 'fn checksum\(text: &str\) -> u32 \{\s*thread::sleep\(Duration::from_millis\(300\)\);\s*text\.bytes\(\)\.map\(u32::from\)\.sum\(\)\s*\}'
+    message:
+      ko: "`checksum` 함수는 바꾸지 않습니다."
+      en: "Do not change the `checksum` function."
+forbid:
+  - pattern: 'thread::sleep[\s\S]*thread::sleep'
+    message:
+      ko: "`sleep`을 더 넣어서 기다리지 마세요. 얼마나 기다리면 충분한지는 보장할 수 없습니다. `join`으로 기다립니다."
+      en: "Do not wait by adding another `sleep`. How long is long enough cannot be guaranteed. Wait with `join`."
+  - pattern: 'thread::spawn\(\s*(move\s*)?\|\|\s*\{?\s*println!'
+    message:
+      ko: "thread 안에서 출력하면 줄의 순서가 정해지지 않습니다. 값을 돌려받아 main에서 출력하세요."
+      en: "Printing inside the threads leaves the order of the lines open. Return the values and print them in main."
+explain:
+  ko: |-
+    원래 코드에는 문제가 둘 있습니다.
+
+    | 문제 | 원인 | 고치는 방법 |
+    |---|---|---|
+    | 세 줄이 나오지 않는다 | `main`이 thread를 기다리지 않고 끝난다 | handle을 받아 `join`한다 |
+    | 나와도 순서를 믿을 수 없다 | 세 thread가 각자 `println!`한다 | 값을 돌려받아 main이 출력한다 |
+
+    ```rust
+    let alpha = thread::spawn(|| checksum("alpha"));
+    let beta = thread::spawn(|| checksum("beta"));
+    let gamma = thread::spawn(|| checksum("gamma"));
+
+    println!("alpha {}", alpha.join().unwrap());
+    println!("beta {}", beta.join().unwrap());
+    println!("gamma {}", gamma.join().unwrap());
+    println!("done");
+    ```
+
+    **첫 번째 문제.** 원래 코드는 `spawn`이 돌려준 handle을 받지 않고 버립니다. thread 세 개는 돌기 시작하지만 0.3초를 자는 동안 `main`이 `done`을 출력하고 끝나 버립니다. 프로세스가 끝나면서 세 thread도 사라집니다.
+
+    **두 번째 문제**는 join만 넣어서는 남습니다.
+
+    ```rust
+    let a = thread::spawn(|| println!("alpha {}", checksum("alpha")));
+    let b = thread::spawn(|| println!("beta {}", checksum("beta")));
+    let c = thread::spawn(|| println!("gamma {}", checksum("gamma")));
+    a.join().unwrap();
+    b.join().unwrap();
+    c.join().unwrap();
+    println!("done");
+    ```
+
+    이 코드는 네 줄을 모두 출력하고 `done`이 마지막인 것도 보장됩니다. 그러나 앞의 세 줄은 세 thread가 거의 같은 순간에 출력하므로 **순서가 보장되지 않습니다.** 대부분 `alpha`, `beta`, `gamma` 순서로 나오겠지만, 그것은 우연히 그렇게 되는 것입니다. 이런 코드는 테스트를 백 번 통과하다가 한 번 실패합니다.
+
+    고친 코드에서는 thread가 값을 돌려주고 출력은 main이 합니다. main은 `alpha`, `beta`, `gamma` 순서로 `join`하므로, 어느 thread가 먼저 끝나든 출력 순서는 그대로입니다.
+
+    **동시에 도는지 확인하는 방법.** 고친 코드는 약 0.3초가 걸립니다. 세 thread를 먼저 모두 만들고 나서 기다리기 때문입니다. 다음처럼 쓰면 출력은 같지만 0.9초가 걸립니다.
+
+    ```rust
+    println!("alpha {}", thread::spawn(|| checksum("alpha")).join().unwrap());
+    println!("beta {}", thread::spawn(|| checksum("beta")).join().unwrap());
+    println!("gamma {}", thread::spawn(|| checksum("gamma")).join().unwrap());
+    ```
+
+    thread를 하나 만들고, 끝날 때까지 기다리고, 그다음 thread를 만듭니다. 한 번에 하나만 돌고 있습니다. 이 문제의 채점은 출력만 보므로 통과하지만, 요구사항의 "동시에"는 지키지 못했습니다. **spawn을 모두 한 뒤에 join을 모두 한다**가 기본 모양입니다.
+
+    `sleep`으로 고치는 방법은 금지했습니다. `main`에 `thread::sleep(Duration::from_secs(1))`을 넣으면 이 컴퓨터에서는 세 줄이 나오겠지만, "1초면 충분하다"는 코드 어디에도 보장되어 있지 않습니다. `join`은 걸리는 시간이 얼마든 정확히 끝날 때까지 기다립니다.
+  en: |-
+    The original code has two problems.
+
+    | Problem | Cause | Fix |
+    |---|---|---|
+    | The three lines do not appear | `main` ends without waiting for the threads | Take the handles and `join` them |
+    | Even when they appear, the order cannot be trusted | Each of the three threads does its own `println!` | Return the values and let main print |
+
+    ```rust
+    let alpha = thread::spawn(|| checksum("alpha"));
+    let beta = thread::spawn(|| checksum("beta"));
+    let gamma = thread::spawn(|| checksum("gamma"));
+
+    println!("alpha {}", alpha.join().unwrap());
+    println!("beta {}", beta.join().unwrap());
+    println!("gamma {}", gamma.join().unwrap());
+    println!("done");
+    ```
+
+    **The first problem.** The original code throws away the handles that `spawn` returns. The three threads start running, but while they sleep for 0.3 seconds `main` prints `done` and ends. As the process ends, the three threads are gone as well.
+
+    **The second problem** stays if all you add is the joins.
+
+    ```rust
+    let a = thread::spawn(|| println!("alpha {}", checksum("alpha")));
+    let b = thread::spawn(|| println!("beta {}", checksum("beta")));
+    let c = thread::spawn(|| println!("gamma {}", checksum("gamma")));
+    a.join().unwrap();
+    b.join().unwrap();
+    c.join().unwrap();
+    println!("done");
+    ```
+
+    This code prints all four lines, and `done` being last is guaranteed. But the first three lines are printed by three threads at almost the same moment, so **their order is not guaranteed.** Mostly they will come out as `alpha`, `beta`, `gamma`, but only by chance. Code like this passes a test a hundred times and fails once.
+
+    In the fixed code the threads return values and main does the printing. main joins in the order `alpha`, `beta`, `gamma`, so whichever thread finishes first, the order of the output stays the same.
+
+    **How to check that they run concurrently.** The fixed code takes about 0.3 seconds, because all three threads are made first and waited for afterwards. Written as follows, the output is the same but it takes 0.9 seconds.
+
+    ```rust
+    println!("alpha {}", thread::spawn(|| checksum("alpha")).join().unwrap());
+    println!("beta {}", thread::spawn(|| checksum("beta")).join().unwrap());
+    println!("gamma {}", thread::spawn(|| checksum("gamma")).join().unwrap());
+    ```
+
+    It makes one thread, waits for it to end, and then makes the next. Only one is running at a time. The grading of this problem looks only at the output, so it passes, but the "concurrently" of the requirement is not met. **Spawn everything, then join everything** is the basic shape.
+
+    Fixing it with `sleep` is forbidden. A `thread::sleep(Duration::from_secs(1))` in `main` would make the three lines appear on this computer, but nothing in the code guarantees that "1 second is enough". `join` waits exactly until the end, however long it takes.

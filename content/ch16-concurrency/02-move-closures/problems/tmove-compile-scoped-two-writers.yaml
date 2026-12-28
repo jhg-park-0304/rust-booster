@@ -1,0 +1,104 @@
+id: tmove-compile-scoped-two-writers
+kind: compile
+title:
+  ko: 두 thread가 같은 Vec에 넣기
+  en: Two threads pushing into the same Vec
+prompt:
+  ko: |-
+    scope 안의 thread 두 개가 같은 `hits`에 값을 하나씩 넣습니다. scope 안에서는 지역 변수를 빌릴 수 있습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    Two threads inside a scope each push one value into the same `hits`. Inside a scope, local variables can be borrowed. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::thread;
+
+  fn main() {
+      let mut hits = Vec::new();
+
+      thread::scope(|s| {
+          s.spawn(|| hits.push(1));
+          s.spawn(|| hits.push(2));
+      });
+
+      println!("{}", hits.len());
+  }
+expect:
+  compiles: false
+  error: E0499
+  line: 8
+explain:
+  ko: |-
+    컴파일되지 않습니다. 8번 줄에서 `E0499`입니다.
+
+    ```text
+    error[E0499]: cannot borrow `hits` as mutable more than once at a time
+    ```
+
+    `hits.push(...)`는 `&mut hits`가 필요합니다. 7번 줄의 closure가 `hits`를 `&mut`로 빌렸고, 그 thread는 scope가 끝날 때까지 살아 있을 수 있습니다. 8번 줄의 closure가 같은 `hits`를 다시 `&mut`로 빌리려 하므로 4장의 규칙에 걸립니다. **`&mut`는 한 번에 하나입니다.**
+
+    scope가 허락한 것은 "빌리는 것"이지 "규칙 없이 빌리는 것"이 아닙니다.
+
+    | scope 안의 두 thread가 | 필요한 borrow | 결과 |
+    |---|---|---|
+    | 둘 다 읽는다 | `&` 둘 | 된다 |
+    | 하나는 읽고 하나는 쓴다 | `&`와 `&mut` | `E0502` |
+    | 둘 다 쓴다 | `&mut` 둘 | `E0499` |
+
+    이 표는 4장의 표와 같습니다. 그리고 **data race의 정의와도 같습니다.** data race는 두 thread가 같은 메모리를 동시에 건드리고 그중 하나 이상이 쓰는 경우입니다. `&`와 `&mut`의 규칙이 금지하는 것이 정확히 그 경우이므로, Rust는 thread를 위한 규칙을 따로 만들지 않고도 data race를 컴파일할 때 막습니다. 이 장의 제목 "fearless concurrency"가 가리키는 것이 이것입니다.
+
+    이 코드가 실행된다면 무슨 일이 생기는지 생각해 보면 규칙의 이유가 보입니다. `Vec::push`는 길이를 읽고, 필요하면 buffer를 새로 잡아 옮기고, 원소를 쓰고, 길이를 올립니다. 두 thread가 이 단계를 섞어 실행하면 한 원소가 덮어써지거나, 한 thread가 이미 해제된 buffer에 씁니다.
+
+    Python에서는 같은 코드가 실행됩니다.
+
+    ```python
+    hits = []
+    t1 = threading.Thread(target=lambda: hits.append(1))
+    t2 = threading.Thread(target=lambda: hits.append(2))
+    ```
+
+    `list.append` 하나는 GIL 덕분에 깨지지 않지만, `if x not in hits: hits.append(x)`처럼 두 단계로 된 연산은 깨집니다. 그리고 그 사실은 실행해 봐야, 그것도 운이 나쁠 때만 드러납니다.
+
+    두 thread가 같은 값을 바꿔야 한다면 길은 셋입니다.
+
+    | 방법 | 설명 |
+    |---|---|
+    | 값을 나눈다 | `split_at_mut`처럼 겹치지 않는 조각을 thread마다 준다 |
+    | 값을 돌려받는다 | thread는 결과만 돌려주고, main이 `hits`에 넣는다 |
+    | `Mutex`로 감싼다 | 한 번에 한 thread만 접근하게 한다. `&Mutex<Vec<i32>>`는 `&`이므로 여럿이 빌릴 수 있다(16.3) |
+  en: |-
+    It does not compile. `E0499` on line 8.
+
+    ```text
+    error[E0499]: cannot borrow `hits` as mutable more than once at a time
+    ```
+
+    `hits.push(...)` needs a `&mut hits`. The closure on line 7 borrowed `hits` with `&mut`, and that thread may be alive until the scope ends. The closure on line 8 tries to borrow the same `hits` with `&mut` again, which runs into the rule of chapter 4. **There is one `&mut` at a time.**
+
+    What a scope allows is "borrowing", not "borrowing without rules".
+
+    | The two threads in the scope | Borrows needed | Result |
+    |---|---|---|
+    | both read | two `&` | Fine |
+    | one reads and one writes | a `&` and a `&mut` | `E0502` |
+    | both write | two `&mut` | `E0499` |
+
+    This table is the table of chapter 4. And **it is also the definition of a data race.** A data race is two threads touching the same memory at once with at least one of them writing. What the rules of `&` and `&mut` forbid is exactly that case, so Rust rules out data races at compile time without making separate rules for threads. This is what the chapter's title, "fearless concurrency", refers to.
+
+    Thinking about what would happen if this code ran shows the reason for the rule. `Vec::push` reads the length, allocates a new buffer and moves into it if needed, writes the element and raises the length. Two threads mixing these steps would overwrite an element, or one thread would write into a buffer already freed.
+
+    In Python the same code runs.
+
+    ```python
+    hits = []
+    t1 = threading.Thread(target=lambda: hits.append(1))
+    t2 = threading.Thread(target=lambda: hits.append(2))
+    ```
+
+    A single `list.append` does not break, thanks to the GIL, but an operation of two steps such as `if x not in hits: hits.append(x)` does. And that shows only when you run it, and only when you are unlucky.
+
+    When two threads have to change the same value, there are three ways.
+
+    | Way | Explanation |
+    |---|---|
+    | Split the value | Give each thread a piece that does not overlap, as with `split_at_mut` |
+    | Get values back | The threads only return results, and main puts them into `hits` |
+    | Wrap it in a `Mutex` | Let only one thread at a time have access. A `&Mutex<Vec<i32>>` is a `&`, so several can borrow it (16.3) |

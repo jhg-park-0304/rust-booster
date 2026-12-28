@@ -1,0 +1,138 @@
+id: arc-compile-no-mutex
+kind: compile
+title:
+  ko: Arc 안의 Vec에 push
+  en: Pushing to a Vec inside an Arc
+prompt:
+  ko: |-
+    `hits`를 `Arc`로 감싸 소유자를 둘로 만들었습니다. worker thread가 자기 소유자를 통해 `Vec`에 값을 하나 넣고, `main`은 worker를 join한 뒤 길이를 출력합니다. 값을 바꾸는 thread는 worker 하나뿐입니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `hits` is wrapped in an `Arc`, which makes two owners. The worker thread puts one value into the `Vec` through its owner, and `main` joins the worker and then prints the length. The worker is the only thread that changes the value. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::sync::Arc;
+  use std::thread;
+
+  fn main() {
+      let hits = Arc::new(Vec::new());
+      let worker_hits = Arc::clone(&hits);
+
+      let worker = thread::spawn(move || {
+          worker_hits.push(1);
+      });
+
+      worker.join().unwrap();
+      println!("{}", hits.len());
+  }
+expect:
+  compiles: false
+  error: E0596
+  line: 9
+explain:
+  ko: |-
+    컴파일되지 않습니다. 9번 줄에서 `E0596`입니다.
+
+    ```text
+    error[E0596]: cannot borrow data in an `Arc` as mutable
+    ```
+
+    ```text
+    = help: trait `DerefMut` is required to modify through a dereference, but it is not implemented for `Arc<Vec<i32>>`
+    ```
+
+    `push`는 `&mut Vec<i32>`가 필요합니다. `Arc<T>`는 `Deref`만 구현하고 `DerefMut`은 구현하지 않습니다(15.2). `Arc`를 통해 얻을 수 있는 것은 `&T`뿐입니다. 15.4의 `Rc`와 같은 규칙이고, 이유도 같습니다. 소유자가 여럿이면 그중 누구도 "나만 쓴다"고 말할 수 없습니다.
+
+    **"바꾸는 thread는 worker 하나뿐"이라는 것은 이 프로그램에서 사실입니다.** `main`은 join이 끝난 뒤에만 읽습니다. 그러나 컴파일러는 실행 순서를 보고 판단하지 않습니다. 타입을 봅니다. `Arc<Vec<i32>>`라는 타입은 "소유자가 여럿이고, 그들이 동시에 읽을 수 있다"고 말합니다. 그 타입에서 `&mut`를 꺼내는 것을 허용하면, 다른 소유자가 읽는 도중에 `Vec`이 재할당될 수 있습니다. 여러 thread에서는 그것이 data race입니다.
+
+    | 타입 | thread에서 할 수 있는 일 |
+    |---|---|
+    | `Arc<Vec<i32>>` | 읽기 |
+    | `Arc<Mutex<Vec<i32>>>` | `lock()`으로 한 번에 한 thread가 읽고 쓰기 |
+
+    고치는 방법은 셋이고, 어느 것이 맞는지는 프로그램이 하려는 일에 달려 있습니다.
+
+    **공유해서 바꾼다.** `Mutex`를 넣습니다.
+
+    ```rust
+    let hits = Arc::new(Mutex::new(Vec::new()));
+    let worker_hits = Arc::clone(&hits);
+
+    let worker = thread::spawn(move || {
+        worker_hits.lock().unwrap().push(1);
+    });
+
+    worker.join().unwrap();
+    println!("{}", hits.lock().unwrap().len());
+    ```
+
+    **공유하지 않는다.** 이 프로그램이 실제로 하는 일은 "worker가 값을 만들고, main이 받는다"입니다. 그렇다면 공유할 것이 없습니다.
+
+    ```rust
+    let worker = thread::spawn(|| {
+        let mut hits = Vec::new();
+        hits.push(1);
+        hits
+    });
+
+    let hits = worker.join().unwrap();
+    println!("{}", hits.len());
+    ```
+
+    `Vec`은 worker가 만들어 `join()`의 값으로 넘겨줍니다. `Arc`도 `Mutex`도 없고, 잠글 것도 없습니다.
+
+    **빌려준다.** `main`의 `Vec`을 worker가 잠깐 바꿔야 한다면 `thread::scope` 안에서 `&mut`로 빌려줄 수 있습니다(16.1).
+
+    리뷰에서 `Arc<Mutex<Vec<_>>>`를 보면 먼저 두 번째와 세 번째가 가능했는지 묻습니다. 여러 thread가 **동시에, 오랫동안** 같은 값을 바꿔야 할 때가 첫 번째의 자리입니다.
+  en: |-
+    It does not compile. `E0596` on line 9.
+
+    ```text
+    error[E0596]: cannot borrow data in an `Arc` as mutable
+    ```
+
+    ```text
+    = help: trait `DerefMut` is required to modify through a dereference, but it is not implemented for `Arc<Vec<i32>>`
+    ```
+
+    `push` needs a `&mut Vec<i32>`. `Arc<T>` implements `Deref` only, not `DerefMut` (15.2). All you can get through an `Arc` is a `&T`. It is the same rule as `Rc` in 15.4, for the same reason. With several owners, none of them can say "only I use it".
+
+    **"The worker is the only thread that changes it" is true in this program.** `main` reads only after the join is over. But the compiler does not judge by the order of execution. It looks at the type. The type `Arc<Vec<i32>>` says "there are several owners, and they can read at the same time". If taking a `&mut` out of that type were allowed, the `Vec` could be reallocated while another owner is reading it. With several threads that is a data race.
+
+    | Type | What threads can do |
+    |---|---|
+    | `Arc<Vec<i32>>` | read |
+    | `Arc<Mutex<Vec<i32>>>` | read and write, one thread at a time, through `lock()` |
+
+    There are three ways to fix it, and which is right depends on what the program is trying to do.
+
+    **Share and change.** Put in a `Mutex`.
+
+    ```rust
+    let hits = Arc::new(Mutex::new(Vec::new()));
+    let worker_hits = Arc::clone(&hits);
+
+    let worker = thread::spawn(move || {
+        worker_hits.lock().unwrap().push(1);
+    });
+
+    worker.join().unwrap();
+    println!("{}", hits.lock().unwrap().len());
+    ```
+
+    **Do not share.** What this program actually does is "the worker makes a value, and main receives it". Then there is nothing to share.
+
+    ```rust
+    let worker = thread::spawn(|| {
+        let mut hits = Vec::new();
+        hits.push(1);
+        hits
+    });
+
+    let hits = worker.join().unwrap();
+    println!("{}", hits.len());
+    ```
+
+    The worker makes the `Vec` and hands it over as the value of `join()`. There is no `Arc`, no `Mutex`, and nothing to lock.
+
+    **Lend.** If the worker has to change `main`'s `Vec` for a while, it can be lent as `&mut` inside `thread::scope` (16.1).
+
+    On seeing an `Arc<Mutex<Vec<_>>>` in a review, first ask whether the second or the third was possible. The place for the first is when several threads have to change the same value **at the same time, over a long time.**

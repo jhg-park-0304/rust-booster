@@ -1,0 +1,84 @@
+id: arc-trace-read-only
+kind: trace
+title:
+  ko: 읽기만 하는 두 thread
+  en: Two threads that only read
+prompt:
+  ko: |-
+    `data`는 `Arc<Vec<i32>>`입니다. `Mutex`가 없습니다. thread 2개가 각자 `data`의 절반을 읽어 합을 돌려주고, `main`은 그 값을 모아 출력합니다. 이 프로그램은 경고 없이 컴파일됩니다. 출력을 정확히 적으세요.
+  en: |-
+    `data` is an `Arc<Vec<i32>>`. There is no `Mutex`. 2 threads each read half of `data` and return the sum, and `main` collects those values and prints them. This program compiles with no warning. Write the output exactly.
+code: |
+  use std::sync::Arc;
+  use std::thread;
+
+  fn main() {
+      let data = Arc::new(vec![1, 2, 3, 4, 5, 6]);
+      let mut handles = Vec::new();
+
+      for start in [0, 3] {
+          let data = Arc::clone(&data);
+          handles.push(thread::spawn(move || data[start..start + 3].iter().sum::<i32>()));
+      }
+
+      let sums: Vec<i32> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+      println!("{sums:?}");
+      println!("{} {}", data.len(), Arc::strong_count(&data));
+  }
+expect:
+  stdout: |
+    [6, 15]
+    6 1
+explain:
+  ko: |-
+    ```text
+    [6, 15]
+    6 1
+    ```
+
+    **`[6, 15]`.** 첫 thread는 `data[0..3]`인 1 + 2 + 3 = 6을, 둘째 thread는 `data[3..6]`인 4 + 5 + 6 = 15를 돌려줍니다.
+
+    두 thread 중 어느 쪽이 먼저 끝나는지는 알 수 없습니다. 그런데 출력 순서는 정해져 있습니다. `handles`에는 thread를 **만든 순서대로** handle이 들어 있고, 13번 줄은 그 순서대로 `join()`해서 값을 모읍니다. 둘째 thread가 먼저 끝났더라도 첫 handle의 `join()`이 먼저 값을 돌려줍니다. 결과의 순서는 "끝난 순서"가 아니라 "join한 순서"입니다(16.1).
+
+    **`6 1`.** `data.len()`은 6이고, 소유자는 `main` 하나만 남았습니다. 두 thread가 가졌던 `Arc`는 각 closure가 끝날 때 drop되었습니다.
+
+    이 프로그램에서 볼 것은 **`Mutex`가 없다**는 점입니다.
+
+    | 하려는 일 | 필요한 타입 |
+    |---|---|
+    | 여러 thread가 같은 값을 읽는다 | `Arc<T>` |
+    | 여러 thread가 같은 값을 바꾼다 | `Arc<Mutex<T>>` |
+
+    `Arc<T>`는 `&T`를 줍니다. 여러 thread가 같은 값을 동시에 읽는 것은 안전합니다. 4장의 "`&`는 여럿이 동시에 가질 수 있다"가 thread 사이에서도 그대로 성립합니다. 바꾸는 thread가 없으므로 줄을 세울 이유가 없습니다.
+
+    여기에 `Mutex`를 씌웠다면 프로그램은 여전히 맞게 동작하지만, 두 thread는 **동시에 읽지 못합니다.** 한 thread가 합을 구하는 동안 다른 thread는 lock을 기다립니다. thread를 나눈 이득이 사라집니다. 설정값, 조회용 table, 입력 데이터처럼 만든 뒤로 바뀌지 않는 값은 `Arc<T>`로 나눕니다.
+
+    결과를 모으는 방식도 봅니다. 각 thread는 합을 **돌려줍니다.** 공유하는 결과 `Vec`도, 그것을 지키는 `Mutex`도 없습니다. 입력은 `Arc`로 읽기만 하고 출력은 `join()`의 값으로 받는 이 모양에는 잠글 것이 하나도 없으므로, deadlock도 poison도 생길 자리가 없습니다.
+
+    이 프로그램은 thread가 `main` 안에서 모두 끝나므로 `thread::scope`로도 쓸 수 있습니다. 그러면 `Arc`도 필요 없고, 각 thread가 `&data`를 빌립니다(16.1). thread가 그것을 만든 함수보다 오래 살아야 할 때가 `Arc`의 자리입니다.
+  en: |-
+    ```text
+    [6, 15]
+    6 1
+    ```
+
+    **`[6, 15]`.** The first thread returns 1 + 2 + 3 = 6 for `data[0..3]`, and the second returns 4 + 5 + 6 = 15 for `data[3..6]`.
+
+    There is no knowing which of the two threads ends first. But the order of the output is fixed. `handles` holds the handles **in the order the threads were created**, and line 13 calls `join()` in that order to collect the values. Even if the second thread ended first, the `join()` of the first handle returns its value first. The order of the results is not "the order they ended" but "the order they were joined" (16.1).
+
+    **`6 1`.** `data.len()` is 6, and only one owner, `main`, is left. The `Arc`s the two threads had were dropped when each closure ended.
+
+    The thing to see in this program is **that there is no `Mutex`.**
+
+    | What you want | The type needed |
+    |---|---|
+    | Several threads read the same value | `Arc<T>` |
+    | Several threads change the same value | `Arc<Mutex<T>>` |
+
+    `Arc<T>` gives a `&T`. Several threads reading the same value at the same time is safe. "Any number can hold a `&` at once" from chapter 4 holds between threads just the same. No thread changes anything, so there is no reason to make them queue.
+
+    With a `Mutex` around it the program would still behave correctly, but the two threads **could not read at the same time.** While one thread computes its sum, the other waits for the lock. The gain from splitting into threads is gone. Values that do not change after they are made, such as settings, a lookup table or input data, are shared with `Arc<T>`.
+
+    Look at how the results are collected, too. Each thread **returns** its sum. There is no shared `Vec` of results and no `Mutex` protecting one. In this shape, where the input is only read through an `Arc` and the output comes back as the value of `join()`, there is nothing at all to lock, so there is no place for a deadlock or poison.
+
+    All the threads of this program end inside `main`, so it can also be written with `thread::scope`. Then no `Arc` is needed either, and each thread borrows `&data` (16.1). The place for `Arc` is when a thread has to outlive the function that created it.

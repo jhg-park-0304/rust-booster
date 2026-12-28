@@ -1,0 +1,16 @@
+id: ch16-move-closures
+title:
+  ko: thread에 값을 넘기기
+  en: Giving values to a thread
+book:
+  section: "16.1"
+  url: https://doc.rust-lang.org/book/ch16-01-threads.html
+probes:
+  - tmove-probe-borrowed-vec
+problems:
+  - tmove-compile-use-after-move
+  - tmove-trace-copy-and-vec
+  - tmove-compile-moved-reference
+  - tmove-compile-scoped-borrow
+  - tmove-compile-scoped-two-writers
+  - tmove-fix-count-letters
