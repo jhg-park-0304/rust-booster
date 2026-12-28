@@ -1,0 +1,93 @@
+id: rc-trace-which-clone
+kind: trace
+title:
+  ko: 세 가지 clone
+  en: Three kinds of clone
+prompt:
+  ko: |-
+    `Rc::ptr_eq(&x, &y)`는 두 `Rc`가 **같은 할당**을 가리키면 `true`입니다. `==`는 안의 값을 비교합니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    `Rc::ptr_eq(&x, &y)` is `true` when the two `Rc`s point at **the same allocation.** `==` compares the values inside. Write this program's output.
+code: |
+  use std::rc::Rc;
+
+  fn main() {
+      let a = Rc::new(vec![1, 2, 3]);
+      let b = Rc::clone(&a);
+      let c = a.clone();
+      let d = Rc::new((*a).clone());
+
+      println!("{}", Rc::ptr_eq(&a, &b));
+      println!("{}", Rc::ptr_eq(&a, &c));
+      println!("{}", Rc::ptr_eq(&a, &d));
+      println!("{}", a == d);
+      println!("{} {}", Rc::strong_count(&a), Rc::strong_count(&d));
+  }
+expect:
+  stdout: |
+    true
+    true
+    false
+    true
+    3 1
+explain:
+  ko: |-
+    ```text
+    true
+    true
+    false
+    true
+    3 1
+    ```
+
+    | 줄 | 코드 | 불리는 `clone` | 하는 일 |
+    |---|---|---|---|
+    | 5 | `Rc::clone(&a)` | `Rc`의 것 | count를 올린다. 같은 `Vec` |
+    | 6 | `a.clone()` | `Rc`의 것 | 5번 줄과 완전히 같다 |
+    | 7 | `(*a).clone()` | `Vec`의 것 | `Vec`을 통째로 복사한다 |
+
+    **6번 줄.** `a.clone()`은 method 호출이고, Rust는 `a`의 타입인 `Rc<Vec<i32>>`에서 `clone`을 먼저 찾습니다. `Rc`가 `Clone`을 구현하므로 거기서 멈춥니다. deref coercion으로 `Vec`의 `clone`까지 내려가지 않습니다. 그래서 `c`는 `a`와 같은 할당을 가리킵니다.
+
+    **7번 줄.** `*a`로 `Rc`를 벗기면 `Vec<i32>`이고, 그 `clone`은 원소를 모두 복사한 새 `Vec`을 만듭니다. 그것을 새 `Rc`에 넣었으므로 `d`는 **다른 할당**입니다. 값은 같아서 `a == d`는 `true`이지만 `ptr_eq`는 `false`입니다.
+
+    **마지막 줄.** `a`, `b`, `c`가 한 할당을 나눠 갖고 있으므로 count는 `3`입니다. `d`는 혼자이므로 `1`입니다.
+
+    이 문제가 리뷰에서 중요한 이유는 **6번 줄과 7번 줄이 눈으로는 비슷하게 보이기** 때문입니다.
+
+    | 보이는 코드 | `x`가 `Rc<Vec<T>>`일 때 | `x`가 `Vec<T>`일 때 |
+    |---|---|---|
+    | `x.clone()` | count +1. 싸다 | 전체 복사. 원소 수에 비례한다 |
+
+    같은 `.clone()`이 타입에 따라 전혀 다른 비용입니다. 그래서 관례가 `Rc::clone(&a)`입니다. 이렇게 적혀 있으면 타입을 찾아보지 않고도 "count만 올린다"를 알 수 있고, 코드에서 비싼 복사를 찾을 때 `.clone()`만 검색하면 됩니다.
+
+    반대 방향의 실수도 있습니다. 공유하려던 값을 `(*a).clone()`이나 `a.to_vec()`으로 복사하면 컴파일도 되고 출력도 같아 보이지만, 한쪽을 바꿔도 다른 쪽에 보이지 않는 별개의 값이 됩니다.
+  en: |-
+    ```text
+    true
+    true
+    false
+    true
+    3 1
+    ```
+
+    | Line | Code | Whose `clone` is called | What it does |
+    |---|---|---|---|
+    | 5 | `Rc::clone(&a)` | `Rc`'s | raises the count. The same `Vec` |
+    | 6 | `a.clone()` | `Rc`'s | exactly the same as line 5 |
+    | 7 | `(*a).clone()` | `Vec`'s | copies the whole `Vec` |
+
+    **Line 6.** `a.clone()` is a method call, and Rust looks for `clone` first on the type of `a`, `Rc<Vec<i32>>`. `Rc` implements `Clone`, so the search stops there. Deref coercion does not carry it down to `Vec`'s `clone`. So `c` points at the same allocation as `a`.
+
+    **Line 7.** Taking the `Rc` off with `*a` gives a `Vec<i32>`, and its `clone` makes a new `Vec` with every element copied. That went into a new `Rc`, so `d` is **a different allocation.** The values are equal, so `a == d` is `true`, but `ptr_eq` is `false`.
+
+    **The last line.** `a`, `b` and `c` share one allocation, so the count is `3`. `d` is alone, so `1`.
+
+    This matters in review because **lines 6 and 7 look alike to the eye.**
+
+    | Code as seen | when `x` is an `Rc<Vec<T>>` | when `x` is a `Vec<T>` |
+    |---|---|---|
+    | `x.clone()` | count +1. Cheap | a full copy. Proportional to the number of elements |
+
+    The same `.clone()` costs completely different amounts depending on the type. Hence the convention `Rc::clone(&a)`. Written that way, a reader knows "this only raises a count" without looking the type up, and a search for expensive copies in the code only needs to look for `.clone()`.
+
+    There is a mistake in the other direction too. Copying a value that was meant to be shared, with `(*a).clone()` or `a.to_vec()`, compiles and seems to print the same, but the two are now separate values, and a change to one does not show in the other.

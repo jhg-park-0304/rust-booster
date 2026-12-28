@@ -1,0 +1,15 @@
+id: ch15-deref
+title:
+  ko: Deref와 deref coercion
+  en: Deref and deref coercion
+book:
+  section: "15.2"
+  url: https://doc.rust-lang.org/book/ch15-02-deref.html
+probes:
+  - deref-probe-compare-ref
+problems:
+  - deref-compile-mybox-no-deref
+  - deref-trace-deref-calls
+  - deref-compile-box-string-coercion
+  - deref-compile-shared-to-mut
+  - deref-fix-implement-deref

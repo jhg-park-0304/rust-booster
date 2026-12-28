@@ -1,0 +1,16 @@
+id: ch15
+number: 15
+title:
+  ko: Smart Pointer
+  en: "Smart Pointers"
+summary:
+  ko: 값을 소유하는 pointer들을 읽는다. `Box`가 heap에 두는 것, `Deref`가 대신 해 주는 변환, `Drop`이 실행되는 시점, `Rc`의 count, `RefCell`이 실행 중으로 미루는 borrow 검사, 그리고 해제되지 않는 순환 참조를 예측하고, 어느 pointer가 요구사항에 맞는지 판단한다.
+  en: Read the pointers that own their values. Predict what `Box` puts on the heap, the conversions `Deref` makes for you, when `Drop` runs, the counts of `Rc`, the borrow checks `RefCell` puts off until the program runs, and the reference cycles that are never freed, and judge which pointer fits the requirements.
+lessons:
+  - 01-box
+  - 02-deref
+  - 03-drop
+  - 04-rc
+  - 05-refcell
+  - 06-weak
+  - 07-review-lab

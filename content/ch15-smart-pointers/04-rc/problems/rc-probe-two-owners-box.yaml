@@ -1,0 +1,118 @@
+id: rc-probe-two-owners-box
+kind: compile
+title:
+  ko: 두 list가 같은 꼬리를 쓰기
+  en: Two lists using the same tail
+prompt:
+  ko: |-
+    `a`는 `5 -> 10`인 list입니다. `_b`는 `3` 뒤에 `a`를 붙이고, `_c`는 `4` 뒤에 같은 `a`를 붙이려 합니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `a` is the list `5 -> 10`. `_b` puts `a` after `3`, and `_c` tries to put the same `a` after `4`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  enum List {
+      Cons(i32, Box<List>),
+      Nil,
+  }
+
+  use List::{Cons, Nil};
+
+  fn main() {
+      let a = Cons(5, Box::new(Cons(10, Box::new(Nil))));
+      let _b = Cons(3, Box::new(a));
+      let _c = Cons(4, Box::new(a));
+  }
+expect:
+  compiles: false
+  error: E0382
+  line: 11
+explain:
+  ko: |-
+    컴파일되지 않습니다. 11번 줄에서 `E0382`입니다.
+
+    ```text
+    error[E0382]: use of moved value: `a`
+      --> src/main.rs:11:31
+       |
+     9 |     let a = Cons(5, Box::new(Cons(10, Box::new(Nil))));
+       |         - move occurs because `a` has type `List`, which does not implement the `Copy` trait
+    10 |     let _b = Cons(3, Box::new(a));
+       |                               - value moved here
+    11 |     let _c = Cons(4, Box::new(a));
+       |                               ^ value used here after move
+    ```
+
+    `Box<T>`는 안의 값을 **혼자 소유합니다.** 10번 줄의 `Box::new(a)`가 `a`를 box 안으로 옮기면 `a`는 `_b`의 일부가 되고, 11번 줄에서는 더 쓸 수 없습니다.
+
+    만들려던 모양은 이것입니다.
+
+    ```text
+    _b: 3 ─┐
+           ├─> 5 -> 10 -> Nil
+    _c: 4 ─┘
+    ```
+
+    `5 -> 10` 부분의 owner가 둘이어야 합니다. `Box`로는 표현할 수 없습니다.
+
+    | 시도 | 결과 |
+    |---|---|
+    | `a`를 두 번 옮긴다 | `E0382`. 이 코드 |
+    | `List`에 `Clone`을 구현하고 `a.clone()`을 넘긴다 | 컴파일된다. 하지만 꼬리가 둘이 된다. 공유가 아니라 복사다 |
+    | `Cons(i32, &List)`로 바꾼다 | lifetime parameter가 필요하고, `a`가 두 list보다 오래 산다는 것을 증명해야 한다 |
+    | `Cons(i32, Rc<List>)`로 바꾼다 | 두 list가 같은 꼬리를 소유한다. 이 단원의 주제 |
+
+    에러 메시지의 note는 `Clone`을 권합니다. rustc는 "컴파일되게 하는 방법"을 알려 줄 뿐이고, 꼬리를 복사할지 공유할지는 설계의 문제입니다. 리뷰어가 판단할 부분이 그것입니다.
+
+    `Rc<List>`를 쓰면 이렇게 됩니다.
+
+    ```rust
+    let a = Rc::new(Cons(5, Rc::new(Cons(10, Rc::new(Nil)))));
+    let _b = Cons(3, Rc::clone(&a));
+    let _c = Cons(4, Rc::clone(&a));
+    ```
+
+    `Rc::clone(&a)`는 `a`를 옮기지 않고 빌려서, 같은 꼬리를 가리키는 owner를 하나 더 만듭니다.
+  en: |-
+    It does not compile: `E0382` on line 11.
+
+    ```text
+    error[E0382]: use of moved value: `a`
+      --> src/main.rs:11:31
+       |
+     9 |     let a = Cons(5, Box::new(Cons(10, Box::new(Nil))));
+       |         - move occurs because `a` has type `List`, which does not implement the `Copy` trait
+    10 |     let _b = Cons(3, Box::new(a));
+       |                               - value moved here
+    11 |     let _c = Cons(4, Box::new(a));
+       |                               ^ value used here after move
+    ```
+
+    A `Box<T>` **owns the value inside alone.** Once `Box::new(a)` on line 10 moves `a` into the box, `a` is part of `_b`, and it cannot be used on line 11.
+
+    This is the shape that was wanted.
+
+    ```text
+    _b: 3 ─┐
+           ├─> 5 -> 10 -> Nil
+    _c: 4 ─┘
+    ```
+
+    The `5 -> 10` part needs two owners. `Box` cannot express that.
+
+    | Attempt | Result |
+    |---|---|
+    | move `a` twice | `E0382`. This code |
+    | implement `Clone` for `List` and pass `a.clone()` | compiles. But there are now two tails. A copy, not sharing |
+    | change to `Cons(i32, &List)` | needs a lifetime parameter, and a proof that `a` outlives both lists |
+    | change to `Cons(i32, Rc<List>)` | both lists own the same tail. The subject of this lesson |
+
+    The note in the error message recommends `Clone`. rustc only tells you "a way to make it compile". Whether the tail should be copied or shared is a design question, and that is the part a reviewer judges.
+
+    With `Rc<List>` it becomes this.
+
+    ```rust
+    let a = Rc::new(Cons(5, Rc::new(Cons(10, Rc::new(Nil)))));
+    let _b = Cons(3, Rc::clone(&a));
+    let _c = Cons(4, Rc::clone(&a));
+    ```
+
+    `Rc::clone(&a)` does not move `a`. It borrows it and makes one more owner pointing at the same tail.

@@ -1,0 +1,233 @@
+id: slab-compare-parent-link
+kind: compare
+title:
+  ko: member가 자기 team을 아는 세 가지 방법
+  en: Three ways for a member to know its team
+prompt:
+  ko: |-
+    `Team`은 member들을 갖고, `label`은 member의 이름과 team 이름을 `kim (core)`처럼 돌려줍니다. 요구사항은 다음과 같습니다.
+
+    - 서버는 오래 실행되며 team을 만들고 버리기를 반복한다. **버린 team과 그 member들의 메모리는 돌아와야 한다.**
+    - team 이름은 나중에 바뀔 수 있다(`*team.name.borrow_mut() = ...`). `label`은 항상 **지금의** team 이름을 보여야 한다.
+    - team이 사라진 뒤에도 member를 누군가 들고 있을 수 있다. 그때 `label`은 `kim (no team)`처럼 답해야 한다.
+
+    세 구현은 아래 `main`에서 같은 결과를 출력합니다. 이 요구사항에 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    A `Team` has members, and `label` returns a member's name and team name, as in `kim (core)`. The requirements are:
+
+    - The server runs for a long time, making and discarding teams over and over. **The memory of a discarded team and its members has to come back.**
+    - A team's name can change later (`*team.name.borrow_mut() = ...`). `label` must always show the team's **current** name.
+    - Someone may still hold a member after its team is gone. `label` must then answer like `kim (no team)`.
+
+    The three implementations print the same result in the `main` below. Pick the one that fits these requirements and say why.
+variants:
+  - id: A
+    code: |
+      use std::cell::RefCell;
+      use std::rc::Rc;
+
+      struct Team {
+          name: RefCell<String>,
+          members: RefCell<Vec<Rc<Member>>>,
+      }
+
+      struct Member {
+          name: String,
+          team: Rc<Team>,
+      }
+
+      fn join(team: &Rc<Team>, name: &str) -> Rc<Member> {
+          let member = Rc::new(Member { name: name.to_string(), team: Rc::clone(team) });
+          team.members.borrow_mut().push(Rc::clone(&member));
+          member
+      }
+
+      fn label(member: &Member) -> String {
+          format!("{} ({})", member.name, member.team.name.borrow())
+      }
+
+      fn main() {
+          let team = Rc::new(Team {
+              name: RefCell::new(String::from("core")),
+              members: RefCell::new(Vec::new()),
+          });
+          let kim = join(&team, "kim");
+          let lee = join(&team, "lee");
+
+          println!("{}", label(&kim));
+          println!("{}", label(&lee));
+          println!("members {}", team.members.borrow().len());
+      }
+  - id: B
+    code: |
+      use std::cell::RefCell;
+      use std::rc::{Rc, Weak};
+
+      struct Team {
+          name: RefCell<String>,
+          members: RefCell<Vec<Rc<Member>>>,
+      }
+
+      struct Member {
+          name: String,
+          team: Weak<Team>,
+      }
+
+      fn join(team: &Rc<Team>, name: &str) -> Rc<Member> {
+          let member = Rc::new(Member { name: name.to_string(), team: Rc::downgrade(team) });
+          team.members.borrow_mut().push(Rc::clone(&member));
+          member
+      }
+
+      fn label(member: &Member) -> String {
+          match member.team.upgrade() {
+              Some(team) => format!("{} ({})", member.name, team.name.borrow()),
+              None => format!("{} (no team)", member.name),
+          }
+      }
+
+      fn main() {
+          let team = Rc::new(Team {
+              name: RefCell::new(String::from("core")),
+              members: RefCell::new(Vec::new()),
+          });
+          let kim = join(&team, "kim");
+          let lee = join(&team, "lee");
+
+          println!("{}", label(&kim));
+          println!("{}", label(&lee));
+          println!("members {}", team.members.borrow().len());
+      }
+  - id: C
+    code: |
+      use std::cell::RefCell;
+      use std::rc::Rc;
+
+      struct Team {
+          name: RefCell<String>,
+          members: RefCell<Vec<Rc<Member>>>,
+      }
+
+      struct Member {
+          name: String,
+          team_name: String,
+      }
+
+      fn join(team: &Rc<Team>, name: &str) -> Rc<Member> {
+          let member = Rc::new(Member {
+              name: name.to_string(),
+              team_name: team.name.borrow().clone(),
+          });
+          team.members.borrow_mut().push(Rc::clone(&member));
+          member
+      }
+
+      fn label(member: &Member) -> String {
+          format!("{} ({})", member.name, member.team_name)
+      }
+
+      fn main() {
+          let team = Rc::new(Team {
+              name: RefCell::new(String::from("core")),
+              members: RefCell::new(Vec::new()),
+          });
+          let kim = join(&team, "kim");
+          let lee = join(&team, "lee");
+
+          println!("{}", label(&kim));
+          println!("{}", label(&lee));
+          println!("members {}", team.members.borrow().len());
+      }
+expect:
+  stdout: |
+    kim (core)
+    lee (core)
+    members 2
+best: B
+rubric:
+  - id: a-forms-a-cycle
+    point:
+      ko: |-
+        A는 team이 member를 `Rc`로 갖고 member가 team을 `Rc`로 갖는다. cycle이다. 변수 `team`과 member 변수들을 모두 놓아도 서로가 서로의 count를 붙들고 있어서 `Team`도 `Member`도 정리되지 않는다. 오래 실행되는 서버에서 team을 버릴 때마다 메모리가 쌓이고, 요구사항의 "메모리는 돌아와야 한다"를 어긴다.
+      en: |-
+        In A the team holds its members with `Rc` and each member holds the team with `Rc`. That is a cycle. Even with the variable `team` and the member variables all let go, each holds the other's count, so neither the `Team` nor a `Member` is cleaned up. In a long-running server, memory piles up each time a team is discarded, which breaks the requirement that the memory has to come back.
+  - id: b-weak-does-not-own
+    point:
+      ko: |-
+        B는 member에서 team으로 가는 방향을 `Weak`로 두었다. member는 team을 살려 두지 않으므로 마지막 `Rc<Team>`이 사라지면 team이 정리되고, 그 `members`가 사라지면서 다른 곳에서 들고 있지 않은 member도 정리된다. team이 소유하는 방향(`Rc`)과 거슬러 올라가는 방향(`Weak`)이 맞게 나뉘어 있다.
+      en: |-
+        B makes the direction from member to team a `Weak`. A member does not keep the team alive, so the team is cleaned up when the last `Rc<Team>` goes away, and as its `members` go away, members not held elsewhere are cleaned up too. The owning direction (`Rc`) and the direction back up (`Weak`) are divided correctly.
+  - id: b-handles-missing-team
+    point:
+      ko: |-
+        B의 `label`은 `upgrade()`의 `None`을 다뤄서 team이 사라진 뒤에는 `kim (no team)`을 돌려준다. 세 번째 요구사항이 그대로 타입과 `match`에 들어 있다. team이 살아 있는 동안에는 `team.name.borrow()`로 지금의 이름을 읽는다.
+      en: |-
+        B's `label` handles the `None` of `upgrade()` and returns `kim (no team)` once the team is gone. The third requirement is right there in the type and the `match`. While the team is alive it reads the current name with `team.name.borrow()`.
+  - id: c-copies-a-stale-name
+    point:
+      ko: |-
+        C는 가입할 때 team 이름을 복사해 둔다. cycle은 없지만, team 이름이 바뀌어도 member가 가진 복사본은 그대로라서 `label`이 옛 이름을 보여 준다. team이 사라진 뒤에도 옛 이름을 계속 보여 준다. 두 번째와 세 번째 요구사항을 어긴다.
+      en: |-
+        C copies the team's name when the member joins. There is no cycle, but when the team's name changes the copy the member holds stays the same, so `label` shows the old name. It keeps showing the old name after the team is gone, too. That breaks the second and third requirements.
+  - id: output-cannot-show-the-leak
+    core: false
+    point:
+      ko: |-
+        A의 leak은 이 `main`의 출력에 나타나지 않는다. 세 구현의 출력이 같다. 확인하려면 `Drop`에 출력을 넣거나 `Rc::strong_count`를 보거나, team을 놓은 뒤 `Weak`가 `upgrade()`되는지를 테스트해야 한다. 리뷰에서는 실행 결과가 아니라 `team: Rc<Team>`과 `members: ...Rc<Member>`가 서로를 가리키는 타입 정의에서 찾는다.
+      en: |-
+        The leak in A does not appear in the output of this `main`. The three implementations print the same. Checking it takes a `Drop` that prints, a look at `Rc::strong_count`, or a test that a `Weak` no longer upgrades after the team is let go. In review it is found not in the result of a run but in the type definitions, where `team: Rc<Team>` and `members: ...Rc<Member>` point at each other.
+explain:
+  ko: |-
+    **B가 맞습니다.**
+
+    세 구현은 같은 세 줄을 출력합니다. 차이는 이 `main`이 하지 않는 세 가지 일에서 나타납니다. 이름을 바꾸고, team을 놓고, 그 뒤에 member에게 묻는 것입니다. `Drop`에 출력을 넣고 실행하면 이렇습니다.
+
+    | 한 일 | A | B | C |
+    |---|---|---|---|
+    | team 이름을 `platform`으로 바꾼 뒤 `label(&kim)` | `kim (platform)` | `kim (platform)` | `kim (core)` |
+    | `drop(lee); drop(team);` | 아무것도 정리되지 않는다 | team과 lee가 정리된다 | team과 lee가 정리된다 |
+    | 그 뒤 `label(&kim)` | `kim (platform)` | `kim (no team)` | `kim (core)` |
+    | 프로그램이 끝날 때 | 아무것도 정리되지 않는다 | kim이 정리된다 | kim이 정리된다 |
+
+    **A는 cycle입니다.**
+
+    ```text
+    team ──members──> kim
+      ^                │
+      └─────team───────┘
+    ```
+
+    `Team`이 `Member`를 쥐고 `Member`가 `Team`을 쥡니다. 변수를 모두 놓아도 count가 0이 되지 않습니다. A에서 `drop(team)` 뒤에도 `label(&kim)`이 team 이름을 답하는 것은 team이 아직 살아 있기 때문이고, 그 team은 영영 살아 있습니다. 서버가 team을 만들고 버릴 때마다 그만큼의 메모리가 남습니다.
+
+    **C는 다른 문제를 풉니다.** 뒤로 가는 pointer를 없애서 cycle을 피했지만, 복사한 이름은 복사한 순간의 값입니다. "지금의 team 이름"이라는 요구사항에는 원본을 가리키는 무언가가 필요합니다.
+
+    **B는 방향을 나눴습니다.** team이 member를 소유하고(`Rc`), member는 team을 가리키기만 합니다(`Weak`). `Weak`는 team을 살려 두지 않으므로 cycle이 아니고, `upgrade()`가 `Option`을 돌려주므로 "team이 사라졌을 수 있다"를 `label`이 다루지 않으면 컴파일되지 않습니다. 세 번째 요구사항을 타입이 강제합니다.
+
+    A가 위험한 이유는 **테스트로 드러나지 않기 때문**입니다. 출력이 같고, panic도 없고, 경고도 없습니다. 이 종류의 결함은 타입 정의를 읽어서 찾습니다. 두 타입이 서로를 `Rc`로 담고 있고 그중 하나가 `RefCell` 안에 있어서 나중에 채워질 수 있다면, cycle을 만들 수 있는 구조입니다.
+  en: |-
+    **B is right.**
+
+    The three implementations print the same three lines. The difference shows in three things this `main` does not do: renaming the team, letting the team go, and asking a member afterwards. Run with a `Drop` that prints, it goes like this.
+
+    | What is done | A | B | C |
+    |---|---|---|---|
+    | `label(&kim)` after renaming the team to `platform` | `kim (platform)` | `kim (platform)` | `kim (core)` |
+    | `drop(lee); drop(team);` | nothing is cleaned up | the team and lee are cleaned up | the team and lee are cleaned up |
+    | `label(&kim)` after that | `kim (platform)` | `kim (no team)` | `kim (core)` |
+    | when the program ends | nothing is cleaned up | kim is cleaned up | kim is cleaned up |
+
+    **A is a cycle.**
+
+    ```text
+    team ──members──> kim
+      ^                │
+      └─────team───────┘
+    ```
+
+    The `Team` holds the `Member` and the `Member` holds the `Team`. With every variable let go, the counts still do not reach 0. That `label(&kim)` in A still answers with the team's name after `drop(team)` is because the team is still alive, and that team stays alive for good. Each time the server makes and discards a team, that much memory is left behind.
+
+    **C solves a different problem.** It avoids the cycle by having no pointer back, but a copied name is the value at the moment of copying. The requirement of "the team's current name" needs something that points at the original.
+
+    **B divides the directions.** The team owns its members (`Rc`), and a member only points at its team (`Weak`). A `Weak` does not keep the team alive, so there is no cycle, and since `upgrade()` returns an `Option`, `label` does not compile unless it handles "the team may be gone". The type enforces the third requirement.
+
+    A is dangerous because **a test does not show it.** The output is the same, there is no panic, and there is no warning. This kind of defect is found by reading the type definitions. If two types hold each other in an `Rc`, and one of them is inside a `RefCell` so that it can be filled in later, the structure is one that can form a cycle.

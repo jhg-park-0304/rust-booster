@@ -1,0 +1,182 @@
+id: rc-fix-shared-customer
+kind: fix
+title:
+  ko: 두 주문이 고객 하나를 가리키기
+  en: Two orders pointing at one customer
+prompt:
+  ko: |-
+    `make_orders`는 고객 하나를 만들고, 그 고객의 주문 둘을 돌려줍니다. 컴파일되지 않습니다. 컴파일되고 아래 출력이 나오게 고치세요.
+
+    - 두 주문은 **같은 `Customer` 값**을 가리켜야 합니다. 마지막 줄이 그것을 확인합니다.
+    - `Customer`를 복사하지 않습니다.
+    - `main`은 바꾸지 않습니다.
+  en: |-
+    `make_orders` makes one customer and returns two orders of that customer. It does not compile. Fix it so that it compiles and prints the output below.
+
+    - The two orders must point at **the same `Customer` value.** The last line checks that.
+    - Do not copy the `Customer`.
+    - Do not change `main`.
+code: |
+  struct Customer {
+      name: String,
+  }
+
+  struct Order {
+      id: u32,
+      customer: Customer,
+  }
+
+  fn make_orders() -> (Order, Order) {
+      let customer = Customer { name: String::from("Kim") };
+
+      let first = Order { id: 1, customer };
+      let second = Order { id: 2, customer };
+      (first, second)
+  }
+
+  fn main() {
+      let (first, second) = make_orders();
+      println!("{} {}", first.id, first.customer.name);
+      println!("{} {}", second.id, second.customer.name);
+      println!("same customer: {}", std::ptr::eq(&first.customer.name, &second.customer.name));
+  }
+starter:
+  error: E0382
+expect:
+  stdout: |
+    1 Kim
+    2 Kim
+    same customer: true
+solution: |
+  use std::rc::Rc;
+
+  struct Customer {
+      name: String,
+  }
+
+  struct Order {
+      id: u32,
+      customer: Rc<Customer>,
+  }
+
+  fn make_orders() -> (Order, Order) {
+      let customer = Rc::new(Customer { name: String::from("Kim") });
+
+      let first = Order { id: 1, customer: Rc::clone(&customer) };
+      let second = Order { id: 2, customer };
+      (first, second)
+  }
+
+  fn main() {
+      let (first, second) = make_orders();
+      println!("{} {}", first.id, first.customer.name);
+      println!("{} {}", second.id, second.customer.name);
+      println!("same customer: {}", std::ptr::eq(&first.customer.name, &second.customer.name));
+  }
+require:
+  - pattern: 'customer:\s*Rc<Customer>'
+    message:
+      ko: "`Order`의 `customer` field를 `Rc<Customer>`로 두세요."
+      en: "Make the `customer` field of `Order` an `Rc<Customer>`."
+  - pattern: 'println!\("same customer: \{\}", std::ptr::eq\(&first\.customer\.name, &second\.customer\.name\)\);'
+    message:
+      ko: "`main`의 마지막 줄은 바꾸지 않습니다."
+      en: "Do not change the last line of `main`."
+forbid:
+  - pattern: 'leak'
+    message:
+      ko: "`Box::leak`으로 값을 영영 살려 두지 마세요. 마지막 주문이 사라질 때 고객도 정리되어야 합니다."
+      en: "Do not keep the value alive forever with `Box::leak`. The customer should be cleaned up when the last order goes away."
+explain:
+  ko: |-
+    처음 코드는 14번 줄에서 `E0382`입니다.
+
+    ```text
+    error[E0382]: use of moved value: `customer`
+      --> src/main.rs:14:33
+       |
+    11 |     let customer = Customer { name: String::from("Kim") };
+       |         -------- move occurs because `customer` has type `Customer`, which does not implement the `Copy` trait
+    12 |
+    13 |     let first = Order { id: 1, customer };
+       |                                -------- value moved here
+    14 |     let second = Order { id: 2, customer };
+       |                                 ^^^^^^^^ value used here after move
+    ```
+
+    `Order`가 `Customer`를 직접 담으면 고객의 owner는 주문 하나입니다. 두 주문이 같은 고객을 갖게 하려면 owner가 둘이어야 합니다.
+
+    ```rust
+    struct Order {
+        id: u32,
+        customer: Rc<Customer>,
+    }
+
+    let customer = Rc::new(Customer { name: String::from("Kim") });
+
+    let first = Order { id: 1, customer: Rc::clone(&customer) };
+    let second = Order { id: 2, customer };
+    ```
+
+    `first`는 `Rc::clone`으로 owner를 하나 더 만들어 갖고, `second`는 원래의 `Rc`를 옮겨 받습니다. 마지막 사용처에는 clone 없이 옮기면 됩니다. `second`에도 `Rc::clone(&customer)`를 써도 맞습니다. 그 경우 함수가 끝날 때 `customer` 변수가 사라지면서 count가 다시 내려갑니다.
+
+    `main`은 바꿀 필요가 없습니다. `first.customer.name`은 `Rc`를 자동으로 거쳐 `Customer`의 field에 닿습니다(15.2).
+
+    다른 방법들이 왜 안 되는지가 이 문제의 핵심입니다.
+
+    | 방법 | 결과 |
+    |---|---|
+    | `#[derive(Clone)]`을 붙이고 `customer.clone()` | 컴파일된다. 하지만 고객이 둘이 된다. 마지막 줄이 `same customer: false` |
+    | `customer: &'a Customer` | `E0515`. `customer`는 `make_orders`의 지역 변수라, 그것을 빌린 주문을 돌려줄 수 없다 |
+    | `customer: Box<Customer>` | 처음 코드와 같다. `Box`도 owner가 하나다 |
+    | `customer: Rc<Customer>` | 주문 둘이 고객 하나를 소유한다. 마지막 주문이 사라질 때 고객이 정리된다 |
+
+    **복사와 공유는 출력만으로는 구분되지 않을 때가 많습니다.** 첫 두 줄은 clone을 쓴 코드에서도 똑같이 `1 Kim`, `2 Kim`입니다. 차이가 드러나는 것은 나중입니다. 고객의 이름을 바꾸는 기능이 생기면 한 주문에서만 바뀌고, 고객이 큰 값이면 주문마다 복사본이 생깁니다. 리뷰에서 `E0382`를 `.clone()`으로 없앤 변경을 보면 "이 값이 둘이어도 되는가"를 묻습니다.
+
+    **reference가 안 되는 이유는 이 코드의 구조에 있습니다.** 고객을 `main`에서 만들고 주문이 그것을 빌리는 구조였다면 `&Customer`가 더 단순한 답입니다. 여기서는 고객을 만든 함수가 먼저 끝나고 주문이 그 뒤에도 남으므로, 고객을 살려 둘 owner가 주문들 자신이어야 합니다. `Rc`가 맞는 자리가 이런 곳입니다.
+  en: |-
+    The starting code fails with `E0382` on line 14.
+
+    ```text
+    error[E0382]: use of moved value: `customer`
+      --> src/main.rs:14:33
+       |
+    11 |     let customer = Customer { name: String::from("Kim") };
+       |         -------- move occurs because `customer` has type `Customer`, which does not implement the `Copy` trait
+    12 |
+    13 |     let first = Order { id: 1, customer };
+       |                                -------- value moved here
+    14 |     let second = Order { id: 2, customer };
+       |                                 ^^^^^^^^ value used here after move
+    ```
+
+    When `Order` holds a `Customer` directly, the customer's owner is one order. For two orders to have the same customer, there have to be two owners.
+
+    ```rust
+    struct Order {
+        id: u32,
+        customer: Rc<Customer>,
+    }
+
+    let customer = Rc::new(Customer { name: String::from("Kim") });
+
+    let first = Order { id: 1, customer: Rc::clone(&customer) };
+    let second = Order { id: 2, customer };
+    ```
+
+    `first` makes one more owner with `Rc::clone` and keeps it, and `second` takes the original `Rc` by move. At the last use, moving without a clone is enough. Writing `Rc::clone(&customer)` for `second` as well is also correct. In that case the count goes back down when the `customer` variable goes away at the end of the function.
+
+    `main` needs no change. `first.customer.name` goes through the `Rc` automatically to reach the field of `Customer` (15.2).
+
+    Why the other ways do not work is the heart of this problem.
+
+    | Way | Result |
+    |---|---|
+    | add `#[derive(Clone)]` and `customer.clone()` | compiles. But there are now two customers. The last line is `same customer: false` |
+    | `customer: &'a Customer` | `E0515`. `customer` is a local variable of `make_orders`, so orders that borrow it cannot be returned |
+    | `customer: Box<Customer>` | the same as the starting code. A `Box` has one owner too |
+    | `customer: Rc<Customer>` | two orders own one customer. The customer is cleaned up when the last order goes away |
+
+    **Copying and sharing often cannot be told apart by the output alone.** The first two lines are the same `1 Kim`, `2 Kim` in the code that uses clone. The difference shows later. When a feature to rename the customer is added, the name changes in one order only, and if the customer is a large value, every order gets its own copy. On seeing a change in review that removed an `E0382` with `.clone()`, ask "is it all right for there to be two of this value?"
+
+    **The reason a reference does not work lies in the structure of this code.** Had the customer been made in `main` with the orders borrowing it, `&Customer` would be the simpler answer. Here the function that made the customer ends first and the orders remain afterwards, so the owners that keep the customer alive have to be the orders themselves. This is the kind of place where `Rc` is right.

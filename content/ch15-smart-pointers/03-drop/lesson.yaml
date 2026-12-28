@@ -1,0 +1,16 @@
+id: ch15-drop
+title:
+  ko: Drop이 실행되는 시점
+  en: When Drop runs
+book:
+  section: "15.3"
+  url: https://doc.rust-lang.org/book/ch15-03-drop.html
+probes:
+  - drop-probe-reverse-order
+problems:
+  - drop-compile-explicit-call
+  - drop-trace-early-drop
+  - drop-trace-underscore
+  - drop-trace-moves-and-scopes
+  - drop-compile-use-after-drop
+  - drop-fix-release-early

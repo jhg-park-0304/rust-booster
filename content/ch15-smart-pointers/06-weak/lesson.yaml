@@ -1,0 +1,15 @@
+id: ch15-weak
+title:
+  ko: reference cycle과 Weak
+  en: Reference cycles and Weak
+book:
+  section: "15.6"
+  url: https://doc.rust-lang.org/book/ch15-06-reference-cycles.html
+probes:
+  - weak-probe-cycle-leak
+problems:
+  - weak-trace-break-cycle
+  - weak-trace-upgrade
+  - weak-compile-field-through-weak
+  - weak-trace-tree-counts
+  - weak-fix-parent-link

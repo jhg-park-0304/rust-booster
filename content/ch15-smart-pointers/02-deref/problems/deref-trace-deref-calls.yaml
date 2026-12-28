@@ -1,0 +1,128 @@
+id: deref-trace-deref-calls
+kind: trace
+title:
+  ko: 보이지 않는 deref 호출
+  en: Calls to deref that are not written
+prompt:
+  ko: |-
+    이 `MyBox`의 `deref`는 불릴 때마다 `deref`라고 출력합니다. `main`에는 `deref`를 직접 부르는 코드가 없습니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    The `deref` of this `MyBox` prints `deref` every time it is called. Nothing in `main` calls `deref` directly. Write this program's output.
+notes:
+  ko: |-
+    - `name.0`은 tuple struct의 첫 번째 field를 직접 읽습니다.
+    - `String`의 `deref`는 표준 library에 있고 아무것도 출력하지 않습니다.
+  en: |-
+    - `name.0` reads the first field of the tuple struct directly.
+    - `String`'s `deref` is in the standard library and prints nothing.
+code: |
+  use std::ops::Deref;
+
+  struct MyBox<T>(T);
+
+  impl<T> Deref for MyBox<T> {
+      type Target = T;
+
+      fn deref(&self) -> &T {
+          println!("deref");
+          &self.0
+      }
+  }
+
+  fn hello(name: &str) {
+      println!("Hello, {name}!");
+  }
+
+  fn main() {
+      let name = MyBox(String::from("Rust"));
+      let number = MyBox(5);
+
+      hello(&name);
+      println!("{}", name.len());
+      println!("{}", *number + 1);
+      println!("{}", name.0);
+  }
+expect:
+  stdout: |
+    deref
+    Hello, Rust!
+    deref
+    4
+    deref
+    6
+    Rust
+explain:
+  ko: |-
+    ```text
+    deref
+    Hello, Rust!
+    deref
+    4
+    deref
+    6
+    Rust
+    ```
+
+    `main`의 네 줄 가운데 세 줄이 `MyBox`의 `deref`를 부릅니다. 어느 줄에도 `deref`라는 글자는 없습니다.
+
+    | 줄 | 코드 | 컴파일러가 바꾼 것 | `MyBox::deref` 호출 |
+    |---|---|---|---|
+    | 22 | `hello(&name)` | `hello(name.deref().deref())` | 1번 |
+    | 23 | `name.len()` | `name.deref().len()` | 1번 |
+    | 24 | `*number + 1` | `*(number.deref()) + 1` | 1번 |
+    | 25 | `name.0` | 그대로 | 없다 |
+
+    **22번 줄: deref coercion.** `hello`는 `&str`을 받는데 넘긴 것은 `&MyBox<String>`입니다. 컴파일러는 타입이 맞을 때까지 `deref`를 끼워 넣습니다.
+
+    | 단계 | 타입 | 출력 |
+    |---|---|---|
+    | `&name` | `&MyBox<String>` | |
+    | `MyBox`의 `deref` | `&String` | `deref` |
+    | `String`의 `deref` | `&str` | 없다 |
+
+    `deref`가 두 번 불리지만 출력은 한 번입니다. 두 번째는 표준 library의 `String`의 것입니다.
+
+    **23번 줄: method 호출.** `MyBox`에는 `len`이 없습니다. `.`은 `deref`를 따라가서 `String`의 `len`을 찾습니다.
+
+    **24번 줄: `*`.** `*number`는 `*(number.deref())`입니다.
+
+    **25번 줄.** field를 직접 읽는 것은 `MyBox` 자신의 것을 쓰는 일이라 `deref`를 거치지 않습니다.
+
+    실제 smart pointer의 `deref`는 주소 하나를 돌려줄 뿐이라, 이 호출들은 최적화된 코드에서 대개 사라집니다. 그래도 **코드에 보이지 않는 함수 호출이 있다**는 것은 알고 있어야 합니다. 누군가 `deref` 안에 파일을 읽거나 lock을 잡는 코드를 넣으면, `&x`를 넘기거나 `.`을 찍는 모든 줄에서 그 일이 일어납니다. 표준 library 문서가 `deref`는 싸고 실패하지 않아야 한다고 적어 둔 이유입니다.
+  en: |-
+    ```text
+    deref
+    Hello, Rust!
+    deref
+    4
+    deref
+    6
+    Rust
+    ```
+
+    Three of the four lines in `main` call `MyBox`'s `deref`. None of them contains the word `deref`.
+
+    | Line | Code | What the compiler makes of it | Calls to `MyBox::deref` |
+    |---|---|---|---|
+    | 22 | `hello(&name)` | `hello(name.deref().deref())` | 1 |
+    | 23 | `name.len()` | `name.deref().len()` | 1 |
+    | 24 | `*number + 1` | `*(number.deref()) + 1` | 1 |
+    | 25 | `name.0` | unchanged | none |
+
+    **Line 22: deref coercion.** `hello` takes a `&str` and what is passed is a `&MyBox<String>`. The compiler inserts `deref` until the types match.
+
+    | Step | Type | Printed |
+    |---|---|---|
+    | `&name` | `&MyBox<String>` | |
+    | `MyBox`'s `deref` | `&String` | `deref` |
+    | `String`'s `deref` | `&str` | nothing |
+
+    `deref` is called twice and prints once. The second call is that of the standard library's `String`.
+
+    **Line 23: a method call.** `MyBox` has no `len`. The `.` follows `deref` and finds `String`'s `len`.
+
+    **Line 24: `*`.** `*number` is `*(number.deref())`.
+
+    **Line 25.** Reading a field directly uses what belongs to `MyBox` itself, so it does not go through `deref`.
+
+    The `deref` of a real smart pointer only returns an address, so these calls mostly disappear from optimized code. Still, you should know that **there are function calls the code does not show.** If someone puts code that reads a file or takes a lock inside `deref`, that happens on every line that passes `&x` or writes a `.`. This is why the standard library docs say `deref` should be cheap and should not fail.

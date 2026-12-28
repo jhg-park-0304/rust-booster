@@ -1,0 +1,118 @@
+id: cell-probe-double-borrow-mut
+kind: cli
+title:
+  ko: borrow_mut을 두 번 부르기
+  en: Calling borrow_mut twice
+prompt:
+  ko: |-
+    `RefCell`의 `borrow_mut()`는 안의 값을 바꿀 수 있는 guard를 돌려줍니다. 이 프로그램은 **경고 없이 컴파일됩니다.** 인자 없이 실행했을 때의 결과 세 가지를 예측하세요.
+  en: |-
+    `borrow_mut()` on a `RefCell` returns a guard through which the value inside can be changed. This program **compiles with no warning.** Predict the three results of running it with no arguments.
+code: |
+  use std::cell::RefCell;
+
+  fn main() {
+      let log = RefCell::new(Vec::new());
+
+      let mut first = log.borrow_mut();
+      first.push("a");
+      println!("pushed a");
+
+      let mut second = log.borrow_mut();
+      second.push("b");
+      println!("pushed b");
+  }
+run:
+  args: []
+expect:
+  stdout: |
+    pushed a
+  stderr: panic
+  exit: 101
+explain:
+  ko: |-
+    | 남기는 것 | 값 |
+    |---|---|
+    | stdout | `pushed a` |
+    | stderr | panic 메시지 |
+    | exit code | `101` |
+
+    ```text
+    thread 'main' panicked at src/main.rs:10:26:
+    RefCell already borrowed
+    ```
+
+    10번 줄의 두 번째 `borrow_mut()`에서 panic합니다. `first`가 아직 살아 있기 때문입니다.
+
+    같은 일을 `RefCell` 없이 쓰면 이렇게 됩니다.
+
+    ```rust
+    let mut log = Vec::new();
+    let first = &mut log;
+    let second = &mut log;     // E0499: cannot borrow `log` as mutable more than once at a time
+    first.push("a");
+    second.push("b");
+    ```
+
+    4장에서 배운 대로 **컴파일되지 않습니다.** `RefCell`을 쓴 코드는 같은 규칙을 어기는데도 컴파일됩니다.
+
+    | | 보통의 `&mut` | `RefCell`의 `borrow_mut()` |
+    |---|---|---|
+    | 규칙 | `&mut`는 한 번에 하나 | 같다 |
+    | 검사하는 때 | 컴파일할 때 | 실행 중 |
+    | 어기면 | `E0499` | panic |
+    | 누가 발견하는가 | 코드를 쓴 사람이 바로 | 그 줄이 실행된 사람 |
+
+    `RefCell`은 안에 "지금 몇 번 빌려 갔는가"를 기록해 둡니다. `borrow_mut()`는 그 기록을 보고, 누가 이미 빌려 갔으면 panic합니다. guard인 `first`가 사라질 때 기록이 원래대로 돌아갑니다.
+
+    고치려면 `first`가 두 번째 `borrow_mut()`보다 먼저 사라지게 합니다.
+
+    ```rust
+    log.borrow_mut().push("a");    // guard가 이 문장 끝에서 사라진다
+    log.borrow_mut().push("b");
+    ```
+
+    리뷰어에게 중요한 것은 **이 코드가 컴파일된다는 사실이 아무것도 보증하지 않는다**는 점입니다. 보통의 Rust 코드에서는 "컴파일되면 borrow는 맞다"고 믿을 수 있습니다. `RefCell`이 있는 곳에서는 그 믿음이 성립하지 않고, guard가 어디까지 살아 있는지를 사람이 따라가야 합니다.
+  en: |-
+    | What it leaves | Value |
+    |---|---|
+    | stdout | `pushed a` |
+    | stderr | a panic message |
+    | exit code | `101` |
+
+    ```text
+    thread 'main' panicked at src/main.rs:10:26:
+    RefCell already borrowed
+    ```
+
+    It panics at the second `borrow_mut()` on line 10, because `first` is still alive.
+
+    Written without a `RefCell`, the same thing looks like this.
+
+    ```rust
+    let mut log = Vec::new();
+    let first = &mut log;
+    let second = &mut log;     // E0499: cannot borrow `log` as mutable more than once at a time
+    first.push("a");
+    second.push("b");
+    ```
+
+    As chapter 4 taught, **it does not compile.** The code with a `RefCell` breaks the same rule and compiles anyway.
+
+    | | An ordinary `&mut` | `borrow_mut()` on a `RefCell` |
+    |---|---|---|
+    | The rule | one `&mut` at a time | the same |
+    | When it is checked | at compile time | at run time |
+    | Breaking it | `E0499` | a panic |
+    | Who finds it | the person writing the code, at once | whoever has that line run |
+
+    A `RefCell` keeps a record inside of "how many borrows are out right now". `borrow_mut()` looks at that record and panics if someone has already borrowed. The record goes back when the guard `first` goes away.
+
+    To fix it, make `first` go away before the second `borrow_mut()`.
+
+    ```rust
+    log.borrow_mut().push("a");    // the guard goes away at the end of this statement
+    log.borrow_mut().push("b");
+    ```
+
+    What matters to a reviewer is that **the fact that this code compiles guarantees nothing.** In ordinary Rust code you can trust that "if it compiles, the borrows are right". Where there is a `RefCell`, that trust does not hold, and a person has to follow how far each guard lives.

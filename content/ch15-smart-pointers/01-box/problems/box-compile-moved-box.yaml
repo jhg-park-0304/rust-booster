@@ -1,0 +1,95 @@
+id: box-compile-moved-box
+kind: compile
+title:
+  ko: 숫자를 대입하는 것과 Box를 대입하는 것
+  en: Assigning a number and assigning a Box
+prompt:
+  ko: |-
+    위쪽 세 줄은 `i32`를 다른 변수에 대입하고 둘 다 출력합니다. 아래쪽 세 줄은 같은 일을 `Box<i32>`로 합니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    The upper three lines assign an `i32` to another variable and print both. The lower three do the same with a `Box<i32>`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn main() {
+      let number = 5;
+      let copy = number;
+      println!("{number} {copy}");
+
+      let boxed = Box::new(5);
+      let moved = boxed;
+      println!("{boxed} {moved}");
+  }
+expect:
+  compiles: false
+  error: E0382
+  line: 8
+explain:
+  ko: |-
+    컴파일되지 않습니다. 8번 줄에서 `E0382`입니다. 4번 줄은 문제가 없습니다.
+
+    ```text
+    error[E0382]: borrow of moved value: `boxed`
+     --> src/main.rs:8:16
+      |
+    6 |     let boxed = Box::new(5);
+      |         ----- move occurs because `boxed` has type `Box<i32>`, which does not implement the `Copy` trait
+    7 |     let moved = boxed;
+      |                 ----- value moved here
+    8 |     println!("{boxed} {moved}");
+      |                ^^^^^ value borrowed here after move
+    ```
+
+    안에 든 값은 둘 다 `5`입니다. 다른 것은 그 값을 **누가 어떻게 갖고 있는가**입니다.
+
+    | | `let copy = number;` | `let moved = boxed;` |
+    |---|---|---|
+    | 타입 | `i32` | `Box<i32>` |
+    | `Copy`인가 | 그렇다 | 아니다 |
+    | 일어나는 일 | 값이 복사된다 | owner가 바뀐다 |
+    | 원래 변수 | 계속 쓸 수 있다 | 쓸 수 없다 |
+
+    `Box`는 heap에 있는 값의 owner입니다. owner가 둘이면 scope가 끝날 때 같은 heap 메모리를 두 번 해제하게 되므로, Rust는 `Box`를 복사하지 않고 옮깁니다. 4장에서 `String`으로 본 것과 같은 규칙입니다. `String`도 heap의 데이터를 소유하는 smart pointer입니다.
+
+    `Box`는 크기가 pointer 하나라서 `&T`와 헷갈리기 쉽습니다. `&T`는 빌린 것이라 `Copy`이고 여러 곳에서 동시에 들고 있을 수 있습니다. `Box<T>`는 소유한 것이라 한 곳에만 있습니다.
+
+    rustc는 `boxed.clone()`을 제안합니다. 그것은 heap에 `5`를 하나 더 만드는 것입니다. 값이 둘 필요한지, 같은 값을 두 곳에서 보고 싶은지에 따라 고치는 방법이 다릅니다.
+
+    | 원하는 것 | 방법 |
+    |---|---|
+    | 독립된 값 둘 | `boxed.clone()` |
+    | 잠깐 읽기만 | `&boxed`를 빌린다 |
+    | 같은 값을 여러 owner가 함께 | `Rc<T>` (15.4) |
+  en: |-
+    It does not compile: `E0382` on line 8. Line 4 is fine.
+
+    ```text
+    error[E0382]: borrow of moved value: `boxed`
+     --> src/main.rs:8:16
+      |
+    6 |     let boxed = Box::new(5);
+      |         ----- move occurs because `boxed` has type `Box<i32>`, which does not implement the `Copy` trait
+    7 |     let moved = boxed;
+      |                 ----- value moved here
+    8 |     println!("{boxed} {moved}");
+      |                ^^^^^ value borrowed here after move
+    ```
+
+    The value inside is `5` both times. What differs is **who holds the value, and how.**
+
+    | | `let copy = number;` | `let moved = boxed;` |
+    |---|---|---|
+    | Type | `i32` | `Box<i32>` |
+    | `Copy`? | yes | no |
+    | What happens | the value is copied | the owner changes |
+    | The original variable | still usable | not usable |
+
+    A `Box` is the owner of a value on the heap. With two owners the same heap memory would be freed twice when their scopes end, so Rust moves a `Box` and does not copy it. This is the rule chapter 4 showed with `String`, which is also a smart pointer that owns data on the heap.
+
+    Because a `Box` is one pointer in size, it is easy to confuse with `&T`. A `&T` is borrowed, so it is `Copy` and can be held in several places at once. A `Box<T>` is owned, so it is in one place only.
+
+    rustc suggests `boxed.clone()`. That makes one more `5` on the heap. The fix depends on whether you need two values or want to see one value from two places.
+
+    | What you want | How |
+    |---|---|
+    | two independent values | `boxed.clone()` |
+    | only to read for a moment | borrow `&boxed` |
+    | several owners of the same value together | `Rc<T>` (15.4) |

@@ -1,0 +1,183 @@
+id: box-fix-tree
+kind: fix
+title:
+  ko: 자식을 담는 tree
+  en: A tree that holds its children
+prompt:
+  ko: |-
+    `Node`는 값 하나와 왼쪽, 오른쪽 자식을 갖는 binary tree의 node입니다. 자식은 없을 수도 있습니다. 컴파일되지 않습니다. 컴파일되고 아래 출력이 나오게 고치세요.
+
+    - 자식이 없는 자리(`None`)는 heap 할당 없이 표현되어야 합니다.
+    - `sum`은 바꾸지 않습니다.
+  en: |-
+    `Node` is a node of a binary tree with one value and a left and a right child. A child may be absent. It does not compile. Fix it so that it compiles and prints the output below.
+
+    - A place with no child (`None`) must be represented without a heap allocation.
+    - Do not change `sum`.
+code: |
+  struct Node {
+      value: i32,
+      left: Option<Node>,
+      right: Option<Node>,
+  }
+
+  fn leaf(value: i32) -> Node {
+      Node { value, left: None, right: None }
+  }
+
+  fn sum(node: &Node) -> i32 {
+      let mut total = node.value;
+      if let Some(left) = &node.left {
+          total += sum(left);
+      }
+      if let Some(right) = &node.right {
+          total += sum(right);
+      }
+      total
+  }
+
+  fn main() {
+      let tree = Node {
+          value: 1,
+          left: Some(leaf(2)),
+          right: Some(Node { value: 3, left: Some(leaf(4)), right: None }),
+      };
+      println!("{}", sum(&tree));
+  }
+starter:
+  error: E0072
+expect:
+  stdout: |
+    10
+solution: |
+  struct Node {
+      value: i32,
+      left: Option<Box<Node>>,
+      right: Option<Box<Node>>,
+  }
+
+  fn leaf(value: i32) -> Node {
+      Node { value, left: None, right: None }
+  }
+
+  fn sum(node: &Node) -> i32 {
+      let mut total = node.value;
+      if let Some(left) = &node.left {
+          total += sum(left);
+      }
+      if let Some(right) = &node.right {
+          total += sum(right);
+      }
+      total
+  }
+
+  fn main() {
+      let tree = Node {
+          value: 1,
+          left: Some(Box::new(leaf(2))),
+          right: Some(Box::new(Node { value: 3, left: Some(Box::new(leaf(4))), right: None })),
+      };
+      println!("{}", sum(&tree));
+  }
+require:
+  - pattern: 'left: Option<Box<Node>>'
+    message:
+      ko: "`left`는 `Option<Box<Node>>`여야 합니다. `None`일 때 heap 할당이 없어야 합니다."
+      en: "`left` must be an `Option<Box<Node>>`. `None` must not allocate on the heap."
+  - pattern: 'right: Option<Box<Node>>'
+    message:
+      ko: "`right`는 `Option<Box<Node>>`여야 합니다. `None`일 때 heap 할당이 없어야 합니다."
+      en: "`right` must be an `Option<Box<Node>>`. `None` must not allocate on the heap."
+  - pattern: 'if let Some\(left\) = &node\.left \{\s*total \+= sum\(left\);'
+    message:
+      ko: "`sum`은 바꾸지 마세요."
+      en: "Do not change `sum`."
+explain:
+  ko: |-
+    `Node`가 `Option<Node>`를 직접 담으면 `E0072`입니다.
+
+    ```text
+    error[E0072]: recursive type `Node` has infinite size
+     --> src/main.rs:1:1
+      |
+    1 | struct Node {
+      | ^^^^^^^^^^^
+    2 |     value: i32,
+    3 |     left: Option<Node>,
+      |                  ---- recursive without indirection
+    ```
+
+    `Option`으로 감쌌다고 달라지지 않습니다. `Option<Node>`는 `Node`가 있을 수도 있는 자리이므로 `Node`만큼의 공간을 잡아야 하고, 그 `Node`가 다시 `Option<Node>` 둘을 담습니다. 자식 사이에 `Box`를 넣어 끊습니다.
+
+    ```rust
+    struct Node {
+        value: i32,
+        left: Option<Box<Node>>,
+        right: Option<Box<Node>>,
+    }
+    ```
+
+    만드는 쪽에서는 자식을 `Box::new`로 heap에 올립니다.
+
+    ```rust
+    left: Some(Box::new(leaf(2))),
+    ```
+
+    **`sum`은 한 글자도 바꾸지 않아도 됩니다.** 13번 줄의 `left`는 이제 `&Box<Node>`이고 `sum`은 `&Node`를 받는데, 그대로 컴파일됩니다. `Box`를 넣는 변경이 값을 **만드는** 코드에만 닿고 **읽는** 코드에는 닿지 않는 것이 `Box`를 쓰기 편하게 만드는 점입니다. 이유는 다음 단원에 나옵니다.
+
+    `Option`과 `Box`의 순서에는 차이가 있습니다.
+
+    | 타입 | 컴파일되는가 | 자식이 없을 때 |
+    |---|---|---|
+    | `Option<Box<Node>>` | 된다 | `None`. 할당이 없다 |
+    | `Box<Option<Node>>` | 된다. 이것도 간접 참조다 | `None`을 담은 heap 할당이 하나 생긴다 |
+
+    둘 다 `E0072`를 없앱니다. 그러나 leaf가 많은 tree에서 뒤의 것은 비어 있는 자리마다 heap을 할당합니다. 이 문제의 요구사항이 앞의 것을 고르게 합니다.
+
+    `Option<Box<T>>`는 따로 표시를 둘 자리 없이 pointer 하나의 크기입니다. `Box`의 주소는 0이 될 수 없으므로 Rust가 0을 `None`으로 씁니다. 다른 언어의 "null일 수 있는 pointer"와 메모리에서의 모양이 같고, 다른 것은 `None`인 경우를 다루지 않으면 컴파일되지 않는다는 점입니다.
+
+    자식의 수가 정해져 있지 않은 tree라면 `children: Vec<Node>`로 씁니다. `Vec`이 원소를 heap에 두므로 `Box`가 필요 없습니다.
+  en: |-
+    A `Node` that holds an `Option<Node>` directly is `E0072`.
+
+    ```text
+    error[E0072]: recursive type `Node` has infinite size
+     --> src/main.rs:1:1
+      |
+    1 | struct Node {
+      | ^^^^^^^^^^^
+    2 |     value: i32,
+    3 |     left: Option<Node>,
+      |                  ---- recursive without indirection
+    ```
+
+    Wrapping it in `Option` changes nothing. An `Option<Node>` is a place where a `Node` may be, so it needs room for a `Node`, and that `Node` holds two `Option<Node>`s again. Put a `Box` between a node and its children to break the cycle.
+
+    ```rust
+    struct Node {
+        value: i32,
+        left: Option<Box<Node>>,
+        right: Option<Box<Node>>,
+    }
+    ```
+
+    The code that builds the tree puts each child on the heap with `Box::new`.
+
+    ```rust
+    left: Some(Box::new(leaf(2))),
+    ```
+
+    **`sum` does not have to change by one character.** `left` on line 13 is now a `&Box<Node>` and `sum` takes a `&Node`, yet it compiles as it is. The change to `Box` reaches only the code that **builds** values and not the code that **reads** them, which is what makes `Box` comfortable to use. The reason comes in the next lesson.
+
+    The order of `Option` and `Box` matters.
+
+    | Type | Compiles? | With no child |
+    |---|---|---|
+    | `Option<Box<Node>>` | yes | `None`. No allocation |
+    | `Box<Option<Node>>` | yes. This is indirection too | one heap allocation holding `None` |
+
+    Both remove `E0072`. But in a tree with many leaves the second allocates on the heap for every empty place. The requirement in this problem is what picks the first.
+
+    An `Option<Box<T>>` is the size of one pointer, with no extra room for a marker. The address in a `Box` can never be 0, so Rust uses 0 for `None`. In memory it looks like the "pointer that may be null" of other languages. The difference is that code which does not handle the `None` case does not compile.
+
+    For a tree whose number of children is not fixed, write `children: Vec<Node>`. A `Vec` keeps its elements on the heap, so no `Box` is needed.

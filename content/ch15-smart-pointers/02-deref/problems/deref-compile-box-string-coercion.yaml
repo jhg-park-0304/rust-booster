@@ -1,0 +1,96 @@
+id: deref-compile-box-string-coercion
+kind: compile
+title:
+  ko: Box 안의 String을 str로 넘기기
+  en: Passing a String in a Box as a str
+prompt:
+  ko: |-
+    `shout`는 `&str`을 받습니다. `boxed`는 `Box<String>`이고 `reference`는 `&Box<String>`입니다. 변환하는 코드는 어디에도 없습니다. 이 코드는 컴파일될까요? 컴파일된다면 출력을 쓰세요.
+  en: |-
+    `shout` takes a `&str`. `boxed` is a `Box<String>` and `reference` is a `&Box<String>`. There is no conversion code anywhere. Does this code compile? If it does, write its output.
+code: |
+  fn shout(text: &str) -> String {
+      text.to_uppercase()
+  }
+
+  fn main() {
+      let boxed = Box::new(String::from("hello"));
+      let reference = &boxed;
+
+      println!("{}", boxed.len());
+      println!("{}", shout(&boxed));
+      println!("{}", shout(reference));
+      println!("{}", reference.len());
+  }
+expect:
+  compiles: true
+  stdout: |
+    5
+    HELLO
+    HELLO
+    5
+explain:
+  ko: |-
+    컴파일됩니다.
+
+    ```text
+    5
+    HELLO
+    HELLO
+    5
+    ```
+
+    네 줄 모두 타입이 그대로는 맞지 않는데, 컴파일러가 `deref`를 끼워 넣어 맞춥니다.
+
+    | 줄 | 가진 것 | 필요한 것 | 끼워 넣는 `deref` |
+    |---|---|---|---|
+    | 9 | `Box<String>` | `len`이 있는 타입 | `Box` → `String` |
+    | 10 | `&Box<String>` | `&str` | `Box` → `String` → `str` |
+    | 11 | `&Box<String>` | `&str` | `Box` → `String` → `str` |
+    | 12 | `&Box<String>` | `len`이 있는 타입 | `&` → `Box` → `String` |
+
+    10번 줄과 11번 줄은 같은 일입니다. `&boxed`의 타입이 `&Box<String>`이고 `reference`의 타입도 `&Box<String>`입니다. deref coercion은 `&`를 그 자리에 적었는지와 무관하게 **값의 타입이 reference이고 parameter의 타입과 다를 때** 일어납니다.
+
+    변환이 두 단계인 것도 봐 두세요. `Box<String>`의 `Target`은 `String`이고, `String`의 `Target`은 `str`입니다. 컴파일러는 필요한 만큼 이어서 적용합니다.
+
+    이 규칙 덕분에 **함수는 가장 단순한 타입으로 받으면 됩니다.**
+
+    | parameter | 넘길 수 있는 것 |
+    |---|---|
+    | `&Box<String>` | `&Box<String>`뿐 |
+    | `&String` | `&String`, `&Box<String>` |
+    | `&str` | `&str`, `&String`, `&Box<String>`, 문자열 literal |
+
+    `shout`가 `&String`을 받았다면 `shout("hello")`는 컴파일되지 않습니다. `&str`을 받으면 본문은 같고 호출자는 더 많아집니다. 리뷰에서 `&String`, `&Vec<T>`, `&Box<T>`를 받는 함수를 보면 `&str`, `&[T]`, `&T`로 바꿀 수 있는지 봅니다.
+  en: |-
+    It compiles.
+
+    ```text
+    5
+    HELLO
+    HELLO
+    5
+    ```
+
+    On all four lines the types do not match as written, and the compiler makes them match by inserting `deref`.
+
+    | Line | What it has | What is needed | `deref`s inserted |
+    |---|---|---|---|
+    | 9 | `Box<String>` | a type with `len` | `Box` → `String` |
+    | 10 | `&Box<String>` | `&str` | `Box` → `String` → `str` |
+    | 11 | `&Box<String>` | `&str` | `Box` → `String` → `str` |
+    | 12 | `&Box<String>` | a type with `len` | `&` → `Box` → `String` |
+
+    Lines 10 and 11 are the same thing. The type of `&boxed` is `&Box<String>`, and so is the type of `reference`. Deref coercion happens **when the value's type is a reference and differs from the parameter's type**, whether or not a `&` was written at that spot.
+
+    Note also that the conversion takes two steps. The `Target` of `Box<String>` is `String`, and the `Target` of `String` is `str`. The compiler chains as many as it needs.
+
+    Thanks to this rule, **a function can take the simplest type.**
+
+    | Parameter | What can be passed |
+    |---|---|
+    | `&Box<String>` | only `&Box<String>` |
+    | `&String` | `&String`, `&Box<String>` |
+    | `&str` | `&str`, `&String`, `&Box<String>`, string literals |
+
+    Had `shout` taken a `&String`, `shout("hello")` would not compile. Taking a `&str` keeps the same body and accepts more callers. A function taking `&String`, `&Vec<T>` or `&Box<T>` in a review is a reason to see whether it can take `&str`, `&[T]` or `&T`.

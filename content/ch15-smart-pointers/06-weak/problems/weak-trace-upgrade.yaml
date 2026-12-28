@@ -1,0 +1,113 @@
+id: weak-trace-upgrade
+kind: trace
+title:
+  ko: Weak에서 값을 꺼내기
+  en: Getting the value out of a Weak
+prompt:
+  ko: |-
+    `Rc::downgrade(&strong)`은 같은 값을 가리키는 `Weak`를 만듭니다. `weak.upgrade()`는 값이 살아 있으면 `Some(Rc)`를, 사라졌으면 `None`을 돌려줍니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    `Rc::downgrade(&strong)` makes a `Weak` that points at the same value. `weak.upgrade()` returns `Some(Rc)` if the value is alive and `None` if it is gone. Write this program's output.
+code: |
+  use std::rc::Rc;
+
+  fn main() {
+      let strong = Rc::new(String::from("data"));
+      let weak = Rc::downgrade(&strong);
+
+      println!("{:?}", weak.upgrade());
+      println!("{} {}", Rc::strong_count(&strong), Rc::weak_count(&strong));
+
+      let second = weak.upgrade();
+      println!("{}", Rc::strong_count(&strong));
+
+      drop(strong);
+      println!("{:?}", weak.upgrade());
+
+      drop(second);
+      println!("{:?}", weak.upgrade());
+  }
+expect:
+  stdout: |
+    Some("data")
+    1 1
+    2
+    Some("data")
+    None
+explain:
+  ko: |-
+    ```text
+    Some("data")
+    1 1
+    2
+    Some("data")
+    None
+    ```
+
+    | 줄 | 일어나는 일 | strong | weak | 출력 |
+    |---|---|---|---|---|
+    | 4 | `Rc::new` | 1 | 0 | |
+    | 5 | `Rc::downgrade` | 1 | 1 | |
+    | 7 | `upgrade()`가 `Some(Rc)`를 만들고, 출력한 뒤 사라진다 | 1 | 1 | `Some("data")` |
+    | 8 | | 1 | 1 | `1 1` |
+    | 10 | `upgrade()`의 결과를 `second`에 담는다 | 2 | 1 | |
+    | 11 | | 2 | 1 | `2` |
+    | 13 | `drop(strong)` | 1 | 1 | |
+    | 14 | `second`가 아직 값을 살려 둔다 | 1 | 1 | `Some("data")` |
+    | 16 | `drop(second)`. strong이 0이 되어 값이 정리된다 | 0 | 1 | |
+    | 17 | | 0 | 1 | `None` |
+
+    **`downgrade`는 strong count를 올리지 않습니다.** 5번 줄 뒤에도 strong은 1입니다. 값이 살아 있는지는 strong count만으로 정해지고, `Weak`가 몇 개 있든 상관없습니다.
+
+    **`upgrade()`는 성공하면 진짜 `Rc`를 만듭니다.** 7번 줄에서는 그 `Rc`가 문장 끝에서 사라져 strong이 다시 1로 돌아왔지만, 10번 줄에서는 `second`에 담겨서 strong이 2가 됩니다. 그래서 13번 줄에서 `strong`을 정리해도 값은 남아 있고, 14번 줄의 `upgrade()`가 성공합니다.
+
+    이것이 `upgrade()`가 `Option<&T>`가 아니라 `Option<Rc<T>>`를 돌려주는 이유입니다. **쓰는 동안에는 값이 사라지지 않게 owner가 됩니다.** 확인과 사용 사이에 값이 사라지는 틈이 없습니다.
+
+    **16번 줄에서 값이 정리됩니다.** 마지막 strong owner가 사라졌기 때문입니다. `weak`는 여전히 변수로 남아 있지만 가리킬 값이 없고, `upgrade()`는 `None`입니다.
+
+    리뷰에서 볼 것은 **`upgrade()`로 얻은 `Rc`를 얼마나 오래 쥐고 있는가**입니다.
+
+    | 코드 | 뜻 |
+    |---|---|
+    | `if let Some(p) = weak.upgrade() { ... }` | block 안에서만 owner다. 끝나면 놓는다 |
+    | `self.cached = weak.upgrade();` | field에 저장했다. 이제 strong owner가 하나 더 있고, `Weak`로 바꾼 뜻이 사라진다 |
+
+    `Weak`로 cycle을 끊어 놓고 `upgrade()`의 결과를 다시 저장하면 cycle이 되돌아옵니다.
+  en: |-
+    ```text
+    Some("data")
+    1 1
+    2
+    Some("data")
+    None
+    ```
+
+    | Line | What happens | Strong | Weak | Printed |
+    |---|---|---|---|---|
+    | 4 | `Rc::new` | 1 | 0 | |
+    | 5 | `Rc::downgrade` | 1 | 1 | |
+    | 7 | `upgrade()` makes a `Some(Rc)`, which is printed and then goes away | 1 | 1 | `Some("data")` |
+    | 8 | | 1 | 1 | `1 1` |
+    | 10 | the result of `upgrade()` is put in `second` | 2 | 1 | |
+    | 11 | | 2 | 1 | `2` |
+    | 13 | `drop(strong)` | 1 | 1 | |
+    | 14 | `second` still keeps the value alive | 1 | 1 | `Some("data")` |
+    | 16 | `drop(second)`. Strong reaches 0 and the value is cleaned up | 0 | 1 | |
+    | 17 | | 0 | 1 | `None` |
+
+    **`downgrade` does not raise the strong count.** After line 5 strong is still 1. Whether the value is alive is decided by the strong count alone, however many `Weak`s there are.
+
+    **When it succeeds, `upgrade()` makes a real `Rc`.** On line 7 that `Rc` went away at the end of the statement and strong went back to 1, but on line 10 it is put in `second` and strong becomes 2. So cleaning `strong` up on line 13 leaves the value there, and the `upgrade()` on line 14 succeeds.
+
+    This is why `upgrade()` returns an `Option<Rc<T>>` and not an `Option<&T>`. **It becomes an owner so that the value cannot go away while it is in use.** There is no gap between the check and the use in which the value could go away.
+
+    **The value is cleaned up on line 16,** because the last strong owner went away. `weak` is still there as a variable, but it has no value to point at, and `upgrade()` is `None`.
+
+    What to look at in review is **how long the `Rc` got from `upgrade()` is held.**
+
+    | Code | Meaning |
+    |---|---|
+    | `if let Some(p) = weak.upgrade() { ... }` | an owner only inside the block. Let go at the end |
+    | `self.cached = weak.upgrade();` | stored in a field. There is now one more strong owner, and the point of changing to `Weak` is gone |
+
+    If a cycle was broken with a `Weak` and the result of `upgrade()` is stored again, the cycle is back.

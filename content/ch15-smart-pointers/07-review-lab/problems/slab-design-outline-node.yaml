@@ -1,0 +1,164 @@
+id: slab-design-outline-node
+kind: design
+title:
+  ko: 문서 목차 tree의 node 타입
+  en: The node type of a document outline tree
+prompt:
+  ko: |-
+    문서 편집기의 목차(outline)를 tree로 표현합니다. section 하나가 `Node`이고, 아래에 하위 section들을 가집니다. 요구사항은 다음과 같습니다.
+
+    - 편집하는 동안 **이미 있는 node에** 하위 section을 더하고 뺀다.
+    - 어느 node에서든 **자기 부모**를 찾아갈 수 있어야 한다(breadcrumb 표시).
+    - 하위 section을 목차에서 빼면, 그 section과 그 아래 전체의 메모리가 돌아와야 한다. 문서를 닫으면 tree 전체가 돌아와야 한다.
+    - node를 더하는 함수가 끝난 뒤에도, 더한 node는 부모가 살아 있는 동안 살아 있어야 한다.
+    - 한 thread에서만 쓴다.
+
+    `Node`의 `parent`와 `children` field 타입으로 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    The outline of a document editor is represented as a tree. One section is a `Node`, and it has its subsections under it. The requirements are:
+
+    - While editing, subsections are added to and removed from **nodes that already exist.**
+    - From any node it must be possible to get to **its parent** (to show a breadcrumb).
+    - When a subsection is removed from the outline, the memory of that section and everything under it has to come back. When the document is closed, the whole tree has to come back.
+    - A node that was added must stay alive, after the function that added it ends, for as long as its parent is alive.
+    - It is used on one thread only.
+
+    Pick the right types for the `parent` and `children` fields of `Node`, and say why.
+options:
+  - id: A
+    title:
+      ko: "`RefCell` 없이, 양쪽 모두 `Rc`"
+      en: "No `RefCell`, `Rc` both ways"
+    code: |
+      struct Node {
+          title: String,
+          parent: Option<Rc<Node>>,
+          children: Vec<Rc<Node>>,
+      }
+  - id: B
+    title:
+      ko: "`RefCell` 안에, 양쪽 모두 `Rc`"
+      en: "Inside `RefCell`, `Rc` both ways"
+    code: |
+      struct Node {
+          title: String,
+          parent: RefCell<Option<Rc<Node>>>,
+          children: RefCell<Vec<Rc<Node>>>,
+      }
+  - id: C
+    title:
+      ko: "부모는 `Weak`, 자식은 `Rc`"
+      en: "`Weak` for the parent, `Rc` for the children"
+    code: |
+      struct Node {
+          title: String,
+          parent: RefCell<Weak<Node>>,
+          children: RefCell<Vec<Rc<Node>>>,
+      }
+  - id: D
+    title:
+      ko: "부모는 `Rc`, 자식은 `Weak`"
+      en: "`Rc` for the parent, `Weak` for the children"
+    code: |
+      struct Node {
+          title: String,
+          parent: RefCell<Option<Rc<Node>>>,
+          children: RefCell<Vec<Weak<Node>>>,
+      }
+best: C
+rubric:
+  - id: a-cannot-change-after-sharing
+    point:
+      ko: |-
+        A에는 `RefCell`이 없다. node는 부모와 자식 양쪽에서 가리켜야 하므로 `Rc`에 들어가는데, `Rc`를 통해서는 `&Node`만 얻을 수 있어서 `children.push(...)`가 `E0596`으로 컴파일되지 않는다. 이미 있는 node에 하위 section을 더한다는 첫 요구사항을 구현할 수 없다.
+      en: |-
+        A has no `RefCell`. A node has to be pointed at from both its parent and its children, so it goes in an `Rc`, and through an `Rc` only a `&Node` can be had, so `children.push(...)` does not compile: `E0596`. The first requirement, adding subsections to a node that already exists, cannot be implemented.
+  - id: b-forms-a-cycle
+    point:
+      ko: |-
+        B는 부모가 자식을 `Rc`로 쥐고 자식이 부모를 `Rc`로 쥔다. cycle이다. 하위 section을 목차에서 빼거나 문서를 닫아도 서로의 count가 0이 되지 않아 메모리가 돌아오지 않는다. 세 번째 요구사항을 어기고, 컴파일러도 실행 결과도 그것을 알려 주지 않는다.
+      en: |-
+        In B a parent holds its child with an `Rc` and the child holds its parent with an `Rc`. That is a cycle. When a subsection is removed from the outline or the document is closed, the counts held by each other do not reach 0, and the memory does not come back. It breaks the third requirement, and neither the compiler nor the result of a run says so.
+  - id: c-owns-down-points-up
+    point:
+      ko: |-
+        C는 부모가 자식을 소유하고(`Rc`) 자식은 부모를 가리키기만 한다(`Weak`). cycle이 없으므로 부모의 `children`에서 node를 빼면 그 node의 strong count가 0이 되어 아래 전체와 함께 정리된다. 부모는 `upgrade()`로 찾아가고, 부모가 이미 없으면 `None`을 받는다. `RefCell`이 있어서 이미 있는 node의 `children`과 `parent`를 바꿀 수 있다.
+      en: |-
+        In C a parent owns its children (`Rc`) and a child only points at its parent (`Weak`). There is no cycle, so removing a node from its parent's `children` brings that node's strong count to 0, and it is cleaned up together with everything under it. The parent is reached with `upgrade()`, which gives `None` if the parent is already gone. The `RefCell`s allow the `children` and `parent` of an existing node to be changed.
+  - id: d-owns-the-wrong-way
+    point:
+      ko: |-
+        D는 방향이 반대다. 자식이 부모를 소유하고 부모는 자식을 `Weak`로만 가리킨다. node를 더하는 함수가 끝나면 그 node를 소유하는 `Rc`가 사라지므로 node가 바로 정리되고, 부모의 `children`에는 `upgrade()`가 `None`인 `Weak`만 남는다. "더한 node는 부모가 살아 있는 동안 살아 있어야 한다"를 어긴다. 반대로 자식을 누군가 쥐고 있으면 문서를 닫아도 부모들이 살아남는다.
+      en: |-
+        D has the directions reversed. A child owns its parent, and a parent points at its children only with `Weak`. When the function that adds a node ends, the `Rc` that owned the node goes away, so the node is cleaned up at once, and the parent's `children` is left with a `Weak` whose `upgrade()` is `None`. That breaks "a node that was added must stay alive for as long as its parent is alive". And the other way round, if someone holds a child, its parents survive closing the document.
+  - id: ask-who-follows-whom
+    core: false
+    point:
+      ko: |-
+        `Rc`와 `Weak`의 방향은 "누가 사라지면 누가 따라 사라져야 하는가"로 정한다. section이 사라지면 하위 section도 사라져야 하므로 아래 방향이 소유다. 하위 section이 사라진다고 상위 section이 사라져서는 안 되므로 위 방향은 가리키기만 한다.
+      en: |-
+        The direction of `Rc` and `Weak` is decided by "when who goes away, who should go with it?" When a section goes away its subsections should too, so the downward direction owns. A subsection going away must not take the section above with it, so the upward direction only points.
+  - id: arena-alternative
+    core: false
+    point:
+      ko: |-
+        node를 `Vec<Node>` 하나에 모두 두고 `parent: Option<usize>`, `children: Vec<usize>`처럼 index로 가리키는 방법도 있다. owner가 `Vec` 하나라서 `Rc`, `RefCell`, `Weak`가 모두 필요 없고 cycle도 생기지 않는다. 대신 node를 뺐을 때 그 자리와 index를 관리하는 일이 생긴다. 네 선택지 가운데서는 C가 맞고, 설계를 처음부터 한다면 검토할 대안이다.
+      en: |-
+        Another way is to keep every node in one `Vec<Node>` and point by index, as in `parent: Option<usize>` and `children: Vec<usize>`. The owner is the one `Vec`, so none of `Rc`, `RefCell` and `Weak` is needed, and no cycle can form. In exchange, removing a node leaves its slot and the indexes to manage. Among the four options C is right, and this is an alternative to consider when designing from scratch.
+explain:
+  ko: |-
+    **C가 맞습니다.**
+
+    | | 나중에 더하고 뺄 수 있는가 | 뺀 subtree가 정리되는가 | 더한 node가 살아 있는가 |
+    |---|---|---|---|
+    | A | 아니다. `E0596` | | |
+    | B | 그렇다 | **아니다.** cycle | 그렇다 |
+    | C | 그렇다 | 그렇다 | 그렇다 |
+    | D | 그렇다 | 그렇다 | **아니다.** 함수가 끝나면 사라진다 |
+
+    **A**는 컴파일 단계에서 막힙니다. `Rc`에 들어간 값은 `&`로만 닿을 수 있고, `Vec::push`는 `&mut`가 필요합니다. 컴파일러가 알려 주므로 넷 중에서 가장 덜 위험한 오답입니다.
+
+    **B**는 A의 에러를 `RefCell`로 없앤 모양입니다. 컴파일되고 동작도 맞아 보이지만 부모와 자식이 서로를 붙들어서, 목차에서 뺀 section도 닫은 문서도 메모리에 남습니다. AI가 A의 `E0596`을 고치라는 요청을 받으면 흔히 내놓는 답이 B입니다.
+
+    **D**는 cycle을 끊기는 했지만 반대쪽을 끊었습니다. 이런 함수를 생각해 보세요.
+
+    ```rust
+    fn add_section(parent: &Rc<Node>, title: &str) {
+        let child = Rc::new(Node { /* parent: Some(Rc::clone(parent)), ... */ });
+        parent.children.borrow_mut().push(Rc::downgrade(&child));
+    }   // child가 여기서 사라진다. 유일한 strong owner였다
+    ```
+
+    함수가 끝나는 순간 새 node가 정리되고, 부모의 `children`에는 아무것도 가리키지 않는 `Weak`만 하나 남습니다. 목차에 section을 더했는데 더해지지 않습니다.
+
+    **C**는 소유의 방향이 tree의 방향과 같습니다. 문서가 root를 쥐고, root가 section들을 쥐고, 각 section이 하위 section들을 쥡니다. 위쪽 어디를 놓든 그 아래가 차례로 정리됩니다. 부모로 가는 `Weak`는 이 사슬에 영향을 주지 않고, `upgrade()`가 `Option`을 돌려주므로 "부모가 이미 없다"를 다루지 않은 코드는 컴파일되지 않습니다.
+
+    `RefCell`은 C에서 정당합니다. node가 `Rc`로 공유되어 `&mut`를 얻을 수 없고, 그래도 `children`과 `parent`는 바뀌어야 합니다. 15.5의 기준인 "값이 `Rc`로 공유되고, 여러 곳에서 바꿔야 한다"에 맞습니다.
+  en: |-
+    **C is right.**
+
+    | | Can nodes be added and removed later? | Is a removed subtree cleaned up? | Does an added node stay alive? |
+    |---|---|---|---|
+    | A | no. `E0596` | | |
+    | B | yes | **no.** A cycle | yes |
+    | C | yes | yes | yes |
+    | D | yes | yes | **no.** It goes away when the function ends |
+
+    **A** is stopped at compile time. A value in an `Rc` can be reached only through a `&`, and `Vec::push` needs a `&mut`. The compiler says so, which makes it the least dangerous of the wrong answers.
+
+    **B** is A with the error removed by `RefCell`. It compiles and seems to behave, but a parent and its child hold each other, so a section removed from the outline and a closed document both stay in memory. B is what an AI commonly produces when asked to fix the `E0596` of A.
+
+    **D** does break the cycle, but on the wrong side. Picture a function like this.
+
+    ```rust
+    fn add_section(parent: &Rc<Node>, title: &str) {
+        let child = Rc::new(Node { /* parent: Some(Rc::clone(parent)), ... */ });
+        parent.children.borrow_mut().push(Rc::downgrade(&child));
+    }   // child goes away here. It was the only strong owner
+    ```
+
+    The moment the function ends the new node is cleaned up, and the parent's `children` is left with one `Weak` that points at nothing. A section was added to the outline and it is not there.
+
+    **C** has ownership run the way the tree runs. The document holds the root, the root holds its sections, and each section holds its subsections. Let go anywhere above, and everything below is cleaned up in turn. The `Weak` to the parent has no effect on this chain, and since `upgrade()` returns an `Option`, code that does not handle "the parent is already gone" does not compile.
+
+    The `RefCell`s are justified in C. A node is shared through `Rc`, so a `&mut` cannot be had, and `children` and `parent` still have to change. That fits the test from 15.5: "the value is shared through an `Rc`, and has to be changed from several places".

@@ -1,0 +1,191 @@
+id: drop-fix-release-early
+kind: fix
+title:
+  ko: 느린 일을 하기 전에 lock 풀기
+  en: Releasing the lock before the slow work
+prompt:
+  ko: |-
+    `Lock`은 만들 때 lock을 잡고, 사라질 때 풉니다. `main`은 lock을 잡고 값을 하나 쓴 뒤, lock이 필요 없는 느린 보고서를 보냅니다.
+
+    지금은 보고서를 보내는 동안에도 lock을 잡고 있습니다. 컴파일은 됩니다. 출력의 순서가 아래와 같아지도록, 값을 쓴 직후에 lock이 풀리게 고치세요.
+
+    - `Lock`과 그 `impl`은 바꾸지 않습니다.
+    - `println!("lock released")`를 `main`에 직접 쓰지 않습니다. lock이 실제로 풀려야 합니다.
+  en: |-
+    A `Lock` takes the lock when it is made and releases it when it goes away. `main` takes the lock, writes one value, and then sends a slow report that does not need the lock.
+
+    As it stands, the lock is held while the report is being sent too. The code compiles. Fix it so that the lock is released right after the value is written, and the output comes in the order below.
+
+    - Do not change `Lock` or its `impl`s.
+    - Do not write `println!("lock released")` in `main` yourself. The lock has to be really released.
+code: |
+  struct Lock;
+
+  impl Lock {
+      fn acquire() -> Lock {
+          println!("lock acquired");
+          Lock
+      }
+
+      fn write(&self, text: &str) {
+          println!("write {text}");
+      }
+  }
+
+  impl Drop for Lock {
+      fn drop(&mut self) {
+          println!("lock released");
+      }
+  }
+
+  fn main() {
+      let lock = Lock::acquire();
+      lock.write("total = 42");
+
+      println!("send the slow report");
+  }
+starter: {}
+runs:
+  - args: []
+    expect:
+      stdout: |
+        lock acquired
+        write total = 42
+        lock released
+        send the slow report
+      stderr: ""
+      exit: 0
+solution: |
+  struct Lock;
+
+  impl Lock {
+      fn acquire() -> Lock {
+          println!("lock acquired");
+          Lock
+      }
+
+      fn write(&self, text: &str) {
+          println!("write {text}");
+      }
+  }
+
+  impl Drop for Lock {
+      fn drop(&mut self) {
+          println!("lock released");
+      }
+  }
+
+  fn main() {
+      let lock = Lock::acquire();
+      lock.write("total = 42");
+      drop(lock);
+
+      println!("send the slow report");
+  }
+require:
+  - pattern: 'impl Drop for Lock \{\s*fn drop\(&mut self\) \{\s*println!\("lock released"\);\s*\}\s*\}'
+    message:
+      ko: "`Lock`의 `Drop` 구현은 바꾸지 마세요."
+      en: "Do not change the `Drop` implementation of `Lock`."
+forbid:
+  - pattern: 'forget'
+    message:
+      ko: "`mem::forget`으로 정리를 건너뛰지 마세요. lock이 영영 풀리지 않습니다."
+      en: "Do not skip the cleanup with `mem::forget`. The lock would never be released."
+  - pattern: 'fn main\(\)[\s\S]*println!\("lock released"\)'
+    message:
+      ko: "`main`에서 직접 출력하지 마세요. `Lock` 값이 사라지게 해야 합니다."
+      en: "Do not print it yourself in `main`. Make the `Lock` value go away."
+explain:
+  ko: |-
+    처음 코드는 컴파일되고, 출력의 마지막 두 줄이 바뀌어 있습니다.
+
+    ```text
+    lock acquired
+    write total = 42
+    send the slow report
+    lock released
+    ```
+
+    `lock`은 `main`의 변수이므로 `main`의 닫는 `}`에서 사라집니다. 그 사이에 있는 모든 줄, 곧 느린 보고서를 보내는 줄까지 lock을 잡은 채로 실행됩니다. 코드 어디에도 "여기까지 잡고 있다"는 글자가 없어서 놓치기 쉽습니다.
+
+    고치는 방법은 둘입니다.
+
+    **`drop`으로 그 자리에서 정리한다.**
+
+    ```rust
+    let lock = Lock::acquire();
+    lock.write("total = 42");
+    drop(lock);
+
+    println!("send the slow report");
+    ```
+
+    **안쪽 block으로 scope를 좁힌다.**
+
+    ```rust
+    {
+        let lock = Lock::acquire();
+        lock.write("total = 42");
+    }
+
+    println!("send the slow report");
+    ```
+
+    | | `drop(lock)` | 안쪽 block |
+    |---|---|---|
+    | 풀리는 자리 | 그 줄 | block의 `}` |
+    | 그 뒤에 `lock`을 쓰면 | `E0382` | `E0425`. 이름이 scope에 없다 |
+    | 잘 맞는 경우 | 풀리는 지점을 글자로 남기고 싶다 | lock 아래에서 하는 일이 한 덩어리다 |
+
+    두 방법 모두 그 뒤에서 `lock`을 실수로 쓰면 컴파일되지 않습니다. "lock을 푼 뒤에 lock이 필요한 일을 한다"는 버그가 실행 전에 잡힙니다.
+
+    해서는 안 되는 것은 `lock.drop()`입니다. `E0040`으로 컴파일되지 않습니다.
+
+    실제 프로그램에서 이 모양은 성능 문제로 나타납니다. lock을 잡은 채로 네트워크 요청을 보내면, 그 요청이 끝날 때까지 lock을 기다리는 다른 모든 작업이 멈춥니다. 리뷰에서 guard 타입의 변수를 보면 **그 변수의 scope 안에 있는 줄을 끝까지 읽고**, lock이 필요 없는 느린 일이 섞여 있는지 확인합니다.
+  en: |-
+    The starting code compiles, and the last two lines of its output are the other way round.
+
+    ```text
+    lock acquired
+    write total = 42
+    send the slow report
+    lock released
+    ```
+
+    `lock` is a variable of `main`, so it goes away at the closing `}` of `main`. Every line in between, up to and including the one that sends the slow report, runs with the lock held. Nothing in the code says "held up to here", which makes it easy to miss.
+
+    There are two ways to fix it.
+
+    **Clean it up on the spot with `drop`.**
+
+    ```rust
+    let lock = Lock::acquire();
+    lock.write("total = 42");
+    drop(lock);
+
+    println!("send the slow report");
+    ```
+
+    **Narrow the scope with an inner block.**
+
+    ```rust
+    {
+        let lock = Lock::acquire();
+        lock.write("total = 42");
+    }
+
+    println!("send the slow report");
+    ```
+
+    | | `drop(lock)` | Inner block |
+    |---|---|---|
+    | Where it is released | on that line | at the `}` of the block |
+    | Using `lock` afterwards | `E0382` | `E0425`. The name is not in scope |
+    | Fits best when | you want the release point written down | the work done under the lock is one unit |
+
+    With either one, using `lock` afterwards by mistake does not compile. The bug "doing something that needs the lock after releasing it" is caught before the program runs.
+
+    What must not be done is `lock.drop()`. It does not compile: `E0040`.
+
+    In a real program this shape shows up as a performance problem. Sending a network request with a lock held stops every other task waiting for that lock until the request finishes. A variable of a guard type in a review is a reason to **read every line inside that variable's scope to the end** and check whether slow work that does not need the lock is mixed in.

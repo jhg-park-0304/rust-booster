@@ -393,6 +393,63 @@
         "stdout": "9\npear\n3\nNaN"
       }
     },
+    "box-compile-moved-box": {
+      "hash": "c602d6830fee82a2",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 8,
+        "relatedLines": [
+          {
+            "line": 7,
+            "label": "value moved here"
+          },
+          {
+            "line": 6,
+            "label": "move occurs because `boxed` has type `Box<i32>`, which does not implement the `Copy` trait"
+          }
+        ],
+        "rendered": "error[E0382]: borrow of moved value: `boxed`\n --> main.rs:8:16\n  |\n6 |     let boxed = Box::new(5);\n  |         ----- move occurs because `boxed` has type `Box<i32>`, which does not implement the `Copy` trait\n7 |     let moved = boxed;\n  |                 ----- value moved here\n8 |     println!(\"{boxed} {moved}\");\n  |                ^^^^^ value borrowed here after move\n  |\nhelp: consider cloning the value if the performance cost is acceptable\n  |\n7 |     let moved = boxed.clone();\n  |                      ++++++++"
+      }
+    },
+    "box-fix-tree": {
+      "hash": "1de3df03f74d2759",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0072]: recursive type `Node` has infinite size\n --> main.rs:1:1\n  |\n1 | struct Node {\n  | ^^^^^^^^^^^\n2 |     value: i32,\n3 |     left: Option<Node>,\n  |                  ---- recursive without indirection\n  |\nhelp: insert some indirection (e.g., a `Box`, `Rc`, or `&`) to break the cycle\n  |\n3 |     left: Option<Box<Node>>,\n  |                  ++++    +"
+      }
+    },
+    "box-probe-recursive-size": {
+      "hash": "cf23c1c9d6b2f980",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0072",
+        "primaryLine": 1,
+        "relatedLines": [
+          {
+            "line": 2,
+            "label": "recursive without indirection"
+          }
+        ],
+        "rendered": "error[E0072]: recursive type `List` has infinite size\n --> main.rs:1:1\n  |\n1 | enum List {\n  | ^^^^^^^^^\n2 |     Cons(i32, List),\n  |               ---- recursive without indirection\n  |\nhelp: insert some indirection (e.g., a `Box`, `Rc`, or `&`) to break the cycle\n  |\n2 |     Cons(i32, Box<List>),\n  |               ++++    +"
+      }
+    },
+    "box-trace-prepend": {
+      "hash": "c8e1597250c73c0c",
+      "facts": {
+        "kind": "trace",
+        "stdout": "Nil\n3 -> 2 -> 1 -> Nil"
+      }
+    },
+    "box-trace-sizes": {
+      "hash": "fb8a725eca0b733f",
+      "facts": {
+        "kind": "trace",
+        "stdout": "1000\n8\n8\n16"
+      }
+    },
     "cap-compile-move-then-use": {
       "hash": "146fec50fa2ea1f3",
       "facts": {
@@ -473,6 +530,96 @@
       "facts": {
         "kind": "trace",
         "stdout": "inside: 1\ninside: 2\noutside: 0"
+      }
+    },
+    "cell-cli-held-across-call": {
+      "hash": "cf6b5bdcea7f9a13",
+      "facts": {
+        "kind": "cli",
+        "stdout": "added start\nhad 1",
+        "stderr": "\nthread 'main' panicked at src/main.rs:9:20:\nRefCell already borrowed\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
+        "stderrKind": "panic",
+        "exit": 101
+      }
+    },
+    "cell-compile-shared-ref-mutation": {
+      "hash": "b8d6d1b8968ef947",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "2"
+      }
+    },
+    "cell-fix-mock-recorder": {
+      "hash": "9487d2cf43b8e948",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0596]: cannot borrow `self.seen` as mutable, as it is behind a `&` reference\n  --> src/lib.rs:36:13\n   |\n36 |             self.seen.push(text.to_string());\n   |             ^^^^^^^^^ `self` is a `&` reference, so it cannot be borrowed as mutable\n   |\nhelp: consider changing this to be a mutable reference in the `impl` method and the `trait` definition\n   |\n 2 ~     fn notify(&mut self, text: &str);\n 3 | }\n...\n34 |     impl Notifier for Recorder {\n35 ~         fn notify(&mut self, text: &str) {\n   |",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::quiet_below_ninety_percent"
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::warns_then_reports_over"
+          }
+        ]
+      }
+    },
+    "cell-panic-transfer": {
+      "hash": "3e14d77561a90013",
+      "facts": {
+        "kind": "panic",
+        "cases": {
+          "a-to-b": {
+            "panics": false,
+            "stdout": "70 80 2"
+          },
+          "b-to-a": {
+            "panics": false,
+            "stdout": "130 20 2"
+          },
+          "a-to-a": {
+            "panics": true,
+            "stdout": "",
+            "message": "RefCell already borrowed"
+          },
+          "a-to-alias": {
+            "panics": true,
+            "stdout": "",
+            "message": "RefCell already borrowed"
+          },
+          "alias-to-b": {
+            "panics": false,
+            "stdout": "70 80 2"
+          }
+        }
+      }
+    },
+    "cell-probe-double-borrow-mut": {
+      "hash": "59977236dc5c746e",
+      "facts": {
+        "kind": "cli",
+        "stdout": "pushed a",
+        "stderr": "\nthread 'main' panicked at src/main.rs:10:26:\nRefCell already borrowed\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
+        "stderrKind": "panic",
+        "exit": 101
+      }
+    },
+    "cell-trace-scoped-borrows": {
+      "hash": "3cd12f93dfe231f3",
+      "facts": {
+        "kind": "trace",
+        "stdout": "[1, 2, 3]\ntrue\nfalse\ntrue"
+      }
+    },
+    "cell-trace-shared-stock": {
+      "hash": "fc55151ab70761a3",
+      "facts": {
+        "kind": "trace",
+        "stdout": "kim true\nlee false\nlee true\nleft 0 owners 3"
       }
     },
     "cfg-cli-off-by-one": {
@@ -743,6 +890,62 @@
         "rendered": "error[E0601]: `main` function not found in crate `main`\n --> main.rs:7:2\n  |\n7 | }\n  |  ^ consider adding a `main` function to `main.rs`"
       }
     },
+    "deref-compile-box-string-coercion": {
+      "hash": "9811e85fcfe6ca2e",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "5\nHELLO\nHELLO\n5"
+      }
+    },
+    "deref-compile-mybox-no-deref": {
+      "hash": "47d8a7613869518d",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0614",
+        "primaryLine": 14,
+        "relatedLines": [],
+        "rendered": "error[E0614]: type `MyBox<{integer}>` cannot be dereferenced\n  --> main.rs:14:19\n   |\n14 |     assert_eq!(5, *y);\n   |                   ^^ can't be dereferenced"
+      }
+    },
+    "deref-compile-shared-to-mut": {
+      "hash": "5280a28768bf2de4",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 10,
+        "relatedLines": [],
+        "rendered": "error[E0308]: mismatched types\n  --> main.rs:10:14\n   |\n10 |     add_mark(&fixed);\n   |     -------- ^^^^^^ types differ in mutability\n   |     |\n   |     arguments to this function are incorrect\n   |\n   = note: expected mutable reference `&mut String`\n                      found reference `&Box<String>`\nnote: function defined here\n  --> main.rs:1:4\n   |\n 1 | fn add_mark(text: &mut String) {\n   |    ^^^^^^^^ -----------------"
+      }
+    },
+    "deref-fix-implement-deref": {
+      "hash": "c575cebe58a23541",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0308]: mismatched types\n  --> main.rs:15:11\n   |\n15 |     hello(&m);\n   |     ----- ^^ expected `&str`, found `&MyBox<String>`\n   |     |\n   |     arguments to this function are incorrect\n   |\n   = note: expected reference `&str`\n              found reference `&MyBox<String>`\nnote: function defined here\n  --> main.rs:9:4\n   |\n 9 | fn hello(name: &str) {\n   |    ^^^^^ ----------"
+      }
+    },
+    "deref-probe-compare-ref": {
+      "hash": "970244cfd590a740",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 6,
+        "relatedLines": [],
+        "rendered": "error[E0277]: can't compare `{integer}` with `&{integer}`\n --> main.rs:6:5\n  |\n6 |     assert_eq!(5, y);\n  |     ^^^^^^^^^^^^^^^^ no implementation for `{integer} == &{integer}`\n  |\n  = help: the trait `PartialEq<&{integer}>` is not implemented for `{integer}`\n  = help: the following other types implement trait `PartialEq<Rhs>`:\n            f128\n            f16\n            f32\n            f64\n            i128\n            i16\n            i32\n            i64\n          and 8 others"
+      }
+    },
+    "deref-trace-deref-calls": {
+      "hash": "5a63fa7e1e0a6056",
+      "facts": {
+        "kind": "trace",
+        "stdout": "deref\nHello, Rust!\nderef\n4\nderef\n6\nRust"
+      }
+    },
     "derive-compile-clone-not-copy": {
       "hash": "5aa7494327ad89dc",
       "facts": {
@@ -970,6 +1173,72 @@
           }
         ],
         "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/pricing-<hash>)\n\nrunning 1 test\ntest tests::last_digit_of_1234 ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n   Doc-tests pricing\n\nrunning 3 tests\ntest src/lib.rs - last_digit (line 24) ... FAILED\ntest src/lib.rs - round_down (line 3) ... ok\ntest src/lib.rs - round_up (line 12) ... FAILED\n\nfailures:\n\n---- src/lib.rs - last_digit (line 24) stdout ----\nerror[E0603]: function `last_digit` is private\n  --> src/lib.rs:26:21\n   |\n26 | assert_eq!(pricing::last_digit(1234), 4);\n   |                     ^^^^^^^^^^ private function\n   |\nnote: the function `last_digit` is defined here\n  --> src/lib.rs:27:1\n   |\n27 | fn last_digit(price: u32) -> u32 {\n   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nerror: aborting due to 1 previous error\n\nFor more information about this error, try `rustc --explain E0603`.\nCouldn't compile the test.\n---- src/lib.rs - round_up (line 12) stdout ----\nerror[E0425]: cannot find function `round_up` in this scope\n  --> src/lib.rs:13:12\n   |\n13 | assert_eq!(round_up(1234), 1240);\n   |            ^^^^^^^^ not found in this scope\n\nerror: aborting due to 1 previous error\n\nFor more information about this error, try `rustc --explain E0425`.\nCouldn't compile the test.\n\nfailures:\n    src/lib.rs - last_digit (line 24)\n    src/lib.rs - round_up (line 12)\n\ntest result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nall doctests ran in 0.00s; merged doctests compilation took 0.00s\nerror: doctest failed, to rerun pass `--doc`"
+      }
+    },
+    "drop-compile-explicit-call": {
+      "hash": "80f6a0fdb376f3c0",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0040",
+        "primaryLine": 12,
+        "relatedLines": [],
+        "rendered": "error[E0040]: explicit use of destructor method\n  --> main.rs:12:7\n   |\n12 |     c.drop();\n   |       ^^^^ explicit destructor calls not allowed\n   |\nhelp: consider using `drop` function\n   |\n12 -     c.drop();\n12 +     drop(c);\n   |"
+      }
+    },
+    "drop-compile-use-after-drop": {
+      "hash": "a4b0427aafa2f3ba",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 12,
+        "relatedLines": [
+          {
+            "line": 11,
+            "label": "value moved here"
+          },
+          {
+            "line": 10,
+            "label": "move occurs because `c` has type `Guard`, which does not implement the `Copy` trait"
+          }
+        ],
+        "rendered": "error[E0382]: borrow of moved value: `c`\n  --> main.rs:12:20\n   |\n10 |     let c = Guard(\"c\");\n   |         - move occurs because `c` has type `Guard`, which does not implement the `Copy` trait\n11 |     drop(c);\n   |          - value moved here\n12 |     println!(\"{}\", c.0);\n   |                    ^^^ value borrowed here after move\n   |\nnote: if `Guard` implemented `Clone`, you could clone the value\n  --> main.rs:1:1\n   |\n 1 | struct Guard(&'static str);\n   | ^^^^^^^^^^^^ consider implementing `Clone` for this type\n...\n11 |     drop(c);\n   |          - you could clone this value"
+      }
+    },
+    "drop-fix-release-early": {
+      "hash": "347dc94d109c8ce9",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "$ cargo run\nlock acquired\nwrite total = 42\nsend the slow report\nlock released\n(exit code 0)"
+      }
+    },
+    "drop-probe-reverse-order": {
+      "hash": "2f44026debb4a580",
+      "facts": {
+        "kind": "trace",
+        "stdout": "end of main\ndrop b\ndrop a"
+      }
+    },
+    "drop-trace-early-drop": {
+      "hash": "0789921030fb1658",
+      "facts": {
+        "kind": "trace",
+        "stdout": "start\ndrop a\nmiddle\nend\ndrop c\ndrop b"
+      }
+    },
+    "drop-trace-moves-and-scopes": {
+      "hash": "418ceb6e9a2b17ab",
+      "facts": {
+        "kind": "trace",
+        "stdout": "inner\ndrop y\nconsume x\ndrop x\nend\ndrop v1\ndrop v2"
+      }
+    },
+    "drop-trace-underscore": {
+      "hash": "d671b16897aa97d0",
+      "facts": {
+        "kind": "trace",
+        "stdout": "drop one\nafter one\nafter two\ndrop three\nafter three\ndrop two"
       }
     },
     "enum-compile-arm-types": {
@@ -3774,6 +4043,76 @@
         "stdout": "true false false\n10 980"
       }
     },
+    "rc-compile-mutate-through-rc": {
+      "hash": "f30624a2567cf957",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0596",
+        "primaryLine": 7,
+        "relatedLines": [],
+        "rendered": "error[E0596]: cannot borrow data in an `Rc` as mutable\n --> main.rs:7:5\n  |\n7 |     scores.push(4);\n  |     ^^^^^^ cannot borrow as mutable\n  |\n  = help: trait `DerefMut` is required to modify through a dereference, but it is not implemented for `Rc<Vec<i32>>`"
+      }
+    },
+    "rc-compile-thread": {
+      "hash": "9105a288ad50b9e3",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 8,
+        "relatedLines": [],
+        "rendered": "error[E0277]: `Rc<i32>` cannot be sent between threads safely\n   --> main.rs:8:32\n    |\n  8 |       let handle = thread::spawn(move || {\n    |                    ------------- ^------\n    |                    |             |\n    |  __________________|_____________within this `{closure@main.rs:8:32: 8:39}`\n    | |                  |\n    | |                  required by a bound introduced by this call\n  9 | |         println!(\"thread: {for_thread}\");\n 10 | |     });\n    | |_____^ `Rc<i32>` cannot be sent between threads safely\n    |\n    = help: within `{closure@main.rs:8:32: 8:39}`, the trait `Send` is not implemented for `Rc<i32>`\nnote: required because it's used within this closure\n   --> main.rs:8:32\n    |\n  8 |     let handle = thread::spawn(move || {\n    |                                ^^^^^^^\nnote: required by a bound in `spawn`\n   --> <rust-src>/library/std/src/thread/functions.rs:128:8\n    |\n125 | pub fn spawn<F, T>(f: F) -> JoinHandle<T>\n    |        ----- required by a bound in this function\n...\n128 |     F: Send + 'static,\n    |        ^^^^ required by this bound in `spawn`"
+      }
+    },
+    "rc-fix-shared-customer": {
+      "hash": "0c0b1097e379a5bd",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0382]: use of moved value: `customer`\n  --> main.rs:14:33\n   |\n11 |     let customer = Customer { name: String::from(\"Kim\") };\n   |         -------- move occurs because `customer` has type `Customer`, which does not implement the `Copy` trait\n12 |\n13 |     let first = Order { id: 1, customer };\n   |                                -------- value moved here\n14 |     let second = Order { id: 2, customer };\n   |                                 ^^^^^^^^ value used here after move\n   |\nnote: if `Customer` implemented `Clone`, you could clone the value\n  --> main.rs:1:1\n   |\n 1 | struct Customer {\n   | ^^^^^^^^^^^^^^^ consider implementing `Clone` for this type\n...\n13 |     let first = Order { id: 1, customer };\n   |                                -------- you could clone this value"
+      }
+    },
+    "rc-probe-two-owners-box": {
+      "hash": "e8de5d715eefe169",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 11,
+        "relatedLines": [
+          {
+            "line": 10,
+            "label": "value moved here"
+          },
+          {
+            "line": 9,
+            "label": "move occurs because `a` has type `List`, which does not implement the `Copy` trait"
+          }
+        ],
+        "rendered": "error[E0382]: use of moved value: `a`\n  --> main.rs:11:31\n   |\n 9 |     let a = Cons(5, Box::new(Cons(10, Box::new(Nil))));\n   |         - move occurs because `a` has type `List`, which does not implement the `Copy` trait\n10 |     let _b = Cons(3, Box::new(a));\n   |                               - value moved here\n11 |     let _c = Cons(4, Box::new(a));\n   |                               ^ value used here after move\n   |\nnote: if `List` implemented `Clone`, you could clone the value\n  --> main.rs:1:1\n   |\n 1 | enum List {\n   | ^^^^^^^^^ consider implementing `Clone` for this type\n...\n10 |     let _b = Cons(3, Box::new(a));\n   |                               - you could clone this value"
+      }
+    },
+    "rc-trace-last-owner": {
+      "hash": "ec3522c591b8457e",
+      "facts": {
+        "kind": "trace",
+        "stdout": "after drop(a)\ninner\nend\ndrop config"
+      }
+    },
+    "rc-trace-strong-count": {
+      "hash": "e9fca72fa1a443e5",
+      "facts": {
+        "kind": "trace",
+        "stdout": "1\n2\n3\n2\n1\nshared"
+      }
+    },
+    "rc-trace-which-clone": {
+      "hash": "8711038e48404f6e",
+      "facts": {
+        "kind": "trace",
+        "stdout": "true\ntrue\nfalse\ntrue\n3 1"
+      }
+    },
     "rel-cli-debug-assert": {
       "hash": "59f0f374f49c233f",
       "facts": {
@@ -4204,6 +4543,36 @@
         "stderr": "",
         "stderrKind": "none",
         "exit": 0
+      }
+    },
+    "slab-compare-parent-link": {
+      "hash": "13db4b7dc58f79e1",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "slab-compare-shared-inventory": {
+      "hash": "afe6fd266ee71fff",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "slab-design-outline-node": {
+      "hash": "3e9ef805ce4320ed",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "slab-design-shared-config": {
+      "hash": "fbf278eadbc892c4",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "slab-review-folder-tree": {
+      "hash": "c53083f41f03dfbd",
+      "facts": {
+        "kind": "review"
       }
     },
     "slices-compile-clear": {
@@ -5320,6 +5689,52 @@
         "primaryFile": "src/main.rs",
         "relatedLines": [],
         "rendered": "error[E0603]: function `fee` is private\n --> src/main.rs:5:29\n  |\n5 |     println!(\"{}\", account::fee(balance));\n  |                             ^^^ private function\n  |\nnote: the function `fee` is defined here\n --> src/account.rs:5:1\n  |\n5 | fn fee(amount: u32) -> u32 {\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^"
+      }
+    },
+    "weak-compile-field-through-weak": {
+      "hash": "f5c502d2b5dd14cb",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0609",
+        "primaryLine": 12,
+        "relatedLines": [],
+        "rendered": "error[E0609]: no field `name` on type `std::rc::Weak<Owner>`\n  --> main.rs:12:25\n   |\n12 |     println!(\"{}\", weak.name);\n   |                         ^^^^ unknown field"
+      }
+    },
+    "weak-fix-parent-link": {
+      "hash": "d9e0ad37d92cdd4a",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "$ cargo run\nleaf's parent: none\nleaf's parent: branch\nchildren of branch: 1\nend of main\n(exit code 0)"
+      }
+    },
+    "weak-probe-cycle-leak": {
+      "hash": "d5a52839d48e9d91",
+      "facts": {
+        "kind": "trace",
+        "stdout": "a 2 b 1\na 2 b 2\nend of main"
+      }
+    },
+    "weak-trace-break-cycle": {
+      "hash": "2ba18700f5615037",
+      "facts": {
+        "kind": "trace",
+        "stdout": "a 2 b 2\na 2 b 1\nend of main\ndrop b\ndrop a"
+      }
+    },
+    "weak-trace-tree-counts": {
+      "hash": "5f8a525613c1820d",
+      "facts": {
+        "kind": "trace",
+        "stdout": "leaf: strong 1 weak 0\nbranch: strong 1 weak 1\nleaf: strong 2 weak 0\nchildren 1\nparent alive true\nparent alive false\nleaf: strong 1 weak 0"
+      }
+    },
+    "weak-trace-upgrade": {
+      "hash": "ede4ce92be7afbad",
+      "facts": {
+        "kind": "trace",
+        "stdout": "Some(\"data\")\n1 1\n2\nSome(\"data\")\nNone"
       }
     },
     "ws-cli-relative-path": {

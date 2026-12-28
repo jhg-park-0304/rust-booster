@@ -1,0 +1,92 @@
+id: drop-compile-explicit-call
+kind: compile
+title:
+  ko: drop을 직접 부르기
+  en: Calling drop yourself
+prompt:
+  ko: |-
+    `c`를 `main`이 끝나기 전에 정리하고 싶어서 12번 줄에서 `drop` method를 불렀습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    To clean `c` up before `main` ends, line 12 calls the `drop` method. Does this code compile? If not, pick the line rustc points at.
+code: |
+  struct Guard(&'static str);
+
+  impl Drop for Guard {
+      fn drop(&mut self) {
+          println!("drop {}", self.0);
+      }
+  }
+
+  fn main() {
+      let c = Guard("c");
+      println!("made c");
+      c.drop();
+      println!("end of main");
+  }
+expect:
+  compiles: false
+  error: E0040
+  line: 12
+explain:
+  ko: |-
+    컴파일되지 않습니다. 12번 줄에서 `E0040`입니다.
+
+    ```text
+    error[E0040]: explicit use of destructor method
+      --> src/main.rs:12:7
+       |
+    12 |     c.drop();
+       |       ^^^^ explicit destructor calls not allowed
+       |
+    help: consider using `drop` function
+       |
+    12 -     c.drop();
+    12 +     drop(c);
+    ```
+
+    `Drop::drop`은 4번 줄에 분명히 정의되어 있는 method인데도 부를 수 없습니다. Rust가 이것만 따로 막습니다.
+
+    이유는 `drop`의 signature에 있습니다. `fn drop(&mut self)`는 값을 **빌릴 뿐**입니다. `c.drop()`이 허용된다면 호출이 끝난 뒤에도 `c`는 여전히 `main`의 변수이고, `main`이 끝날 때 Rust가 `drop`을 한 번 더 부릅니다.
+
+    | | `c.drop()`이 허용된다면 | `drop(c)` |
+    |---|---|---|
+    | 받는 방식 | `&mut self`. 빌린다 | `c` 자체. 옮긴다 |
+    | 호출 뒤에 `c` | 그대로 있다 | 옮겨져서 없다 |
+    | scope가 끝날 때 | `drop`이 **또** 불린다 | 불릴 것이 없다 |
+
+    정리가 두 번 일어나면 `Box`는 같은 heap 메모리를 두 번 해제하게 됩니다. double free입니다.
+
+    rustc가 제안하는 `drop(c)`는 method가 아니라 표준 library의 함수 `std::mem::drop`입니다. prelude에 있어서 `use` 없이 쓸 수 있습니다. 이 함수는 값을 받아서 아무것도 하지 않습니다. 값의 ownership이 함수 안으로 옮겨졌고, 함수가 끝나면서 그 값이 scope를 벗어나므로 보통의 규칙대로 한 번 정리됩니다.
+
+    이름이 같아서 헷갈리지만 둘은 다릅니다. `Drop::drop`은 **정리할 때 실행할 코드**이고, `std::mem::drop`은 **지금 정리하라는 요청**입니다.
+  en: |-
+    It does not compile: `E0040` on line 12.
+
+    ```text
+    error[E0040]: explicit use of destructor method
+      --> src/main.rs:12:7
+       |
+    12 |     c.drop();
+       |       ^^^^ explicit destructor calls not allowed
+       |
+    help: consider using `drop` function
+       |
+    12 -     c.drop();
+    12 +     drop(c);
+    ```
+
+    `Drop::drop` is a method plainly defined on line 4, and yet it cannot be called. Rust blocks this one specifically.
+
+    The reason is in the signature of `drop`. `fn drop(&mut self)` **only borrows** the value. If `c.drop()` were allowed, `c` would still be a variable of `main` after the call, and Rust would call `drop` once more when `main` ends.
+
+    | | If `c.drop()` were allowed | `drop(c)` |
+    |---|---|---|
+    | How the value is taken | `&mut self`. Borrowed | `c` itself. Moved |
+    | `c` after the call | still there | moved away |
+    | At the end of the scope | `drop` is called **again** | nothing left to call it on |
+
+    If cleanup happened twice, a `Box` would free the same heap memory twice. That is a double free.
+
+    The `drop(c)` rustc suggests is not a method. It is the standard library function `std::mem::drop`, which is in the prelude and needs no `use`. This function takes a value and does nothing. Ownership of the value has moved into the function, and the value goes out of scope as the function ends, so it is cleaned up once, by the ordinary rule.
+
+    The shared name is confusing, but the two are different. `Drop::drop` is **the code to run on cleanup**, and `std::mem::drop` is **a request to clean up now.**

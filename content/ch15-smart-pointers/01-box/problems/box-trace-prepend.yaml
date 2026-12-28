@@ -1,0 +1,101 @@
+id: box-trace-prepend
+kind: trace
+title:
+  ko: loop로 list 만들기
+  en: Building a list in a loop
+prompt:
+  ko: |-
+    `list`는 `Nil`로 시작하고, loop가 1, 2, 3을 차례로 넣습니다. `show`는 list를 앞에서부터 출력합니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    `list` starts as `Nil`, and the loop puts in 1, 2 and 3 in turn. `show` prints a list from the front. Write this program's output.
+notes:
+  ko: |-
+    - `print!`는 줄을 바꾸지 않고 출력합니다. `println!`은 출력한 뒤 줄을 바꿉니다.
+    - `1..=3`은 1, 2, 3입니다.
+  en: |-
+    - `print!` prints without a line break. `println!` prints and then breaks the line.
+    - `1..=3` is 1, 2, 3.
+code: |
+  enum List {
+      Cons(i32, Box<List>),
+      Nil,
+  }
+
+  use List::{Cons, Nil};
+
+  fn show(list: &List) {
+      match list {
+          Cons(value, rest) => {
+              print!("{value} -> ");
+              show(rest);
+          }
+          Nil => println!("Nil"),
+      }
+  }
+
+  fn main() {
+      let mut list = Nil;
+      show(&list);
+
+      for n in 1..=3 {
+          list = Cons(n, Box::new(list));
+      }
+      show(&list);
+  }
+expect:
+  stdout: |
+    Nil
+    3 -> 2 -> 1 -> Nil
+explain:
+  ko: |-
+    ```text
+    Nil
+    3 -> 2 -> 1 -> Nil
+    ```
+
+    넣은 순서는 1, 2, 3인데 출력은 3, 2, 1입니다. 23번 줄이 새 원소를 **맨 앞에** 붙이기 때문입니다.
+
+    ```rust
+    list = Cons(n, Box::new(list));
+    ```
+
+    오른쪽에서 `Box::new(list)`가 지금까지의 list 전체를 heap으로 옮기고, 새 `Cons`가 그 `Box`를 소유합니다. 그 새 `Cons`가 다시 `list`에 들어갑니다.
+
+    | `n` | 23번 줄 뒤의 `list` |
+    |---|---|
+    | (시작) | `Nil` |
+    | 1 | `Cons(1, Box(Nil))` |
+    | 2 | `Cons(2, Box(Cons(1, Box(Nil))))` |
+    | 3 | `Cons(3, Box(Cons(2, Box(Cons(1, Box(Nil))))))` |
+
+    한 줄 안에서 `list`를 옮기고 같은 변수에 새 값을 넣는 것은 문제가 없습니다. 오른쪽이 먼저 계산되면서 `list`가 비고, 대입이 그 자리를 다시 채웁니다. 원소는 복사되지 않습니다. 매번 움직이는 것은 이전 list의 머리 하나입니다.
+
+    `show` 안의 12번 줄도 볼 만합니다. `rest`의 타입은 `&Box<List>`인데 `show`는 `&List`를 받습니다. 그래도 컴파일됩니다. `Box`는 안쪽 값의 reference로 자동으로 바뀌기 때문이고, 그 규칙이 다음 단원의 주제입니다.
+
+    owner의 사슬도 읽어 둘 만합니다. `main`의 `list`가 첫 `Cons`를 소유하고, 그 `Cons`의 `Box`가 다음 `Cons`를 소유하고, 그렇게 `Nil`까지 이어집니다. `main`이 끝나 `list`가 사라지면 사슬 전체가 차례로 해제됩니다. 원소마다 owner가 정확히 하나씩 있습니다.
+  en: |-
+    ```text
+    Nil
+    3 -> 2 -> 1 -> Nil
+    ```
+
+    The numbers went in as 1, 2, 3 and come out as 3, 2, 1, because line 23 attaches each new element **at the front.**
+
+    ```rust
+    list = Cons(n, Box::new(list));
+    ```
+
+    On the right, `Box::new(list)` moves the whole list so far onto the heap, and the new `Cons` owns that `Box`. The new `Cons` then goes back into `list`.
+
+    | `n` | `list` after line 23 |
+    |---|---|
+    | (start) | `Nil` |
+    | 1 | `Cons(1, Box(Nil))` |
+    | 2 | `Cons(2, Box(Cons(1, Box(Nil))))` |
+    | 3 | `Cons(3, Box(Cons(2, Box(Cons(1, Box(Nil))))))` |
+
+    Moving `list` and putting a new value into the same variable within one line is fine. The right side is evaluated first, which empties `list`, and the assignment fills it again. No element is copied. What moves each time is the single head of the previous list.
+
+    Line 12 inside `show` is worth a look too. `rest` has the type `&Box<List>` while `show` takes a `&List`, and it compiles all the same. A `Box` turns into a reference to the value inside automatically, and that rule is the subject of the next lesson.
+
+    The chain of owners is worth reading as well. `list` in `main` owns the first `Cons`, the `Box` in that `Cons` owns the next `Cons`, and so on down to `Nil`. When `main` ends and `list` goes away, the whole chain is freed in turn. Every element has exactly one owner.

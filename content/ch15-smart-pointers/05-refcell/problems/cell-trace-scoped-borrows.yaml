@@ -1,0 +1,105 @@
+id: cell-trace-scoped-borrows
+kind: trace
+title:
+  ko: guard가 살아 있는 동안
+  en: While a guard is alive
+prompt:
+  ko: |-
+    `try_borrow()`와 `try_borrow_mut()`는 panic하는 대신 `Result`를 돌려줍니다. 빌릴 수 있으면 `Ok`, 없으면 `Err`입니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    `try_borrow()` and `try_borrow_mut()` return a `Result` in place of panicking: `Ok` if the borrow is possible, `Err` if not. Write this program's output.
+code: |
+  use std::cell::RefCell;
+
+  fn main() {
+      let items = RefCell::new(vec![1]);
+
+      items.borrow_mut().push(2);
+      items.borrow_mut().push(3);
+      println!("{:?}", items.borrow());
+
+      let reader = items.borrow();
+      println!("{}", items.try_borrow().is_ok());
+      println!("{}", items.try_borrow_mut().is_ok());
+      drop(reader);
+      println!("{}", items.try_borrow_mut().is_ok());
+  }
+expect:
+  stdout: |
+    [1, 2, 3]
+    true
+    false
+    true
+explain:
+  ko: |-
+    ```text
+    [1, 2, 3]
+    true
+    false
+    true
+    ```
+
+    | 줄 | 살아 있는 guard | 일어나는 일 | 출력 |
+    |---|---|---|---|
+    | 6 | | `RefMut`를 얻고, push하고, 문장 끝에서 돌려준다 | |
+    | 7 | | 같다. 6번 줄의 guard는 이미 사라졌다 | |
+    | 8 | | `Ref`를 얻어 출력하고 돌려준다 | `[1, 2, 3]` |
+    | 10 | reader | `Ref`를 변수에 담는다 | |
+    | 11 | reader | 읽는 쪽을 하나 더: 된다 | `true` |
+    | 12 | reader | 쓰는 쪽: 읽는 쪽이 있어서 안 된다 | `false` |
+    | 13 | | `drop(reader)` | |
+    | 14 | | 쓰는 쪽: 된다 | `true` |
+
+    **6번, 7번 줄이 panic하지 않는 이유.** `items.borrow_mut()`가 돌려준 `RefMut`는 변수에 담기지 않은 임시 값입니다. 임시 값은 그 문장이 끝날 때 사라집니다. 그래서 7번 줄이 시작될 때는 아무도 빌리고 있지 않습니다.
+
+    **10번 줄부터는 다릅니다.** `let reader = ...`로 guard를 변수에 담으면 그 변수가 사라질 때까지 빌린 상태입니다. 15.3에서 본 대로, 변수는 scope의 끝이나 `drop`에서 사라집니다.
+
+    **규칙은 4장과 같습니다.**
+
+    | 이미 있는 것 | `borrow()` | `borrow_mut()` |
+    |---|---|---|
+    | 없음 | 된다 | 된다 |
+    | `Ref` 하나 이상 | 된다 | 안 된다 |
+    | `RefMut` 하나 | 안 된다 | 안 된다 |
+
+    11번 줄과 12번 줄에서 `try_`가 붙지 않은 `borrow_mut()`를 썼다면 12번 줄에서 panic했을 것입니다.
+
+    리뷰에서 쓰는 독법은 이것입니다. **`borrow()`나 `borrow_mut()`의 결과가 `let`으로 변수에 담기는가, 한 문장 안에서 쓰이고 끝나는가.** 한 문장 안에서 끝나면 겹칠 일이 거의 없습니다. 변수에 담기면 그 변수의 scope 전체를 보고, 그 사이에 같은 `RefCell`을 빌리는 코드가 있는지 찾습니다. 직접 쓴 코드만이 아니라 그 사이에 부르는 함수 안도 포함입니다.
+
+    14번 줄의 `try_borrow_mut()`가 돌려준 `RefMut`는 `is_ok()`가 끝나면 사라지므로, 그 뒤에 남는 것은 없습니다.
+  en: |-
+    ```text
+    [1, 2, 3]
+    true
+    false
+    true
+    ```
+
+    | Line | Guards alive | What happens | Printed |
+    |---|---|---|---|
+    | 6 | | gets a `RefMut`, pushes, gives it back at the end of the statement | |
+    | 7 | | the same. The guard from line 6 is already gone | |
+    | 8 | | gets a `Ref`, prints, gives it back | `[1, 2, 3]` |
+    | 10 | reader | a `Ref` is put in a variable | |
+    | 11 | reader | one more reader: allowed | `true` |
+    | 12 | reader | a writer: not allowed, there is a reader | `false` |
+    | 13 | | `drop(reader)` | |
+    | 14 | | a writer: allowed | `true` |
+
+    **Why lines 6 and 7 do not panic.** The `RefMut` returned by `items.borrow_mut()` is a temporary that is not put in a variable. A temporary goes away when its statement ends. So when line 7 starts, nobody is borrowing.
+
+    **From line 10 it is different.** Putting the guard in a variable with `let reader = ...` keeps the borrow until that variable goes away. As 15.3 showed, a variable goes away at the end of its scope or at a `drop`.
+
+    **The rule is the one from chapter 4.**
+
+    | Already out | `borrow()` | `borrow_mut()` |
+    |---|---|---|
+    | nothing | allowed | allowed |
+    | one or more `Ref` | allowed | not allowed |
+    | one `RefMut` | not allowed | not allowed |
+
+    Had lines 11 and 12 used `borrow_mut()` without the `try_`, line 12 would have panicked.
+
+    This is the way to read it in review. **Is the result of `borrow()` or `borrow_mut()` put in a variable with `let`, or used within one statement and finished?** If it finishes within one statement, there is hardly ever an overlap. If it goes in a variable, look at the whole scope of that variable and search it for code that borrows the same `RefCell`. That includes not only the code written there but the inside of any function called in between.
+
+    The `RefMut` returned by `try_borrow_mut()` on line 14 goes away when `is_ok()` finishes, so nothing is left after it.

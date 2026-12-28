@@ -1,0 +1,14 @@
+id: ch15-box
+title:
+  ko: Box로 heap에 두기
+  en: Putting a value on the heap with Box
+book:
+  section: "15.1"
+  url: https://doc.rust-lang.org/book/ch15-01-box.html
+probes:
+  - box-probe-recursive-size
+problems:
+  - box-trace-sizes
+  - box-compile-moved-box
+  - box-trace-prepend
+  - box-fix-tree

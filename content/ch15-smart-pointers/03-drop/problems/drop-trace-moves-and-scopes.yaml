@@ -1,0 +1,107 @@
+id: drop-trace-moves-and-scopes
+kind: trace
+title:
+  ko: block, 함수, Vec 안의 값
+  en: Values in a block, a function and a Vec
+prompt:
+  ko: |-
+    `Guard`가 네 곳에서 만들어집니다. `x`는 함수 `consume`으로 옮겨지고, `_y`는 안쪽 block 안에 있고, 나머지 둘은 `Vec`에 들어갑니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    A `Guard` is made in four places. `x` is moved into the function `consume`, `_y` is inside an inner block, and the other two go into a `Vec`. Write this program's output.
+code: |
+  struct Guard(&'static str);
+
+  impl Drop for Guard {
+      fn drop(&mut self) {
+          println!("drop {}", self.0);
+      }
+  }
+
+  fn consume(guard: Guard) {
+      println!("consume {}", guard.0);
+  }
+
+  fn main() {
+      let x = Guard("x");
+      {
+          let _y = Guard("y");
+          println!("inner");
+      }
+      consume(x);
+      let _list = vec![Guard("v1"), Guard("v2")];
+      println!("end");
+  }
+expect:
+  stdout: |
+    inner
+    drop y
+    consume x
+    drop x
+    end
+    drop v1
+    drop v2
+explain:
+  ko: |-
+    ```text
+    inner
+    drop y
+    consume x
+    drop x
+    end
+    drop v1
+    drop v2
+    ```
+
+    값마다 "owner가 누구이고, 그 owner가 어디서 사라지는가"를 따라갑니다.
+
+    | 값 | owner | 사라지는 곳 | 출력 순서 |
+    |---|---|---|---|
+    | y | 안쪽 block의 `_y` | 18번 줄의 `}` | `inner` 다음 |
+    | x | `main`의 `x`였다가, `consume`의 `guard` | 11번 줄, `consume`의 `}` | `consume x` 다음 |
+    | v1, v2 | `_list`의 `Vec` | 22번 줄, `main`의 `}` | `end` 다음 |
+
+    **안쪽 block.** `_y`는 block 안에서 선언되었으므로 block이 끝날 때 사라집니다. `main`이 끝날 때까지 기다리지 않습니다. 값을 일찍 정리하는 방법으로 `drop(y)` 대신 block을 쓰는 이유입니다.
+
+    **함수로 옮긴 값.** 19번 줄에서 `x`의 ownership이 `consume`의 parameter `guard`로 옮겨집니다. 이제 `x`를 정리할 책임은 `consume`에 있고, 그 함수가 끝나는 11번 줄에서 정리됩니다. 그래서 `drop x`가 `end`보다 **앞에** 나옵니다. `x`는 `main`에서 가장 먼저 만든 변수인데도 가장 늦게 사라지지 않습니다. 값을 받는 함수를 부르는 것은 `drop`을 부르는 것과 정리 시점에서 같은 효과입니다. `std::mem::drop`이 바로 그렇게 만들어진 함수입니다.
+
+    `consume`이 `&Guard`를 받았다면 `x`는 `main`에 남고, `drop x`는 맨 마지막에 나옵니다. signature의 `&` 하나가 정리 시점을 바꿉니다.
+
+    **`Vec`의 원소.** `Vec`이 사라지면 원소가 **앞에서부터** 차례로 정리됩니다. 변수들이 만든 순서의 반대로 정리되는 것과 방향이 다릅니다. struct의 field도 선언한 순서대로 정리됩니다.
+
+    | 대상 | 정리되는 순서 |
+    |---|---|
+    | 한 scope의 변수들 | 만든 순서의 반대 |
+    | `Vec`, 배열, tuple의 원소 | 앞에서부터 |
+    | struct의 field | 선언한 순서대로 |
+  en: |-
+    ```text
+    inner
+    drop y
+    consume x
+    drop x
+    end
+    drop v1
+    drop v2
+    ```
+
+    For each value, follow "who is the owner, and where does that owner go away?"
+
+    | Value | Owner | Where it goes away | Order in the output |
+    |---|---|---|---|
+    | y | `_y` of the inner block | the `}` on line 18 | after `inner` |
+    | x | `x` in `main`, then `guard` in `consume` | line 11, the `}` of `consume` | after `consume x` |
+    | v1, v2 | the `Vec` in `_list` | line 22, the `}` of `main` | after `end` |
+
+    **The inner block.** `_y` is declared inside the block, so it goes away when the block ends. It does not wait for `main` to end. This is why a block is used in place of `drop(y)` to clean a value up early.
+
+    **A value moved into a function.** On line 19 ownership of `x` moves to `guard`, the parameter of `consume`. Cleaning `x` up is now the job of `consume`, and it happens on line 11, where that function ends. So `drop x` comes **before** `end`. `x` is the first variable made in `main`, and yet it is not the last to go. Calling a function that takes a value has the same effect on the time of cleanup as calling `drop`. `std::mem::drop` is a function made exactly that way.
+
+    Had `consume` taken a `&Guard`, `x` would stay in `main` and `drop x` would come last of all. One `&` in a signature changes the time of cleanup.
+
+    **The elements of a `Vec`.** When a `Vec` goes away, its elements are cleaned up in turn, **first element first.** That is the opposite direction from variables, which go in the reverse of the order they were made. The fields of a struct are also cleaned up in the order they are declared.
+
+    | What | Order of cleanup |
+    |---|---|
+    | the variables of one scope | the reverse of the order they were made |
+    | the elements of a `Vec`, an array or a tuple | first to last |
+    | the fields of a struct | in the order they are declared |

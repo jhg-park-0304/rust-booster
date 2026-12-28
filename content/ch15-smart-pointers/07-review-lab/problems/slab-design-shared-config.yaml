@@ -1,0 +1,150 @@
+id: slab-design-shared-config
+kind: design
+title:
+  ko: 여러 component가 같은 설정을 갖는 방법
+  en: How several components hold the same configuration
+prompt:
+  ko: |-
+    서버가 시작할 때 설정 파일을 읽어 `Config`를 만들고, `Router`, `Limiter`, `Logger` 세 component가 그것을 씁니다. 요구사항은 다음과 같습니다.
+
+    - `Config`는 시작할 때 한 번 만들어지고 **그 뒤로 바뀌지 않는다.**
+    - `Config`는 크다. 규칙이 수천 개 들어 있다. 메모리에 한 벌만 있어야 한다.
+    - 세 component는 `build()` 함수 안에서 만들어져 `main`으로 반환된다. `Config`도 `build()` 안에서 만들어진다. component들은 프로그램이 끝날 때까지 `Config`를 읽는다.
+    - 어느 component도 다른 component가 보는 설정을 바꿀 수 없어야 한다.
+    - 한 thread에서만 쓴다.
+
+    component가 `Config`를 갖는 방법으로 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    At startup a server reads a configuration file into a `Config`, and three components, `Router`, `Limiter` and `Logger`, use it. The requirements are:
+
+    - The `Config` is made once at startup and **never changes after that.**
+    - The `Config` is large. It holds thousands of rules. There must be only one copy in memory.
+    - The three components are made inside a function `build()` and returned to `main`. The `Config` is made inside `build()` too. The components read the `Config` until the program ends.
+    - No component must be able to change the configuration another component sees.
+    - It is used on one thread only.
+
+    Pick the right way for a component to hold the `Config`, and say why.
+options:
+  - id: A
+    title:
+      ko: "`Rc<RefCell<Config>>`를 나눠 갖는다"
+      en: "Share an `Rc<RefCell<Config>>`"
+    code: |
+      struct Router {
+          config: Rc<RefCell<Config>>,
+      }
+  - id: B
+    title:
+      ko: "`Rc<Config>`를 나눠 갖는다"
+      en: "Share an `Rc<Config>`"
+    code: |
+      struct Router {
+          config: Rc<Config>,
+      }
+  - id: C
+    title:
+      ko: "component마다 `Config`를 clone해서 갖는다"
+      en: "Each component holds its own clone of the `Config`"
+    code: |
+      struct Router {
+          config: Config,
+      }
+  - id: D
+    title:
+      ko: "`&'a Config`를 갖는다"
+      en: "Hold a `&'a Config`"
+    code: |
+      struct Router<'a> {
+          config: &'a Config,
+      }
+best: B
+rubric:
+  - id: a-allows-what-is-forbidden
+    point:
+      ko: |-
+        A의 `RefCell`은 필요가 없다. `Config`는 만들어진 뒤 바뀌지 않으므로 interior mutability를 쓸 일이 없다. 오히려 `router.config.borrow_mut()`로 어느 component든 모두가 보는 설정을 바꿀 수 있게 되어, "다른 component가 보는 설정을 바꿀 수 없어야 한다"는 요구사항을 타입이 허용해 버린다. 읽을 때마다 `borrow()`를 써야 하고 실행 중 검사의 비용과 panic 가능성도 따라온다.
+      en: |-
+        The `RefCell` in A is not needed. The `Config` does not change after it is made, so there is no use for interior mutability. Worse, any component can change the configuration everyone sees with `router.config.borrow_mut()`, so the type permits exactly what the requirement "no component must be able to change the configuration another component sees" forbids. Every read needs a `borrow()`, and the cost of the run-time check and the possibility of a panic come along.
+  - id: b-one-copy-read-only
+    point:
+      ko: |-
+        B는 `Config` 한 벌을 세 component가 소유한다. `Rc::clone`은 count만 올리므로 `Config`가 아무리 커도 복사되지 않는다. `Rc<T>`를 통해서는 `&Config`만 얻을 수 있어서 어느 component도 설정을 바꿀 수 없고, 바꾸려는 코드는 `E0596`으로 컴파일되지 않는다. "바뀌지 않는다"와 "바꿀 수 없어야 한다"를 타입이 보증한다.
+      en: |-
+        In B the three components own one copy of the `Config`. `Rc::clone` only raises the count, so the `Config` is not copied however large it is. Through an `Rc<T>` only a `&Config` can be had, so no component can change the configuration, and code that tries does not compile: `E0596`. The type guarantees both "never changes" and "must not be able to change".
+  - id: c-three-copies
+    point:
+      ko: |-
+        C는 component마다 `Config`의 복사본을 갖는다. 동작은 맞고 서로의 설정을 바꿀 수도 없지만, 규칙 수천 개가 메모리에 세 벌 생기고 시작할 때 복사하는 시간이 든다. "메모리에 한 벌만 있어야 한다"를 어긴다.
+      en: |-
+        In C each component holds its own copy of the `Config`. It behaves correctly and the components cannot change each other's configuration, but thousands of rules exist three times in memory, and copying takes time at startup. That breaks "there must be only one copy in memory".
+  - id: d-cannot-leave-build
+    point:
+      ko: |-
+        D는 `Config`를 빌린다. 그런데 `Config`는 `build()` 안에서 만들어지는 지역 값이고, component들은 `build()` 밖으로 반환된다. 지역 값을 빌린 것을 반환하면 `E0515`로 컴파일되지 않는다. D를 쓰려면 `Config`를 `main`이 먼저 만들어 갖고 있도록 구조를 바꾸고, 모든 component 타입에 lifetime parameter를 붙여야 한다. 요구사항에 적힌 구조에서는 성립하지 않는다.
+      en: |-
+        D borrows the `Config`. But the `Config` is a local value made inside `build()`, and the components are returned out of `build()`. Returning something that borrows a local value does not compile: `E0515`. To use D, the structure would have to change so that `main` makes and holds the `Config` first, and every component type would need a lifetime parameter. With the structure the requirements describe, it does not work.
+  - id: arc-when-threads-come
+    core: false
+    point:
+      ko: |-
+        나중에 component를 다른 thread로 넘기게 되면 `Rc<Config>`를 `Arc<Config>`로 바꾼다. `Rc`는 `Send`가 아니어서 그날 컴파일 에러로 알게 되므로, 지금 미리 `Arc`로 할 이유는 없다.
+      en: |-
+        If the components are later handed to other threads, `Rc<Config>` is changed to `Arc<Config>`. `Rc` is not `Send`, so a compile error will say so that day, and there is no reason to use `Arc` ahead of time now.
+  - id: start-from-the-least
+    core: false
+    point:
+      ko: |-
+        고르는 순서는 가장 적게 내주는 것부터다. `&T`로 되는가, 안 되면 `Rc<T>`로 되는가, 정말 바꿔야 할 때만 `Rc<RefCell<T>>`다. 한 단계 올라갈 때마다 컴파일러의 보증을 하나씩 내준다.
+      en: |-
+        The order of choosing is from what gives away the least: does `&T` do, and if not does `Rc<T>` do, and `Rc<RefCell<T>>` only when changes are really needed. Each step up gives away one more of the compiler's guarantees.
+explain:
+  ko: |-
+    **B가 맞습니다.**
+
+    | | 한 벌만 있는가 | 바꿀 수 없는가 | `build()`에서 반환할 수 있는가 |
+    |---|---|---|---|
+    | A `Rc<RefCell<Config>>` | 그렇다 | **아니다.** 누구든 `borrow_mut()` | 그렇다 |
+    | B `Rc<Config>` | 그렇다 | 그렇다. `E0596` | 그렇다 |
+    | C `Config` | **아니다.** 세 벌 | 그렇다 | 그렇다 |
+    | D `&'a Config` | 그렇다 | 그렇다 | **아니다.** `E0515` |
+
+    **D부터 봅니다.** 빌려서 풀리면 그것이 가장 단순합니다. 여기서는 풀리지 않습니다. `Config`를 만든 `build()`가 먼저 끝나고 component들이 그 뒤에도 남으므로, `Config`를 살려 둘 owner가 component들 자신이어야 합니다. "만든 쪽이 먼저 끝나고, 쓰는 쪽이 여럿 남는다"가 `Rc`가 필요한 자리입니다.
+
+    **C**는 owner 문제를 복사로 풉니다. 작은 값이면 좋은 답입니다. 규칙 수천 개에는 맞지 않고, 요구사항이 한 벌이라고 못 박았습니다.
+
+    **A와 B의 차이가 이 문제의 핵심입니다.** 둘 다 한 벌을 나눠 갖습니다. A는 거기에 "누구든 바꿀 수 있다"를 더합니다.
+
+    ```rust
+    // A에서는 컴파일된다
+    router.config.borrow_mut().rules.clear();
+    // 이제 limiter와 logger가 보는 설정도 비어 있다
+    ```
+
+    요구사항은 설정이 바뀌지 않는다고 했으므로 이 능력은 쓸 일이 없고, 있으면 위험하기만 합니다. B에서는 같은 줄이 `E0596`으로 컴파일되지 않습니다. `Rc<T>`가 "읽기만 된다"는 제약은 불편이 아니라 **요구사항을 타입으로 적은 것**입니다.
+
+    Python에서 오면 A가 자연스러워 보입니다. Python의 공유 객체는 언제나 A처럼 동작하기 때문입니다. Rust에서는 "공유한다"와 "바꾼다"가 별개의 선택이고, 둘 다 필요한지를 따로 묻습니다. AI가 생성한 코드에 `Rc<RefCell<T>>`가 보이면 "이 값을 공유한 뒤에 바꾸는 코드가 실제로 있는가"를 찾아보세요. 없다면 `Rc<T>`로 줄일 수 있습니다.
+  en: |-
+    **B is right.**
+
+    | | Only one copy? | Unchangeable? | Can it be returned from `build()`? |
+    |---|---|---|---|
+    | A `Rc<RefCell<Config>>` | yes | **no.** Anyone can `borrow_mut()` | yes |
+    | B `Rc<Config>` | yes | yes. `E0596` | yes |
+    | C `Config` | **no.** Three copies | yes | yes |
+    | D `&'a Config` | yes | yes | **no.** `E0515` |
+
+    **Start with D.** If borrowing solves it, that is the simplest. Here it does not. The `build()` that made the `Config` ends first and the components remain afterwards, so the owners that keep the `Config` alive have to be the components themselves. "The maker ends first, and several users remain" is the place where `Rc` is needed.
+
+    **C** solves the owner question by copying. For a small value that is a good answer. It does not fit thousands of rules, and the requirements insist on one copy.
+
+    **The difference between A and B is the heart of this problem.** Both share one copy. A adds "anyone can change it" on top.
+
+    ```rust
+    // compiles with A
+    router.config.borrow_mut().rules.clear();
+    // now the configuration limiter and logger see is empty too
+    ```
+
+    The requirements said the configuration does not change, so this ability has no use, and having it is only a danger. With B the same line does not compile: `E0596`. The restriction that an `Rc<T>` is "read-only" is not an inconvenience. It is **the requirement written down as a type.**
+
+    Coming from Python, A looks natural, because a shared object in Python always behaves like A. In Rust "share" and "change" are separate choices, and whether both are needed is asked separately. On seeing `Rc<RefCell<T>>` in AI-generated code, look for "is there really code that changes this value after it is shared?" If there is none, it can be reduced to `Rc<T>`.

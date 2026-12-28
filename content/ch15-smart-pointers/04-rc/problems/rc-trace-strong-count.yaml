@@ -1,0 +1,101 @@
+id: rc-trace-strong-count
+kind: trace
+title:
+  ko: owner의 수 따라가기
+  en: Following the number of owners
+prompt:
+  ko: |-
+    `Rc::strong_count`는 그 값을 가리키는 `Rc`가 지금 몇 개인지 돌려줍니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    `Rc::strong_count` returns how many `Rc`s point at the value right now. Write this program's output.
+code: |
+  use std::rc::Rc;
+
+  fn main() {
+      let a = Rc::new(String::from("shared"));
+      println!("{}", Rc::strong_count(&a));
+
+      let b = Rc::clone(&a);
+      println!("{}", Rc::strong_count(&a));
+
+      {
+          let c = Rc::clone(&a);
+          println!("{}", Rc::strong_count(&c));
+      }
+
+      println!("{}", Rc::strong_count(&b));
+      drop(a);
+      println!("{}", Rc::strong_count(&b));
+      println!("{b}");
+  }
+expect:
+  stdout: |
+    1
+    2
+    3
+    2
+    1
+    shared
+explain:
+  ko: |-
+    ```text
+    1
+    2
+    3
+    2
+    1
+    shared
+    ```
+
+    | 줄 | 일어나는 일 | owner | 출력 |
+    |---|---|---|---|
+    | 4 | `Rc::new` | a | |
+    | 5 | | a | `1` |
+    | 7 | `Rc::clone(&a)` | a, b | |
+    | 8 | | a, b | `2` |
+    | 11 | `Rc::clone(&a)` | a, b, c | |
+    | 12 | `c`를 통해 센다 | a, b, c | `3` |
+    | 13 | 안쪽 block이 끝나고 `c`가 사라진다 | a, b | |
+    | 15 | `b`를 통해 센다 | a, b | `2` |
+    | 16 | `drop(a)` | b | |
+    | 17 | | b | `1` |
+    | 18 | 값은 그대로 있다 | b | `shared` |
+
+    **count는 값에 붙어 있습니다.** `a`, `b`, `c` 어느 쪽으로 물어도 같은 수가 나옵니다. 12번 줄이 `c`로, 15번 줄이 `b`로 물은 것이 그것을 보여 줍니다. count는 `Rc` 각각이 아니라 heap에 값과 나란히 하나 저장되어 있습니다.
+
+    **count를 내리는 것은 `Drop`입니다.** `Rc`의 `Drop` 구현이 count를 1 내리고, 0이 되면 안의 값을 정리합니다. 그래서 15.3에서 배운 규칙이 그대로 적용됩니다. 13번 줄의 `}`에서 `c`가 scope를 벗어나 count가 내려가고, 16번 줄의 `drop(a)`도 count를 내립니다.
+
+    **처음 만든 `a`가 특별하지 않습니다.** 16번 줄에서 `a`를 정리해도 `String`은 살아 있고, 18번 줄에서 `b`로 읽을 수 있습니다. `Rc`에는 "원본"과 "사본"의 구분이 없습니다. 모두 같은 자격의 owner이고, 누구든 마지막으로 남은 쪽이 값을 정리합니다.
+
+    `main`이 끝날 때 `b`가 사라지면 count가 0이 되고, 그때 `String`이 정리됩니다.
+  en: |-
+    ```text
+    1
+    2
+    3
+    2
+    1
+    shared
+    ```
+
+    | Line | What happens | Owners | Printed |
+    |---|---|---|---|
+    | 4 | `Rc::new` | a | |
+    | 5 | | a | `1` |
+    | 7 | `Rc::clone(&a)` | a, b | |
+    | 8 | | a, b | `2` |
+    | 11 | `Rc::clone(&a)` | a, b, c | |
+    | 12 | counted through `c` | a, b, c | `3` |
+    | 13 | the inner block ends and `c` goes away | a, b | |
+    | 15 | counted through `b` | a, b | `2` |
+    | 16 | `drop(a)` | b | |
+    | 17 | | b | `1` |
+    | 18 | the value is still there | b | `shared` |
+
+    **The count belongs to the value.** Asking through `a`, `b` or `c` gives the same number. Line 12 asking through `c` and line 15 through `b` show that. The count is not kept in each `Rc`. One count is stored on the heap next to the value.
+
+    **It is `Drop` that lowers the count.** `Rc`'s `Drop` implementation lowers the count by 1, and cleans up the value inside when it reaches 0. So the rules from 15.3 apply as they are. At the `}` on line 13, `c` goes out of scope and the count goes down, and `drop(a)` on line 16 lowers the count too.
+
+    **The `a` made first is not special.** Cleaning `a` up on line 16 leaves the `String` alive, and line 18 reads it through `b`. With `Rc` there is no "original" and "copy". All are owners of equal standing, and whoever is left last cleans the value up.
+
+    When `b` goes away at the end of `main`, the count reaches 0, and that is when the `String` is cleaned up.

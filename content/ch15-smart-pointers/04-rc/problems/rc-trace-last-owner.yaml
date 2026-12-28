@@ -1,0 +1,102 @@
+id: rc-trace-last-owner
+kind: trace
+title:
+  ko: 마지막 owner가 사라질 때
+  en: When the last owner goes away
+prompt:
+  ko: |-
+    `Config`는 정리될 때 한 줄을 출력합니다. `a`와 `b`가 같은 `Config`를 소유하고, 15번 줄에서 `a`를 정리합니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    `Config` prints a line when it is cleaned up. `a` and `b` own the same `Config`, and line 15 cleans `a` up. Write this program's output.
+code: |
+  use std::rc::Rc;
+
+  struct Config(&'static str);
+
+  impl Drop for Config {
+      fn drop(&mut self) {
+          println!("drop {}", self.0);
+      }
+  }
+
+  fn main() {
+      let a = Rc::new(Config("config"));
+      let b = Rc::clone(&a);
+
+      drop(a);
+      println!("after drop(a)");
+      {
+          let _c = Rc::clone(&b);
+          println!("inner");
+      }
+      println!("end");
+  }
+expect:
+  stdout: |
+    after drop(a)
+    inner
+    end
+    drop config
+explain:
+  ko: |-
+    ```text
+    after drop(a)
+    inner
+    end
+    drop config
+    ```
+
+    `drop config`는 **한 번만**, 맨 마지막에 나옵니다.
+
+    | 줄 | 일어나는 일 | count | `Config`의 `drop` |
+    |---|---|---|---|
+    | 12 | `Rc::new` | 1 | |
+    | 13 | `Rc::clone` | 2 | |
+    | 15 | `drop(a)` | 1 | 불리지 않는다 |
+    | 18 | `Rc::clone` | 2 | |
+    | 20 | `_c`가 사라진다 | 1 | 불리지 않는다 |
+    | 22 | `b`가 사라진다 | 0 | **불린다** |
+
+    15번 줄의 `drop(a)`가 정리하는 것은 **`Rc` 하나**입니다. `Rc`의 `Drop`은 count를 1 내리고, 0이 아니면 거기서 끝납니다. 안에 든 `Config`의 `drop`은 count가 0이 될 때만 불립니다.
+
+    15.3에서는 `drop(x)`가 있으면 "값이 그 줄에서 정리된다"고 읽었습니다. `x`가 `Rc`이면 그 독법이 맞지 않습니다.
+
+    | `x`의 타입 | `drop(x)`를 읽는 법 |
+    |---|---|
+    | `Guard`, `Box<Guard>` | 그 줄에서 `Guard`가 정리된다 |
+    | `Rc<Guard>` | owner가 하나 줄어든다. `Guard`는 다른 owner가 없을 때만 정리된다 |
+
+    이 차이가 실제 버그가 됩니다. `Config` 자리에 파일이나 연결, lock guard가 있다고 생각해 보세요. 누군가 `drop(a)`를 써서 "여기서 닫았다"고 믿지만, 다른 곳에 `Rc::clone`이 하나 남아 있으면 닫히지 않습니다. 컴파일러는 아무 말도 하지 않습니다. `Rc`에 든 자원이 언제 닫히는지는 **모든 owner를 따라가야** 알 수 있습니다.
+
+    그래서 정리 시점이 중요한 자원은 `Rc`에 넣지 않거나, 넣더라도 `close()` 같은 명시적인 method를 두어 시점을 count에 맡기지 않는 편이 안전합니다.
+  en: |-
+    ```text
+    after drop(a)
+    inner
+    end
+    drop config
+    ```
+
+    `drop config` appears **only once**, at the very end.
+
+    | Line | What happens | Count | `Config`'s `drop` |
+    |---|---|---|---|
+    | 12 | `Rc::new` | 1 | |
+    | 13 | `Rc::clone` | 2 | |
+    | 15 | `drop(a)` | 1 | not called |
+    | 18 | `Rc::clone` | 2 | |
+    | 20 | `_c` goes away | 1 | not called |
+    | 22 | `b` goes away | 0 | **called** |
+
+    What `drop(a)` on line 15 cleans up is **one `Rc`.** `Rc`'s `Drop` lowers the count by 1, and if it is not 0, that is all. The `drop` of the `Config` inside is called only when the count reaches 0.
+
+    In 15.3, a `drop(x)` was read as "the value is cleaned up on that line". When `x` is an `Rc`, that reading does not hold.
+
+    | Type of `x` | How to read `drop(x)` |
+    |---|---|
+    | `Guard`, `Box<Guard>` | the `Guard` is cleaned up on that line |
+    | `Rc<Guard>` | there is one owner fewer. The `Guard` is cleaned up only if there is no other owner |
+
+    This difference becomes a real bug. Picture a file, a connection or a lock guard in place of `Config`. Someone writes `drop(a)` and believes "it is closed here", but if one `Rc::clone` is left somewhere else, it is not closed. The compiler says nothing. When a resource in an `Rc` is closed can be known only **by following every owner.**
+
+    So a resource whose cleanup time matters is safer kept out of an `Rc`, or, if it goes in one, given an explicit method such as `close()` so that the timing is not left to the count.

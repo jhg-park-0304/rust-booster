@@ -1,0 +1,110 @@
+id: cell-compile-shared-ref-mutation
+kind: compile
+title:
+  ko: "&self로 값을 바꾸는 method"
+  en: "A method that changes a value through &self"
+prompt:
+  ko: |-
+    `record`는 `&self`를 받는데 `hits`를 1 올립니다. `counter`는 `mut`가 아니고, `view`는 `&counter`입니다. 이 코드는 컴파일될까요? 된다면 출력을 쓰세요.
+  en: |-
+    `record` takes `&self` and raises `hits` by 1. `counter` is not `mut`, and `view` is `&counter`. Does this code compile? If it does, write the output.
+code: |
+  use std::cell::RefCell;
+
+  struct Counter {
+      hits: RefCell<u32>,
+  }
+
+  impl Counter {
+      fn record(&self) {
+          *self.hits.borrow_mut() += 1;
+      }
+  }
+
+  fn main() {
+      let counter = Counter { hits: RefCell::new(0) };
+      let view = &counter;
+
+      counter.record();
+      view.record();
+      println!("{}", counter.hits.borrow());
+  }
+expect:
+  compiles: true
+  stdout: |
+    2
+explain:
+  ko: |-
+    컴파일되고 `2`를 출력합니다.
+
+    `mut`가 어디에도 없는데 값이 바뀌었습니다. `counter`는 `let mut`가 아니고, `record`는 `&mut self`가 아니고, `view`는 `&`입니다.
+
+    `hits`가 보통의 `u32`였다면 컴파일되지 않습니다.
+
+    ```text
+    error[E0594]: cannot assign to `self.hits`, which is behind a `&` reference
+    ```
+
+    `RefCell<u32>`로 감싸면 달라지는 이유는 `borrow_mut`의 signature에 있습니다.
+
+    ```rust
+    pub fn borrow_mut(&self) -> RefMut<'_, T>
+    ```
+
+    **`&self`를 받고 `&mut T`처럼 쓸 수 있는 guard를 돌려줍니다.** 컴파일러가 보기에 `self.hits.borrow_mut()`는 `&`로 부를 수 있는 보통의 method 호출입니다. "지금 바꿔도 안전한가"는 `RefCell`이 실행 중에 확인합니다.
+
+    9번 줄을 나눠 읽으면 이렇습니다.
+
+    | 식 | 타입 | 하는 일 |
+    |---|---|---|
+    | `self.hits` | `RefCell<u32>` | |
+    | `.borrow_mut()` | `RefMut<u32>` | 빌린 상태로 기록한다. 이미 빌려 갔으면 panic |
+    | `*...` | `u32` | `DerefMut`로 안의 값에 닿는다 |
+    | `+= 1` | | 값을 바꾼다 |
+    | 문장의 끝 `;` | | `RefMut`가 사라지고, 빌린 상태가 풀린다 |
+
+    17번 줄과 18번 줄의 호출은 각각 guard를 얻고 그 문장 안에서 돌려주므로 서로 겹치지 않습니다. 19번 줄의 `borrow()`도 그때는 아무도 빌리고 있지 않으므로 통과합니다.
+
+    이 방식을 **interior mutability**라고 부릅니다. 리뷰에서 이것이 뜻하는 바는 둘입니다.
+
+    - **`&T`를 받는 함수가 값을 바꾸지 않는다는 보장은 `RefCell`(과 `Cell`, `Mutex` 같은 것)이 없을 때만 성립합니다.** 타입 안에 그런 field가 있으면 `&self` method도 상태를 바꿀 수 있습니다. signature만 보고 "읽기만 한다"고 넘겨짚을 수 없습니다.
+    - 반대로 그런 field가 **없는** 타입은 `&`를 통해 절대 바뀌지 않습니다. 변경 가능한 부분이 타입 정의에 적혀 있으므로, 볼 곳이 정해져 있습니다.
+
+    `u32`처럼 `Copy`인 값에는 `Cell<u32>`가 더 단순합니다. `self.hits.set(self.hits.get() + 1)`로 쓰고, guard가 없어서 panic할 수 없습니다.
+  en: |-
+    It compiles and prints `2`.
+
+    A value changed with no `mut` anywhere. `counter` is not `let mut`, `record` is not `&mut self`, and `view` is a `&`.
+
+    Had `hits` been a plain `u32`, it would not compile.
+
+    ```text
+    error[E0594]: cannot assign to `self.hits`, which is behind a `&` reference
+    ```
+
+    The reason wrapping it in `RefCell<u32>` makes a difference is in the signature of `borrow_mut`.
+
+    ```rust
+    pub fn borrow_mut(&self) -> RefMut<'_, T>
+    ```
+
+    **It takes `&self` and returns a guard that can be used like a `&mut T`.** To the compiler, `self.hits.borrow_mut()` is an ordinary method call that can be made through a `&`. Whether "it is safe to change right now" is checked by the `RefCell` at run time.
+
+    Line 9, read piece by piece:
+
+    | Expression | Type | What it does |
+    |---|---|---|
+    | `self.hits` | `RefCell<u32>` | |
+    | `.borrow_mut()` | `RefMut<u32>` | records the borrow. Panics if already borrowed |
+    | `*...` | `u32` | reaches the value inside through `DerefMut` |
+    | `+= 1` | | changes the value |
+    | the `;` ending the statement | | the `RefMut` goes away, and the borrow is released |
+
+    The calls on lines 17 and 18 each get a guard and give it back within that statement, so they do not overlap. The `borrow()` on line 19 passes too, since nobody is borrowing by then.
+
+    This is called **interior mutability.** For a review it means two things.
+
+    - **The guarantee that a function taking `&T` does not change the value holds only when there is no `RefCell` (or `Cell`, `Mutex` and the like).** If the type has such a field, a `&self` method can change state too. You cannot assume "it only reads" from the signature alone.
+    - On the other hand, a type with **no** such field never changes through a `&`. The changeable parts are written in the type definition, so the places to look are known.
+
+    For a `Copy` value like `u32`, `Cell<u32>` is simpler. It is written `self.hits.set(self.hits.get() + 1)`, and with no guard it cannot panic.

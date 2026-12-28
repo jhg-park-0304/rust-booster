@@ -1,0 +1,217 @@
+id: slab-compare-shared-inventory
+kind: compare
+title:
+  ko: 재고를 줄이는 함수가 재고를 받는 세 가지 방법
+  en: Three ways for a function that lowers stock to receive the stock
+prompt:
+  ko: |-
+    `ship`은 재고에서 물건을 `n`개 빼고, 모자라면 그대로 두고 `false`를 돌려줍니다. 요구사항은 다음과 같습니다.
+
+    - 주문은 한 thread에서 차례로 처리한다.
+    - 재고(`Inventory`)는 `main`이 갖고 있다. `ship`이 끝난 뒤에 그 재고를 붙들고 있는 곳은 없다.
+    - 앞으로 `ship`을 부르는 코드가 늘어난다. 재고를 읽는 중에 바꾸는 실수는 **실행하기 전에** 잡히기를 원한다.
+
+    세 구현은 아래 `main`에서 같은 결과를 출력합니다. 이 요구사항에 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    `ship` takes `n` of an item out of the stock, and if there is not enough leaves it alone and returns `false`. The requirements are:
+
+    - Orders are handled one after another on one thread.
+    - The stock (`Inventory`) is held by `main`. Nothing holds on to that stock after `ship` ends.
+    - More code will be calling `ship`. A mistake of changing the stock while it is being read should be caught **before the program runs.**
+
+    The three implementations print the same result in the `main` below. Pick the one that fits these requirements and say why.
+variants:
+  - id: A
+    code: |
+      use std::cell::RefCell;
+      use std::collections::HashMap;
+      use std::rc::Rc;
+
+      struct Inventory {
+          stock: HashMap<String, u32>,
+      }
+
+      fn ship(inventory: Rc<RefCell<Inventory>>, item: &str, n: u32) -> bool {
+          let mut inventory = inventory.borrow_mut();
+          match inventory.stock.get_mut(item) {
+              Some(left) if *left >= n => {
+                  *left -= n;
+                  true
+              }
+              _ => false,
+          }
+      }
+
+      fn main() {
+          let inventory = Rc::new(RefCell::new(Inventory {
+              stock: HashMap::from([(String::from("pen"), 5), (String::from("ink"), 2)]),
+          }));
+
+          for (item, n) in [("pen", 3), ("ink", 1), ("pen", 4)] {
+              println!("{item} x{n}: {}", ship(Rc::clone(&inventory), item, n));
+          }
+          println!("pen left: {}", inventory.borrow().stock["pen"]);
+      }
+  - id: B
+    code: |
+      use std::collections::HashMap;
+
+      struct Inventory {
+          stock: HashMap<String, u32>,
+      }
+
+      fn ship(inventory: &mut Inventory, item: &str, n: u32) -> bool {
+          match inventory.stock.get_mut(item) {
+              Some(left) if *left >= n => {
+                  *left -= n;
+                  true
+              }
+              _ => false,
+          }
+      }
+
+      fn main() {
+          let mut inventory = Inventory {
+              stock: HashMap::from([(String::from("pen"), 5), (String::from("ink"), 2)]),
+          };
+
+          for (item, n) in [("pen", 3), ("ink", 1), ("pen", 4)] {
+              println!("{item} x{n}: {}", ship(&mut inventory, item, n));
+          }
+          println!("pen left: {}", inventory.stock["pen"]);
+      }
+  - id: C
+    code: |
+      use std::cell::RefCell;
+      use std::collections::HashMap;
+
+      struct Inventory {
+          stock: HashMap<String, u32>,
+      }
+
+      fn ship(inventory: &RefCell<Inventory>, item: &str, n: u32) -> bool {
+          let mut inventory = inventory.borrow_mut();
+          match inventory.stock.get_mut(item) {
+              Some(left) if *left >= n => {
+                  *left -= n;
+                  true
+              }
+              _ => false,
+          }
+      }
+
+      fn main() {
+          let inventory = RefCell::new(Inventory {
+              stock: HashMap::from([(String::from("pen"), 5), (String::from("ink"), 2)]),
+          });
+
+          for (item, n) in [("pen", 3), ("ink", 1), ("pen", 4)] {
+              println!("{item} x{n}: {}", ship(&inventory, item, n));
+          }
+          println!("pen left: {}", inventory.borrow().stock["pen"]);
+      }
+expect:
+  stdout: |
+    pen x3: true
+    ink x1: true
+    pen x4: false
+    pen left: 2
+best: B
+rubric:
+  - id: one-owner-needs-no-rc
+    point:
+      ko: |-
+        재고의 owner는 `main` 하나이고, `ship`이 끝난 뒤 재고를 붙드는 곳이 없다. `Rc`는 owner가 여럿이고 누가 마지막일지 모를 때 쓰는 타입이므로 A의 `Rc`는 필요가 없다. A는 호출마다 count를 올리고 내리는 일만 더한다.
+      en: |-
+        The stock has one owner, `main`, and nothing holds on to it after `ship` ends. `Rc` is for when there are several owners and it is unknown who will be last, so the `Rc` in A is not needed. A only adds raising and lowering the count on every call.
+  - id: refcell-moves-check-to-runtime
+    point:
+      ko: |-
+        A와 C는 `RefCell`을 써서 borrow 검사를 실행 중으로 옮겼다. 재고를 읽는 guard가 살아 있는 동안 `ship`을 부르는 코드는 컴파일되고, 실행 중에 "RefCell already borrowed"로 panic한다. 요구사항은 그런 실수가 실행하기 전에 잡히기를 원하므로 A와 C는 요구사항과 반대 방향이다.
+      en: |-
+        A and C use `RefCell` and so move the borrow check to run time. Code that calls `ship` while a guard reading the stock is alive compiles, and panics at run time with "RefCell already borrowed". The requirement wants such a mistake caught before the program runs, so A and C go the opposite way.
+  - id: mut-ref-is-checked-at-compile-time
+    point:
+      ko: |-
+        B는 `&mut Inventory`를 받는다. 재고를 읽는 reference가 살아 있는 동안 `ship(&mut inventory, ...)`을 부르면 `E0502`로 컴파일되지 않는다. 호출하는 코드가 늘어나도 컴파일러가 모든 호출을 검사하고, 실행 중의 비용과 panic이 없다.
+      en: |-
+        B takes a `&mut Inventory`. Calling `ship(&mut inventory, ...)` while a reference reading the stock is alive does not compile: `E0502`. However much calling code is added, the compiler checks every call, and there is no run-time cost and no panic.
+  - id: signature-shows-the-mutation
+    core: false
+    point:
+      ko: |-
+        B의 signature는 `&mut`로 "이 함수는 재고를 바꾼다"고 말한다. C의 `&RefCell<Inventory>`는 `&`로 받으면서 안을 바꾸고, A는 값을 받아 가는 것처럼 보이면서 호출한 쪽의 재고를 바꾼다. 호출하는 줄만 읽어서는 변경이 일어나는지 알기 어렵다.
+      en: |-
+        B's signature says with `&mut` that "this function changes the stock". C's `&RefCell<Inventory>` takes a `&` and changes the inside, and A looks as if it takes a value away while it changes the caller's stock. Reading only the calling line, it is hard to tell that a change happens.
+  - id: when-rc-refcell-is-right
+    core: false
+    point:
+      ko: |-
+        `Rc<RefCell<Inventory>>`가 맞는 경우도 있다. 재고를 여러 struct가 오래 붙들고 있어야 하고(예: 장바구니 여럿이 각자 재고를 가리킨다) 어느 쪽이 먼저 끝날지 모를 때다. 이 요구사항은 그렇지 않다.
+      en: |-
+        There are cases where `Rc<RefCell<Inventory>>` is right: when several structs have to hold on to the stock for a long time (for example several carts each pointing at the stock) and it is unknown which will finish first. These requirements are not that.
+explain:
+  ko: |-
+    **B가 맞습니다.**
+
+    세 구현은 같은 네 줄을 출력합니다. 차이는 **누군가 `ship`을 잘못 불렀을 때** 나타납니다. 재고 목록을 돌면서 물건마다 `ship`을 부르는 코드를 생각해 보세요.
+
+    ```rust
+    // C에서
+    let view = inventory.borrow();
+    for (item, _) in view.stock.iter() {
+        println!("{item}: {}", ship(&inventory, item, 1));
+    }
+    ```
+
+    | 구현 | 이 코드를 쓰면 |
+    |---|---|
+    | A, C | 컴파일된다. 실행하면 `RefCell already borrowed`로 panic한다 |
+    | B | `E0502`. 컴파일되지 않는다 |
+
+    읽는 중에 바꾸는 것은 4장의 규칙이 막는 바로 그 일입니다. B에서는 컴파일러가 막고, A와 C에서는 그 줄이 실행되는 날 프로그램이 죽습니다. 요구사항은 "실행하기 전에 잡히기를 원한다"였습니다.
+
+    A와 C가 `RefCell`로 얻은 것은 없습니다. `RefCell`은 `&mut`를 얻을 수 없을 때 쓰는 도구인데, 여기서는 `main`이 재고를 갖고 있어서 `&mut inventory`를 그냥 넘길 수 있습니다.
+
+    A는 거기에 `Rc`를 더했습니다. 재고의 owner가 `main` 하나뿐이므로 `Rc`가 세는 것은 `ship`을 부르는 동안 잠깐 2가 되었다가 1로 돌아오는 수뿐입니다. A의 signature `inventory: Rc<RefCell<Inventory>>`는 값을 받아 가는 모양이라, 호출하는 쪽은 매번 `Rc::clone`을 써야 합니다.
+
+    | | A | B | C |
+    |---|---|---|---|
+    | owner의 수를 센다 | 그렇다 | 아니다 | 아니다 |
+    | borrow 검사 | 실행 중 | 컴파일할 때 | 실행 중 |
+    | 잘못 부르면 | panic | 컴파일 에러 | panic |
+    | signature가 변경을 말하는가 | 아니다 | `&mut` | 아니다 |
+
+    Python에서 오면 A의 모양이 익숙합니다. 객체를 넘기고 받은 쪽이 바꾸는 것이 Python의 기본이기 때문입니다. Rust에서는 owner 하나와 `&mut`로 풀리는 경우가 훨씬 많고, 그때는 그것이 가장 싼 답이자 가장 안전한 답입니다. `Rc<RefCell<T>>`는 여러 owner가 오래 붙들어야 하는 값에 씁니다.
+  en: |-
+    **B is right.**
+
+    The three implementations print the same four lines. The difference shows **when someone calls `ship` wrongly.** Picture code that goes over the stock list and calls `ship` for each item.
+
+    ```rust
+    // with C
+    let view = inventory.borrow();
+    for (item, _) in view.stock.iter() {
+        println!("{item}: {}", ship(&inventory, item, 1));
+    }
+    ```
+
+    | Implementation | Writing this code |
+    |---|---|
+    | A, C | compiles. Running it panics with `RefCell already borrowed` |
+    | B | `E0502`. Does not compile |
+
+    Changing while reading is the very thing the rules of chapter 4 stop. With B the compiler stops it, and with A and C the program dies the day that line runs. The requirement was that it "should be caught before the program runs".
+
+    A and C gained nothing from the `RefCell`. `RefCell` is a tool for when a `&mut` cannot be had, and here `main` holds the stock, so `&mut inventory` can simply be passed.
+
+    A adds an `Rc` on top. The stock has only the one owner, `main`, so all the `Rc` counts is a number that becomes 2 for a moment during a call to `ship` and goes back to 1. A's signature, `inventory: Rc<RefCell<Inventory>>`, has the shape of taking a value away, so the caller has to write `Rc::clone` every time.
+
+    | | A | B | C |
+    |---|---|---|---|
+    | Counts the owners | yes | no | no |
+    | Borrow check | at run time | at compile time | at run time |
+    | A wrong call | panic | compile error | panic |
+    | Does the signature show the change? | no | `&mut` | no |
+
+    Coming from Python, the shape of A is familiar, because passing an object and having the receiver change it is Python's default. In Rust far more cases are solved with one owner and `&mut`, and then that is both the cheapest answer and the safest. `Rc<RefCell<T>>` is for a value that several owners have to hold on to for a long time.

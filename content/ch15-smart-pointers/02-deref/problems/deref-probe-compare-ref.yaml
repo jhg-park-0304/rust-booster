@@ -1,0 +1,92 @@
+id: deref-probe-compare-ref
+kind: compile
+title:
+  ko: 숫자와 reference를 비교하기
+  en: Comparing a number with a reference
+prompt:
+  ko: |-
+    `x`는 `5`이고 `y`는 `x`의 reference입니다. 두 `assert_eq!`가 각각 `5`와 비교합니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `x` is `5` and `y` is a reference to `x`. Two `assert_eq!`s each compare with `5`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn main() {
+      let x = 5;
+      let y = &x;
+
+      assert_eq!(5, x);
+      assert_eq!(5, y);
+      println!("ok");
+  }
+expect:
+  compiles: false
+  error: E0277
+  line: 6
+explain:
+  ko: |-
+    컴파일되지 않습니다. 6번 줄에서 `E0277`입니다.
+
+    ```text
+    error[E0277]: can't compare `{integer}` with `&{integer}`
+     --> src/main.rs:6:5
+      |
+    6 |     assert_eq!(5, y);
+      |     ^^^^^^^^^^^^^^^^ no implementation for `{integer} == &{integer}`
+    ```
+
+    `y`가 가리키는 곳에 `5`가 있는 것은 맞습니다. 그러나 `y` 자체는 숫자가 아니라 **숫자가 있는 곳의 주소**입니다. `i32`와 `&i32`는 다른 타입이고, Rust는 그 둘을 비교하는 방법을 정해 두지 않았습니다.
+
+    | 식 | 타입 | `5`와 비교 |
+    |---|---|---|
+    | `x` | `i32` | 된다 |
+    | `y` | `&i32` | `E0277` |
+    | `*y` | `i32` | 된다 |
+
+    `*`는 주소를 따라가서 그곳의 값을 꺼냅니다.
+
+    ```rust
+    assert_eq!(5, *y);
+    ```
+
+    지금까지 reference를 쓰면서 `*`를 거의 적지 않았던 것은 Rust가 두 곳에서 대신 따라가 주기 때문입니다.
+
+    | 자리 | 예 | 자동으로 따라가는가 |
+    |---|---|---|
+    | method 호출 | `y.abs()` | 따라간다 |
+    | 출력 | `println!("{y}")` | 따라간다. `&T`도 `T`처럼 출력된다 |
+    | `==` 비교 | `5 == y` | **따라가지 않는다** |
+
+    이 단원은 그 "대신 따라가 주기"가 어떤 규칙으로 일어나는지, 그리고 `Box` 같은 타입이 어떻게 reference와 똑같이 `*`를 받는지를 다룹니다.
+  en: |-
+    It does not compile: `E0277` on line 6.
+
+    ```text
+    error[E0277]: can't compare `{integer}` with `&{integer}`
+     --> src/main.rs:6:5
+      |
+    6 |     assert_eq!(5, y);
+      |     ^^^^^^^^^^^^^^^^ no implementation for `{integer} == &{integer}`
+    ```
+
+    It is true that there is a `5` where `y` points. But `y` itself is not a number. It is **the address of where a number is.** `i32` and `&i32` are different types, and Rust defines no way to compare the two.
+
+    | Expression | Type | Compared with `5` |
+    |---|---|---|
+    | `x` | `i32` | works |
+    | `y` | `&i32` | `E0277` |
+    | `*y` | `i32` | works |
+
+    `*` follows the address and takes out the value there.
+
+    ```rust
+    assert_eq!(5, *y);
+    ```
+
+    You have used references so far while hardly ever writing `*`, because Rust follows the address for you in two places.
+
+    | Place | Example | Followed automatically? |
+    |---|---|---|
+    | method calls | `y.abs()` | yes |
+    | printing | `println!("{y}")` | yes. A `&T` prints like a `T` |
+    | comparison with `==` | `5 == y` | **no** |
+
+    This lesson covers the rules by which that "following for you" happens, and how a type like `Box` accepts `*` exactly as a reference does.

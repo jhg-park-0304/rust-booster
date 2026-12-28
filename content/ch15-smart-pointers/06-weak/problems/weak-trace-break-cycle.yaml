@@ -1,0 +1,116 @@
+id: weak-trace-break-cycle
+kind: trace
+title:
+  ko: cycle의 한쪽 연결을 끊기
+  en: Cutting one link of a cycle
+prompt:
+  ko: |-
+    18번 줄까지는 `a`와 `b`가 서로를 가리킵니다. 21번 줄의 `take()`는 `Option` 안의 값을 꺼내고 그 자리에 `None`을 남깁니다. 꺼낸 값은 쓰이지 않습니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    Up to line 18, `a` and `b` point at each other. `take()` on line 21 takes the value out of the `Option` and leaves `None` in its place. The value taken out is not used. Write this program's output.
+code: |
+  use std::cell::RefCell;
+  use std::rc::Rc;
+
+  struct Node {
+      name: &'static str,
+      next: RefCell<Option<Rc<Node>>>,
+  }
+
+  impl Drop for Node {
+      fn drop(&mut self) {
+          println!("drop {}", self.name);
+      }
+  }
+
+  fn main() {
+      let a = Rc::new(Node { name: "a", next: RefCell::new(None) });
+      let b = Rc::new(Node { name: "b", next: RefCell::new(Some(Rc::clone(&a))) });
+      *a.next.borrow_mut() = Some(Rc::clone(&b));
+      println!("a {} b {}", Rc::strong_count(&a), Rc::strong_count(&b));
+
+      a.next.borrow_mut().take();
+      println!("a {} b {}", Rc::strong_count(&a), Rc::strong_count(&b));
+
+      println!("end of main");
+  }
+expect:
+  stdout: |
+    a 2 b 2
+    a 2 b 1
+    end of main
+    drop b
+    drop a
+explain:
+  ko: |-
+    ```text
+    a 2 b 2
+    a 2 b 1
+    end of main
+    drop b
+    drop a
+    ```
+
+    이번에는 두 `Node`가 모두 정리됩니다.
+
+    | 줄 | 일어나는 일 | a의 count | b의 count | 출력 |
+    |---|---|---|---|---|
+    | 18 | `a.next`가 `b`를 가리킨다. cycle | 2 | 2 | |
+    | 19 | | 2 | 2 | `a 2 b 2` |
+    | 21 | `a.next`에서 `Rc`를 꺼내 버린다 | 2 | 1 | |
+    | 22 | | 2 | 1 | `a 2 b 1` |
+    | 24 | | 2 | 1 | `end of main` |
+    | 25 | 변수 `b`가 사라진다. count 0 | 2 | 0 | `drop b` |
+    | 25 | `Node b`의 `next`가 사라진다 | 1 | | |
+    | 25 | 변수 `a`가 사라진다. count 0 | 0 | | `drop a` |
+
+    **21번 줄.** `take()`가 돌려준 `Option<Rc<Node>>`는 변수에 담기지 않았으므로 그 문장 끝에서 사라지고, `b`의 count가 1 내려갑니다. 이제 `a`는 `b`를 가리키지 않고, cycle이 끊겼습니다.
+
+    **25번 줄.** 변수 `b`가 먼저 사라집니다. 이번에는 count가 0이 되므로 `Node b`의 `drop`이 불려 `drop b`가 출력되고, 이어서 그 field인 `next`가 정리됩니다. `next`가 쥐고 있던 `Rc`가 사라지면서 `a`의 count가 2에서 1이 됩니다. 그다음 변수 `a`가 사라지며 0이 되고 `drop a`가 출력됩니다.
+
+    15.3의 규칙이 그대로입니다. 값의 `drop`이 먼저 불리고, 그다음에 field가 정리됩니다.
+
+    이 문제가 보여 주는 것은 **cycle은 연결 하나만 끊어도 풀린다**는 점입니다. 그리고 이렇게 손으로 끊는 방식의 약점도 보입니다.
+
+    | 방식 | 누가 기억해야 하는가 |
+    |---|---|
+    | 쓰고 난 뒤 `take()`로 연결을 끊는다 | 이 타입을 쓰는 모든 코드. 한 곳이라도 빠뜨리면 leak이다. 일찍 return하거나 panic하는 경로도 포함된다 |
+    | 한쪽 연결을 처음부터 `Weak`로 둔다 | 아무도. 타입이 cycle을 만들 수 없게 한다 |
+
+    손으로 끊는 코드는 리뷰에서 확인할 수 없는 약속에 기댑니다. "모든 경로에서 `take()`를 불렀는가"는 컴파일러가 봐 주지 않습니다. 그래서 다음 문제부터 다루는 `Weak`가 표준적인 답입니다.
+  en: |-
+    ```text
+    a 2 b 2
+    a 2 b 1
+    end of main
+    drop b
+    drop a
+    ```
+
+    This time both `Node`s are cleaned up.
+
+    | Line | What happens | Count of a | Count of b | Printed |
+    |---|---|---|---|---|
+    | 18 | `a.next` points at `b`. A cycle | 2 | 2 | |
+    | 19 | | 2 | 2 | `a 2 b 2` |
+    | 21 | the `Rc` is taken out of `a.next` and thrown away | 2 | 1 | |
+    | 22 | | 2 | 1 | `a 2 b 1` |
+    | 24 | | 2 | 1 | `end of main` |
+    | 25 | the variable `b` goes away. Count 0 | 2 | 0 | `drop b` |
+    | 25 | the `next` of `Node b` goes away | 1 | | |
+    | 25 | the variable `a` goes away. Count 0 | 0 | | `drop a` |
+
+    **Line 21.** The `Option<Rc<Node>>` that `take()` returned was not put in a variable, so it goes away at the end of that statement, and the count of `b` goes down by 1. Now `a` does not point at `b`, and the cycle is broken.
+
+    **Line 25.** The variable `b` goes away first. This time the count reaches 0, so the `drop` of `Node b` is called and `drop b` is printed, and then its field `next` is cleaned up. As the `Rc` that `next` was holding goes away, the count of `a` goes from 2 to 1. Then the variable `a` goes away, the count reaches 0, and `drop a` is printed.
+
+    The rule from 15.3 holds as it is. The value's `drop` is called first, and its fields are cleaned up after that.
+
+    What this problem shows is that **a cycle comes undone when just one link is cut.** It also shows the weakness of cutting by hand like this.
+
+    | Way | Who has to remember |
+    |---|---|
+    | cut the link with `take()` after use | every piece of code that uses this type. Miss one place and it leaks. That includes paths that return early or panic |
+    | make one of the links a `Weak` from the start | nobody. The type makes the cycle impossible |
+
+    Code that cuts by hand leans on a promise that review cannot check. "Was `take()` called on every path?" is not something the compiler looks at. That is why `Weak`, which the next problems cover, is the standard answer.

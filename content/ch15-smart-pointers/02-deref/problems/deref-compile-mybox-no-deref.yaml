@@ -1,0 +1,112 @@
+id: deref-compile-mybox-no-deref
+kind: compile
+title:
+  ko: 직접 만든 box에 별표 쓰기
+  en: A star on a box of your own
+prompt:
+  ko: |-
+    `MyBox<T>`는 값 하나를 감싼 tuple struct입니다. `Box<T>`처럼 `new`로 만듭니다. `main`은 `Box`로 하던 것과 똑같이 `*y`로 안쪽 값을 꺼냅니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `MyBox<T>` is a tuple struct wrapping one value. Like `Box<T>`, it is made with `new`. `main` takes the inner value out with `*y`, exactly as it would with a `Box`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  struct MyBox<T>(T);
+
+  impl<T> MyBox<T> {
+      fn new(x: T) -> MyBox<T> {
+          MyBox(x)
+      }
+  }
+
+  fn main() {
+      let x = 5;
+      let y = MyBox::new(x);
+
+      assert_eq!(5, x);
+      assert_eq!(5, *y);
+      println!("ok");
+  }
+expect:
+  compiles: false
+  error: E0614
+  line: 14
+explain:
+  ko: |-
+    컴파일되지 않습니다. 14번 줄에서 `E0614`입니다.
+
+    ```text
+    error[E0614]: type `MyBox<{integer}>` cannot be dereferenced
+      --> src/main.rs:14:19
+       |
+    14 |     assert_eq!(5, *y);
+       |                   ^^ can't be dereferenced
+    ```
+
+    `*`는 아무 타입에나 쓸 수 있는 연산자가 아닙니다. 컴파일러가 처음부터 아는 것은 reference(`&T`, `&mut T`)에 쓰는 `*`뿐입니다. 그 밖의 타입은 **`Deref` trait을 구현해서** `*`가 무엇을 내놓을지 알려 줘야 합니다. `Box<T>`에 `*`를 쓸 수 있었던 것은 표준 library가 `Box<T>`에 `Deref`를 구현해 두었기 때문입니다.
+
+    ```rust
+    use std::ops::Deref;
+
+    impl<T> Deref for MyBox<T> {
+        type Target = T;
+
+        fn deref(&self) -> &T {
+            &self.0
+        }
+    }
+    ```
+
+    이것이 있으면 컴파일러는 14번 줄의 `*y`를 다음으로 바꿉니다.
+
+    ```rust
+    *(y.deref())
+    ```
+
+    | 단계 | 타입 |
+    |---|---|
+    | `y` | `MyBox<i32>` |
+    | `y.deref()` | `&i32` |
+    | `*(y.deref())` | `i32` |
+
+    `deref`가 `T`가 아니라 `&T`를 돌려주는 점을 봐 두세요. `T`를 돌려주면 `*y`를 쓸 때마다 값이 `MyBox` 밖으로 옮겨져서 `y`를 다시 쓸 수 없게 됩니다. reference를 돌려주고 마지막 한 걸음을 보통의 `*`에 맡기므로, `*y`를 여러 번 써도 `y`는 값을 계속 갖고 있습니다.
+
+    `MyBox`는 값을 heap에 두지 않습니다. `*`를 받는다는 것과 heap에 둔다는 것은 별개의 일입니다. smart pointer를 pointer처럼 쓰게 해 주는 것은 `Deref` 하나입니다.
+  en: |-
+    It does not compile: `E0614` on line 14.
+
+    ```text
+    error[E0614]: type `MyBox<{integer}>` cannot be dereferenced
+      --> src/main.rs:14:19
+       |
+    14 |     assert_eq!(5, *y);
+       |                   ^^ can't be dereferenced
+    ```
+
+    `*` is not an operator that works on any type. What the compiler knows from the start is only `*` on references (`&T`, `&mut T`). Any other type has to **implement the `Deref` trait** to say what `*` gives. `*` worked on `Box<T>` because the standard library implements `Deref` for `Box<T>`.
+
+    ```rust
+    use std::ops::Deref;
+
+    impl<T> Deref for MyBox<T> {
+        type Target = T;
+
+        fn deref(&self) -> &T {
+            &self.0
+        }
+    }
+    ```
+
+    With this in place the compiler turns `*y` on line 14 into the following.
+
+    ```rust
+    *(y.deref())
+    ```
+
+    | Step | Type |
+    |---|---|
+    | `y` | `MyBox<i32>` |
+    | `y.deref()` | `&i32` |
+    | `*(y.deref())` | `i32` |
+
+    Note that `deref` returns `&T` and not `T`. Returning `T` would move the value out of the `MyBox` every time `*y` is written, and `y` could not be used again. Because it returns a reference and leaves the last step to the ordinary `*`, `y` keeps its value however many times `*y` is written.
+
+    `MyBox` does not put its value on the heap. Accepting `*` and living on the heap are separate things. What lets a smart pointer be used like a pointer is `Deref` alone.

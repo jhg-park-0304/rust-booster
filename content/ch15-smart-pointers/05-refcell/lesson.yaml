@@ -1,0 +1,16 @@
+id: ch15-refcell
+title:
+  ko: RefCell과 interior mutability
+  en: RefCell and interior mutability
+book:
+  section: "15.5"
+  url: https://doc.rust-lang.org/book/ch15-05-interior-mutability.html
+probes:
+  - cell-probe-double-borrow-mut
+problems:
+  - cell-compile-shared-ref-mutation
+  - cell-trace-scoped-borrows
+  - cell-trace-shared-stock
+  - cell-panic-transfer
+  - cell-cli-held-across-call
+  - cell-fix-mock-recorder

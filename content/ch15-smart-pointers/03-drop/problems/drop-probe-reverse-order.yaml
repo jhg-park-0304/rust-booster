@@ -1,0 +1,87 @@
+id: drop-probe-reverse-order
+kind: trace
+title:
+  ko: 두 값이 사라지는 순서
+  en: The order in which two values go away
+prompt:
+  ko: |-
+    `Guard`는 사라질 때 자기 이름을 출력합니다. `main`은 `a`와 `b`를 차례로 만들고 한 줄을 출력한 뒤 끝납니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    A `Guard` prints its name when it goes away. `main` makes `a` and then `b`, prints one line, and ends. Write this program's output.
+notes:
+  ko: |-
+    - `impl Drop for Guard`의 `drop`은 `Guard` 값이 사라질 때 Rust가 자동으로 부르는 method입니다.
+    - `&'static str`은 문자열 literal의 타입입니다.
+    - 이름이 `_`로 시작하는 변수는 쓰이지 않아도 경고가 나지 않습니다.
+  en: |-
+    - The `drop` in `impl Drop for Guard` is a method Rust calls automatically when a `Guard` value goes away.
+    - `&'static str` is the type of a string literal.
+    - A variable whose name starts with `_` gives no warning when it is not used.
+code: |
+  struct Guard(&'static str);
+
+  impl Drop for Guard {
+      fn drop(&mut self) {
+          println!("drop {}", self.0);
+      }
+  }
+
+  fn main() {
+      let _a = Guard("a");
+      let _b = Guard("b");
+      println!("end of main");
+  }
+expect:
+  stdout: |
+    end of main
+    drop b
+    drop a
+explain:
+  ko: |-
+    ```text
+    end of main
+    drop b
+    drop a
+    ```
+
+    두 가지를 예측해야 합니다.
+
+    **언제.** `drop`은 `main`의 마지막 줄이 실행된 **뒤에** 불립니다. 12번 줄의 `println!`이 먼저이고, 그다음 13번 줄의 닫는 `}`에서 변수들이 scope를 벗어납니다. 코드에는 `drop`을 부르는 줄이 없습니다. 컴파일러가 그 `}` 자리에 호출을 넣습니다.
+
+    **어떤 순서로.** 변수는 **만든 순서의 반대로** 정리됩니다. `_b`가 먼저, `_a`가 나중입니다.
+
+    | 줄 | 일어나는 일 | 출력 |
+    |---|---|---|
+    | 10 | `_a`를 만든다 | |
+    | 11 | `_b`를 만든다 | |
+    | 12 | | `end of main` |
+    | 13 | `_b`가 사라진다 | `drop b` |
+    | 13 | `_a`가 사라진다 | `drop a` |
+
+    반대 순서인 데에는 이유가 있습니다. 나중에 만든 값은 먼저 만든 값을 빌리거나 그것에 기대고 있을 수 있습니다. 먼저 만든 것을 먼저 없애면 나중 것이 사라진 값을 가리키게 됩니다. 쌓은 순서의 반대로 치우면 그런 일이 생기지 않습니다.
+
+    `Box`가 heap을 해제하는 것, `Vec`과 `String`이 버퍼를 돌려주는 것, 파일이 닫히는 것이 모두 이 `drop`으로 이루어집니다. 이 단원에서는 `drop`에 출력을 넣어서 그 시점을 눈으로 확인합니다.
+  en: |-
+    ```text
+    end of main
+    drop b
+    drop a
+    ```
+
+    There are two things to predict.
+
+    **When.** `drop` is called **after** the last line of `main` has run. The `println!` on line 12 comes first, and then the variables go out of scope at the closing `}` on line 13. No line in the code calls `drop`. The compiler puts the calls at that `}`.
+
+    **In what order.** Variables are cleaned up **in the reverse of the order they were made.** `_b` goes first and `_a` after it.
+
+    | Line | What happens | Printed |
+    |---|---|---|
+    | 10 | `_a` is made | |
+    | 11 | `_b` is made | |
+    | 12 | | `end of main` |
+    | 13 | `_b` goes away | `drop b` |
+    | 13 | `_a` goes away | `drop a` |
+
+    There is a reason for the reverse order. A value made later may borrow, or rely on, a value made earlier. Removing the earlier one first would leave the later one pointing at a value that is gone. Clearing away in the reverse of the order things were stacked up avoids that.
+
+    A `Box` freeing the heap, a `Vec` or a `String` giving back its buffer, and a file being closed are all done through this `drop`. In this lesson, `drop` prints something so that the moment can be seen.

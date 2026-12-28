@@ -1,0 +1,111 @@
+id: weak-compile-field-through-weak
+kind: compile
+title:
+  ko: Weak를 통해 field 읽기
+  en: Reading a field through a Weak
+prompt:
+  ko: |-
+    `owner`는 `Rc<Owner>`이고 `weak`는 그것을 `downgrade`한 `Weak<Owner>`입니다. 11번 줄은 `Rc`를 통해, 12번 줄은 `Weak`를 통해 `name`을 읽습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `owner` is an `Rc<Owner>`, and `weak` is the `Weak<Owner>` made by `downgrade` from it. Line 11 reads `name` through the `Rc`, and line 12 through the `Weak`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::rc::Rc;
+
+  struct Owner {
+      name: String,
+  }
+
+  fn main() {
+      let owner = Rc::new(Owner { name: String::from("Kim") });
+      let weak = Rc::downgrade(&owner);
+
+      println!("{}", owner.name);
+      println!("{}", weak.name);
+  }
+expect:
+  compiles: false
+  error: E0609
+  line: 12
+explain:
+  ko: |-
+    컴파일되지 않습니다. 12번 줄에서 `E0609`입니다.
+
+    ```text
+    error[E0609]: no field `name` on type `std::rc::Weak<Owner>`
+      --> src/main.rs:12:25
+       |
+    12 |     println!("{}", weak.name);
+       |                         ^^^^ unknown field
+    ```
+
+    11번 줄의 `owner.name`이 되는 것은 `Rc<Owner>`가 `Deref<Target = Owner>`를 구현하기 때문입니다(15.2). Rust가 `Rc`를 자동으로 벗겨서 `Owner`의 field를 찾습니다.
+
+    **`Weak<T>`는 `Deref`를 구현하지 않습니다.** 그래서 Rust는 `Weak<Owner>` 자체에서 `name`을 찾고, 그런 field가 없다고 말합니다.
+
+    일부러 그렇게 만든 것입니다. `Deref::deref`는 `&T`를 반드시 돌려줘야 하는데, `Weak`가 가리키는 값은 이미 정리되었을 수 있습니다. 돌려줄 `&T`가 없는 경우가 있으므로 `Deref`를 구현할 수 없습니다. 대신 `upgrade()`가 `Option`을 돌려줍니다.
+
+    ```rust
+    match weak.upgrade() {
+        Some(owner) => println!("{}", owner.name),
+        None => println!("owner is gone"),
+    }
+    ```
+
+    | 타입 | 값이 있다는 보장 | 값에 닿는 법 |
+    |---|---|---|
+    | `&T`, `Box<T>`, `Rc<T>` | 항상 있다 | 바로. `x.field` |
+    | `Weak<T>` | 없을 수 있다 | `upgrade()`로 `Option<Rc<T>>`를 얻어 확인한 뒤 |
+    | `Option<T>` | 없을 수 있다 | `match`, `if let`으로 확인한 뒤 |
+
+    6장에서 본 `Option`과 같은 설계입니다. "없을 수 있는 것"을 "항상 있는 것"처럼 쓰는 코드는 컴파일되지 않습니다. Python의 `weakref`에서는 `w().name`이라고 쓸 수 있고, 객체가 사라진 뒤에는 실행 중에 `AttributeError`가 납니다.
+
+    리뷰에서는 `None`인 경우의 처리를 봅니다.
+
+    | 코드 | 판단 |
+    |---|---|
+    | `weak.upgrade().unwrap().name` | 컴파일된다. 값이 사라졌으면 panic. "여기서는 반드시 살아 있다"는 근거가 구조에 있어야 한다 |
+    | `if let Some(o) = weak.upgrade() { ... }` | 사라진 경우를 조용히 건너뛴다. 건너뛰어도 되는 일인지 본다 |
+    | `match`로 두 경우를 모두 다룬다 | 가장 분명하다 |
+
+    `E0609`를 없애려고 `Weak`를 `Rc`로 되돌리는 변경은 조심해서 봅니다. 그 field가 `Weak`였던 이유가 cycle을 끊기 위해서였다면 leak이 돌아옵니다.
+  en: |-
+    It does not compile: `E0609` on line 12.
+
+    ```text
+    error[E0609]: no field `name` on type `std::rc::Weak<Owner>`
+      --> src/main.rs:12:25
+       |
+    12 |     println!("{}", weak.name);
+       |                         ^^^^ unknown field
+    ```
+
+    `owner.name` on line 11 works because `Rc<Owner>` implements `Deref<Target = Owner>` (15.2). Rust takes the `Rc` off automatically and finds the field of `Owner`.
+
+    **`Weak<T>` does not implement `Deref`.** So Rust looks for `name` on `Weak<Owner>` itself, and says there is no such field.
+
+    It was made that way on purpose. `Deref::deref` must return a `&T`, but the value a `Weak` points at may already have been cleaned up. There are cases with no `&T` to return, so `Deref` cannot be implemented. In its place `upgrade()` returns an `Option`.
+
+    ```rust
+    match weak.upgrade() {
+        Some(owner) => println!("{}", owner.name),
+        None => println!("owner is gone"),
+    }
+    ```
+
+    | Type | Guarantee that the value is there | Reaching the value |
+    |---|---|---|
+    | `&T`, `Box<T>`, `Rc<T>` | always there | directly. `x.field` |
+    | `Weak<T>` | may be gone | after getting an `Option<Rc<T>>` from `upgrade()` and checking |
+    | `Option<T>` | may be absent | after checking with `match` or `if let` |
+
+    It is the same design as the `Option` of chapter 6. Code that uses "something that may not be there" as if it were "always there" does not compile. With Python's `weakref` you can write `w().name`, and once the object is gone that is an `AttributeError` at run time.
+
+    In review, look at how the `None` case is handled.
+
+    | Code | Judgement |
+    |---|---|
+    | `weak.upgrade().unwrap().name` | compiles. Panics if the value is gone. The grounds for "it is certainly alive here" have to be in the structure |
+    | `if let Some(o) = weak.upgrade() { ... }` | silently skips the gone case. See whether it is something that may be skipped |
+    | handling both cases with `match` | the clearest |
+
+    Be careful with a change that turns the `Weak` back into an `Rc` to get rid of the `E0609`. If the field was a `Weak` in order to break a cycle, the leak comes back.

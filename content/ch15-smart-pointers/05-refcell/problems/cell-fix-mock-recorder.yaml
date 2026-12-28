@@ -1,0 +1,277 @@
+id: cell-fix-mock-recorder
+kind: fix
+test: true
+title:
+  ko: 받은 알림을 기록하는 테스트용 객체
+  en: A test object that records the notifications it gets
+prompt:
+  ko: |-
+    `Budget`은 지출이 한도의 90%를 넘거나 한도를 넘으면 `Notifier`로 알립니다. 테스트는 실제 알림을 보내는 대신, 받은 메시지를 모아 두는 `Recorder`를 넣어서 무엇이 보내졌는지 확인하려 합니다.
+
+    테스트 코드가 컴파일되지 않습니다. 두 테스트가 통과하게 고치세요.
+
+    - `Notifier` trait과 `Budget`은 바꾸지 않습니다. `notify`는 `&self`를 받아야 합니다.
+    - `tests` module 안의 `Recorder`와, 테스트에서 `Recorder`를 만들고 확인하는 줄은 바꿔도 됩니다. 테스트가 확인하는 내용은 그대로 둡니다.
+  en: |-
+    `Budget` notifies through a `Notifier` when spending passes 90% of the limit or goes over the limit. Instead of sending real notifications, the tests put in a `Recorder` that collects the messages it gets, to check what was sent.
+
+    The test code does not compile. Fix it so that both tests pass.
+
+    - Do not change the `Notifier` trait or `Budget`. `notify` has to take `&self`.
+    - Inside the `tests` module, `Recorder` and the lines of the tests that make and check a `Recorder` may be changed. Keep what the tests check as it is.
+code: |
+  pub trait Notifier {
+      fn notify(&self, text: &str);
+  }
+
+  pub struct Budget<'a, N: Notifier> {
+      notifier: &'a N,
+      limit: u32,
+      spent: u32,
+  }
+
+  impl<'a, N: Notifier> Budget<'a, N> {
+      pub fn new(notifier: &'a N, limit: u32) -> Self {
+          Budget { notifier, limit, spent: 0 }
+      }
+
+      pub fn spend(&mut self, amount: u32) {
+          self.spent += amount;
+          if self.spent > self.limit {
+              self.notifier.notify("over budget");
+          } else if self.spent * 10 >= self.limit * 9 {
+              self.notifier.notify("90% used");
+          }
+      }
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      struct Recorder {
+          seen: Vec<String>,
+      }
+
+      impl Notifier for Recorder {
+          fn notify(&self, text: &str) {
+              self.seen.push(text.to_string());
+          }
+      }
+
+      #[test]
+      fn quiet_below_ninety_percent() {
+          let recorder = Recorder { seen: Vec::new() };
+          let mut budget = Budget::new(&recorder, 100);
+
+          budget.spend(50);
+
+          assert!(recorder.seen.is_empty());
+      }
+
+      #[test]
+      fn warns_then_reports_over() {
+          let recorder = Recorder { seen: Vec::new() };
+          let mut budget = Budget::new(&recorder, 100);
+
+          budget.spend(95);
+          budget.spend(10);
+
+          assert_eq!(recorder.seen, vec!["90% used", "over budget"]);
+      }
+  }
+starter:
+  error: E0596
+solution: |
+  pub trait Notifier {
+      fn notify(&self, text: &str);
+  }
+
+  pub struct Budget<'a, N: Notifier> {
+      notifier: &'a N,
+      limit: u32,
+      spent: u32,
+  }
+
+  impl<'a, N: Notifier> Budget<'a, N> {
+      pub fn new(notifier: &'a N, limit: u32) -> Self {
+          Budget { notifier, limit, spent: 0 }
+      }
+
+      pub fn spend(&mut self, amount: u32) {
+          self.spent += amount;
+          if self.spent > self.limit {
+              self.notifier.notify("over budget");
+          } else if self.spent * 10 >= self.limit * 9 {
+              self.notifier.notify("90% used");
+          }
+      }
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+      use std::cell::RefCell;
+
+      struct Recorder {
+          seen: RefCell<Vec<String>>,
+      }
+
+      impl Notifier for Recorder {
+          fn notify(&self, text: &str) {
+              self.seen.borrow_mut().push(text.to_string());
+          }
+      }
+
+      #[test]
+      fn quiet_below_ninety_percent() {
+          let recorder = Recorder { seen: RefCell::new(Vec::new()) };
+          let mut budget = Budget::new(&recorder, 100);
+
+          budget.spend(50);
+
+          assert!(recorder.seen.borrow().is_empty());
+      }
+
+      #[test]
+      fn warns_then_reports_over() {
+          let recorder = Recorder { seen: RefCell::new(Vec::new()) };
+          let mut budget = Budget::new(&recorder, 100);
+
+          budget.spend(95);
+          budget.spend(10);
+
+          assert_eq!(*recorder.seen.borrow(), vec!["90% used", "over budget"]);
+      }
+  }
+require:
+  - pattern: 'pub trait Notifier \{\s*fn notify\(&self, text: &str\);\s*\}'
+    message:
+      ko: "`Notifier` trait은 바꾸지 않습니다. `notify`는 `&self`를 받아야 합니다."
+      en: "Do not change the `Notifier` trait. `notify` has to take `&self`."
+  - pattern: 'notifier: &''a N,'
+    message:
+      ko: "`Budget`은 바꾸지 않습니다. `notifier`는 `&'a N`이어야 합니다."
+      en: "Do not change `Budget`. `notifier` has to be `&'a N`."
+  - pattern: 'budget\.spend\(95\);\s*budget\.spend\(10\);[\s\S]*"90% used", "over budget"'
+    message:
+      ko: "`warns_then_reports_over`가 확인하는 내용은 그대로 둡니다."
+      en: "Keep what `warns_then_reports_over` checks as it is."
+  - pattern: 'budget\.spend\(50\);[\s\S]*is_empty\(\)'
+    message:
+      ko: "`quiet_below_ninety_percent`가 확인하는 내용은 그대로 둡니다."
+      en: "Keep what `quiet_below_ninety_percent` checks as it is."
+forbid:
+  - pattern: 'unsafe'
+    message:
+      ko: "`unsafe`로 규칙을 건너뛰지 마세요. 표준 라이브러리에 이 일을 하는 안전한 타입이 있습니다."
+      en: "Do not get around the rules with `unsafe`. The standard library has a safe type for this."
+explain:
+  ko: |-
+    처음 코드는 36번 줄에서 `E0596`입니다.
+
+    ```text
+    error[E0596]: cannot borrow `self.seen` as mutable, as it is behind a `&` reference
+      --> src/lib.rs:36:13
+       |
+    36 |             self.seen.push(text.to_string());
+       |             ^^^^^^^^^ `self` is a `&` reference, so it cannot be borrowed as mutable
+       |
+    help: consider changing this to be a mutable reference in the `impl` method and the `trait` definition
+    ```
+
+    `notify`는 `&self`를 받는데 `Vec`에 push하려면 `&mut`가 필요합니다.
+
+    **rustc의 제안은 여기서 맞는 답이 아닙니다.** help는 trait의 `notify`를 `&mut self`로 바꾸라고 합니다. 그러면 테스트용 객체 하나를 위해 trait의 약속이 바뀌고, `Budget`은 `&'a mut N`을 들고 있어야 하며, 알림을 보내면서 아무 상태도 바꾸지 않는 실제 구현들까지 `&mut`를 요구받습니다. 테스트 때문에 공개 API를 바꾸는 셈입니다.
+
+    바꿔야 할 것은 `Recorder`입니다. `&self`로도 기록할 수 있게 field를 `RefCell`로 감쌉니다.
+
+    ```rust
+    use std::cell::RefCell;
+
+    struct Recorder {
+        seen: RefCell<Vec<String>>,
+    }
+
+    impl Notifier for Recorder {
+        fn notify(&self, text: &str) {
+            self.seen.borrow_mut().push(text.to_string());
+        }
+    }
+    ```
+
+    테스트에서는 만들 때 `RefCell::new`로 감싸고, 확인할 때 `borrow()`로 읽습니다.
+
+    ```rust
+    let recorder = Recorder { seen: RefCell::new(Vec::new()) };
+    assert!(recorder.seen.borrow().is_empty());
+    assert_eq!(*recorder.seen.borrow(), vec!["90% used", "over budget"]);
+    ```
+
+    `assert_eq!`의 `*`는 `Ref<Vec<String>>`에서 `Vec<String>`을 꺼내 비교하게 합니다.
+
+    **`RefCell`이 정당한 자리가 이런 곳입니다.**
+
+    | 조건 | 이 코드에서 |
+    |---|---|
+    | signature를 바꿀 수 없다 | `notify(&self, ...)`는 trait이 정한 것이다 |
+    | 밖에서 보기에 값이 바뀌지 않는다 | `Budget` 입장에서 알림을 보내는 것은 notifier를 바꾸는 일이 아니다 |
+    | 안에서는 기록이 필요하다 | 테스트가 무엇이 보내졌는지 봐야 한다 |
+
+    이 코드에서 panic할 위험도 따져 봅니다. `notify` 안의 guard는 그 문장에서 끝납니다. 테스트의 `borrow()`도 `assert` 문장 안에서 끝나고, 그때 `Budget`은 `notify`를 부르고 있지 않습니다. guard가 변수에 담기는 곳이 없으므로 겹칠 수 없습니다.
+
+    `Mutex<Vec<String>>`으로도 풀리고 테스트도 통과합니다. thread를 쓰지 않는 테스트에서는 `RefCell`이면 충분합니다.
+  en: |-
+    The starting code fails with `E0596` on line 36.
+
+    ```text
+    error[E0596]: cannot borrow `self.seen` as mutable, as it is behind a `&` reference
+      --> src/lib.rs:36:13
+       |
+    36 |             self.seen.push(text.to_string());
+       |             ^^^^^^^^^ `self` is a `&` reference, so it cannot be borrowed as mutable
+       |
+    help: consider changing this to be a mutable reference in the `impl` method and the `trait` definition
+    ```
+
+    `notify` takes `&self`, and pushing onto the `Vec` needs a `&mut`.
+
+    **rustc's suggestion is not the right answer here.** The help says to change the trait's `notify` to `&mut self`. That changes the trait's contract for the sake of one test object, `Budget` would have to hold a `&'a mut N`, and real implementations that send a notification without changing any state would be made to demand `&mut` too. It amounts to changing a public API because of a test.
+
+    What has to change is `Recorder`. Wrap the field in a `RefCell` so that it can record through `&self` as well.
+
+    ```rust
+    use std::cell::RefCell;
+
+    struct Recorder {
+        seen: RefCell<Vec<String>>,
+    }
+
+    impl Notifier for Recorder {
+        fn notify(&self, text: &str) {
+            self.seen.borrow_mut().push(text.to_string());
+        }
+    }
+    ```
+
+    In the tests, wrap it with `RefCell::new` when making it, and read it with `borrow()` when checking.
+
+    ```rust
+    let recorder = Recorder { seen: RefCell::new(Vec::new()) };
+    assert!(recorder.seen.borrow().is_empty());
+    assert_eq!(*recorder.seen.borrow(), vec!["90% used", "over budget"]);
+    ```
+
+    The `*` in `assert_eq!` takes the `Vec<String>` out of the `Ref<Vec<String>>` for the comparison.
+
+    **This is the kind of place where a `RefCell` is justified.**
+
+    | Condition | In this code |
+    |---|---|
+    | the signature cannot change | `notify(&self, ...)` is fixed by the trait |
+    | the value does not change as seen from outside | to `Budget`, sending a notification is not changing the notifier |
+    | a record is needed inside | the tests have to see what was sent |
+
+    Consider the risk of a panic in this code as well. The guard inside `notify` ends within that statement. The `borrow()` in the tests ends within the `assert` statement too, and `Budget` is not calling `notify` at that moment. No guard is put in a variable anywhere, so nothing can overlap.
+
+    `Mutex<Vec<String>>` solves it as well, and the tests pass. In tests that use no threads, `RefCell` is enough.

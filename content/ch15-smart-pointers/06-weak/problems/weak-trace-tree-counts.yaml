@@ -1,0 +1,132 @@
+id: weak-trace-tree-counts
+kind: trace
+title:
+  ko: 부모와 자식의 count
+  en: The counts of a parent and a child
+prompt:
+  ko: |-
+    `Node`는 자식들을 `Rc`로, 부모를 `Weak`로 가리킵니다. `counts`는 strong count와 weak count를 출력합니다. `branch`는 안쪽 block에서 만들어져 `leaf`의 부모가 됩니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    `Node` points at its children with `Rc` and at its parent with `Weak`. `counts` prints the strong count and the weak count. `branch` is made in the inner block and becomes the parent of `leaf`. Write this program's output.
+code: |
+  use std::cell::RefCell;
+  use std::rc::{Rc, Weak};
+
+  struct Node {
+      parent: RefCell<Weak<Node>>,
+      children: RefCell<Vec<Rc<Node>>>,
+  }
+
+  fn counts(label: &str, node: &Rc<Node>) {
+      println!("{label}: strong {} weak {}", Rc::strong_count(node), Rc::weak_count(node));
+  }
+
+  fn main() {
+      let leaf = Rc::new(Node {
+          parent: RefCell::new(Weak::new()),
+          children: RefCell::new(vec![]),
+      });
+      counts("leaf", &leaf);
+
+      {
+          let branch = Rc::new(Node {
+              parent: RefCell::new(Weak::new()),
+              children: RefCell::new(vec![Rc::clone(&leaf)]),
+          });
+          *leaf.parent.borrow_mut() = Rc::downgrade(&branch);
+
+          counts("branch", &branch);
+          counts("leaf", &leaf);
+          println!("children {}", branch.children.borrow().len());
+          println!("parent alive {}", leaf.parent.borrow().upgrade().is_some());
+      }
+
+      println!("parent alive {}", leaf.parent.borrow().upgrade().is_some());
+      counts("leaf", &leaf);
+  }
+expect:
+  stdout: |
+    leaf: strong 1 weak 0
+    branch: strong 1 weak 1
+    leaf: strong 2 weak 0
+    children 1
+    parent alive true
+    parent alive false
+    leaf: strong 1 weak 0
+explain:
+  ko: |-
+    ```text
+    leaf: strong 1 weak 0
+    branch: strong 1 weak 1
+    leaf: strong 2 weak 0
+    children 1
+    parent alive true
+    parent alive false
+    leaf: strong 1 weak 0
+    ```
+
+    | 줄 | 일어나는 일 | leaf (strong, weak) | branch (strong, weak) |
+    |---|---|---|---|
+    | 14 | `leaf`를 만든다. 부모는 빈 `Weak` | 1, 0 | |
+    | 21 | `branch`를 만든다. 자식으로 `Rc::clone(&leaf)` | 2, 0 | 1, 0 |
+    | 25 | `leaf.parent`가 `branch`를 `Weak`로 가리킨다 | 2, 0 | 1, 1 |
+    | 31 | block이 끝나고 변수 `branch`가 사라진다 | 1, 0 | 정리됨 |
+
+    안쪽 block 안의 모양은 이렇습니다.
+
+    ```text
+               strong
+    branch ───────────> leaf
+       ^                 │
+       └──── weak ───────┘
+    ```
+
+    **아래로는 strong, 위로는 weak입니다.** `branch`가 `leaf`를 소유하므로 `leaf`의 strong이 2가 되고, `leaf`는 `branch`를 가리키기만 하므로 `branch`의 strong은 1 그대로이고 weak만 1이 됩니다.
+
+    **31번 줄.** 변수 `branch`가 사라지면 `branch`의 strong이 1에서 0이 됩니다. weak가 1 남아 있어도 값은 정리됩니다. `Node`가 정리되면서 `children`의 `Vec`이 사라지고, 그 안의 `Rc`가 사라져 `leaf`의 strong이 2에서 1로 내려갑니다.
+
+    **33번 줄.** `leaf.parent`는 여전히 `Weak`를 갖고 있지만 가리키던 `branch`는 사라졌습니다. `upgrade()`는 `None`이고 `parent alive false`입니다. `leaf`는 부모가 사라진 것을 안전하게 알 수 있습니다. 해제된 메모리를 가리키는 pointer가 남는 것이 아니라, 물어보면 "없다"는 답이 옵니다.
+
+    15번 줄의 `Weak::new()`는 아무것도 가리키지 않는 `Weak`입니다. `upgrade()`하면 항상 `None`입니다. "부모가 아직 없다"와 "부모가 있었는데 사라졌다"가 같은 모양이 됩니다.
+
+    **`parent`가 `Rc`였다면** 25번 줄에서 `branch`의 strong이 2가 됩니다. 31번 줄에서 변수가 사라져도 1이 남고, `branch`는 `leaf`가 쥐고 `leaf`는 `branch`가 쥔 cycle이 됩니다. 33번 줄은 `parent alive true`를 출력할 것이고, 프로그램은 똑같이 정상 종료합니다. 출력의 한 줄만 다르고, 두 node는 정리되지 않습니다.
+
+    어느 쪽을 `Weak`로 할지는 **"누가 사라지면 누가 따라 사라져야 하는가"로** 정합니다. 부모가 사라지면 자식은 따라 사라져도 됩니다(다른 owner가 없다면). 자식이 사라진다고 부모가 사라져서는 안 됩니다. 그래서 부모에서 자식으로가 `Rc`, 자식에서 부모로가 `Weak`입니다.
+  en: |-
+    ```text
+    leaf: strong 1 weak 0
+    branch: strong 1 weak 1
+    leaf: strong 2 weak 0
+    children 1
+    parent alive true
+    parent alive false
+    leaf: strong 1 weak 0
+    ```
+
+    | Line | What happens | leaf (strong, weak) | branch (strong, weak) |
+    |---|---|---|---|
+    | 14 | `leaf` is made. Its parent is an empty `Weak` | 1, 0 | |
+    | 21 | `branch` is made, with `Rc::clone(&leaf)` as a child | 2, 0 | 1, 0 |
+    | 25 | `leaf.parent` points at `branch` with a `Weak` | 2, 0 | 1, 1 |
+    | 31 | the block ends and the variable `branch` goes away | 1, 0 | cleaned up |
+
+    Inside the inner block the shape is this.
+
+    ```text
+               strong
+    branch ───────────> leaf
+       ^                 │
+       └──── weak ───────┘
+    ```
+
+    **Downwards is strong, upwards is weak.** `branch` owns `leaf`, so the strong count of `leaf` becomes 2. `leaf` only points at `branch`, so the strong count of `branch` stays 1 and only its weak count becomes 1.
+
+    **Line 31.** When the variable `branch` goes away, the strong count of `branch` goes from 1 to 0. The value is cleaned up even though a weak count of 1 remains. As the `Node` is cleaned up, the `Vec` in `children` goes away, the `Rc` in it goes away, and the strong count of `leaf` goes down from 2 to 1.
+
+    **Line 33.** `leaf.parent` still holds a `Weak`, but the `branch` it pointed at is gone. `upgrade()` is `None`, and it prints `parent alive false`. `leaf` can find out safely that its parent is gone. No pointer to freed memory is left behind. Asking gets the answer "not there".
+
+    `Weak::new()` on line 15 is a `Weak` that points at nothing. `upgrade()` on it is always `None`. "There is no parent yet" and "there was a parent and it is gone" look the same.
+
+    **Had `parent` been an `Rc`,** the strong count of `branch` would become 2 on line 25. When the variable goes away on line 31, 1 would remain, and there would be a cycle with `branch` held by `leaf` and `leaf` held by `branch`. Line 33 would print `parent alive true`, and the program would end normally just the same. Only one line of the output differs, and the two nodes are not cleaned up.
+
+    Which side is the `Weak` one is decided by **"when who goes away, who should go with it?"** When a parent goes away, its children may go with it (if they have no other owner). A child going away must not take the parent. So parent to child is `Rc`, and child to parent is `Weak`.

@@ -1,0 +1,173 @@
+id: deref-fix-implement-deref
+kind: fix
+title:
+  ko: MyBox를 &str 자리에 넘기기
+  en: Passing a MyBox where a &str is expected
+prompt:
+  ko: |-
+    `hello`는 `&str`을 받습니다. `main`은 `MyBox<String>`의 reference를 그대로 넘깁니다. 컴파일되지 않습니다. 컴파일되고 아래 출력이 나오게 고치세요.
+
+    - `main`과 `hello`는 바꾸지 않습니다.
+    - `MyBox`가 `Box`처럼 동작하게 만듭니다.
+  en: |-
+    `hello` takes a `&str`. `main` passes a reference to a `MyBox<String>` as it is. It does not compile. Fix it so that it compiles and prints the output below.
+
+    - Do not change `main` or `hello`.
+    - Make `MyBox` behave the way `Box` does.
+code: |
+  struct MyBox<T>(T);
+
+  impl<T> MyBox<T> {
+      fn new(x: T) -> MyBox<T> {
+          MyBox(x)
+      }
+  }
+
+  fn hello(name: &str) {
+      println!("Hello, {name}!");
+  }
+
+  fn main() {
+      let m = MyBox::new(String::from("Rust"));
+      hello(&m);
+  }
+starter:
+  error: E0308
+expect:
+  stdout: |
+    Hello, Rust!
+solution: |
+  use std::ops::Deref;
+
+  struct MyBox<T>(T);
+
+  impl<T> MyBox<T> {
+      fn new(x: T) -> MyBox<T> {
+          MyBox(x)
+      }
+  }
+
+  impl<T> Deref for MyBox<T> {
+      type Target = T;
+
+      fn deref(&self) -> &T {
+          &self.0
+      }
+  }
+
+  fn hello(name: &str) {
+      println!("Hello, {name}!");
+  }
+
+  fn main() {
+      let m = MyBox::new(String::from("Rust"));
+      hello(&m);
+  }
+require:
+  - pattern: 'let m = MyBox::new\(String::from\("Rust"\)\);\s*hello\(&m\);'
+    message:
+      ko: "`main`은 바꾸지 마세요."
+      en: "Do not change `main`."
+  - pattern: 'fn hello\(name: &str\)'
+    message:
+      ko: "`hello`의 signature는 바꾸지 마세요."
+      en: "Do not change the signature of `hello`."
+  - pattern: 'Deref\s+for\s+MyBox'
+    message:
+      ko: "`MyBox`에 `Deref`를 구현하세요."
+      en: "Implement `Deref` for `MyBox`."
+explain:
+  ko: |-
+    처음 코드는 15번 줄에서 `E0308`입니다.
+
+    ```text
+    error[E0308]: mismatched types
+      --> src/main.rs:15:11
+       |
+    15 |     hello(&m);
+       |     ----- ^^ expected `&str`, found `&MyBox<String>`
+       |     |
+       |     arguments to this function are incorrect
+    ```
+
+    `&MyBox<String>`과 `&str`은 다른 타입이고, 컴파일러는 둘을 이을 방법을 모릅니다. `MyBox`에 `Deref`를 구현하면 그 방법이 생깁니다.
+
+    ```rust
+    use std::ops::Deref;
+
+    impl<T> Deref for MyBox<T> {
+        type Target = T;
+
+        fn deref(&self) -> &T {
+            &self.0
+        }
+    }
+    ```
+
+    이제 15번 줄은 한 글자도 바꾸지 않고 컴파일됩니다.
+
+    | 단계 | 타입 | 누가 이어 주는가 |
+    |---|---|---|
+    | `&m` | `&MyBox<String>` | |
+    | | `&String` | 방금 구현한 `MyBox<T>`의 `Deref` |
+    | | `&str` | 표준 library의 `String`의 `Deref` |
+
+    구현한 것은 첫 단계 하나입니다. 두 번째 단계는 이미 있었고, 컴파일러가 둘을 이어서 적용합니다.
+
+    **구현할 때 정하는 것은 둘입니다.**
+
+    | | 여기서 | 뜻 |
+    |---|---|---|
+    | `type Target` | `T` | 이 타입을 벗기면 무엇이 나오는가 |
+    | `deref`의 본문 | `&self.0` | 그 값이 어디에 있는가 |
+
+    `Target`은 trait에 딸린 타입입니다(associated type). `impl<T> Deref for MyBox<T>` 하나에 `Target`은 하나만 정할 수 있어서, 컴파일러는 `MyBox<String>`을 벗기면 `String`이 나온다는 것을 따져 볼 필요 없이 압니다.
+
+    `Deref`가 없을 때 쓸 수 있는 다른 방법은 `hello(&m.0)`처럼 호출하는 쪽에서 안쪽 값을 꺼내는 것입니다. 호출하는 곳이 많으면 그 모든 곳이 `MyBox`의 내부 구조를 알아야 합니다. `Deref`는 그 지식을 타입 한 곳에 둡니다.
+  en: |-
+    The starting code is `E0308` on line 15.
+
+    ```text
+    error[E0308]: mismatched types
+      --> src/main.rs:15:11
+       |
+    15 |     hello(&m);
+       |     ----- ^^ expected `&str`, found `&MyBox<String>`
+       |     |
+       |     arguments to this function are incorrect
+    ```
+
+    `&MyBox<String>` and `&str` are different types, and the compiler knows no way to connect the two. Implementing `Deref` for `MyBox` gives it one.
+
+    ```rust
+    use std::ops::Deref;
+
+    impl<T> Deref for MyBox<T> {
+        type Target = T;
+
+        fn deref(&self) -> &T {
+            &self.0
+        }
+    }
+    ```
+
+    Line 15 now compiles without changing a character.
+
+    | Step | Type | What connects it |
+    |---|---|---|
+    | `&m` | `&MyBox<String>` | |
+    | | `&String` | the `Deref` of `MyBox<T>` just implemented |
+    | | `&str` | the `Deref` of the standard library's `String` |
+
+    What you implemented is the first step only. The second was already there, and the compiler chains the two.
+
+    **An implementation decides two things.**
+
+    | | Here | Meaning |
+    |---|---|---|
+    | `type Target` | `T` | what comes out when this type is peeled off |
+    | the body of `deref` | `&self.0` | where that value is |
+
+    `Target` is a type that belongs to the trait (an associated type). One `impl<T> Deref for MyBox<T>` can set only one `Target`, so the compiler knows, with nothing to work out, that peeling a `MyBox<String>` gives a `String`.
+
+    The other way, without `Deref`, is for the caller to take the inner value out, as in `hello(&m.0)`. With many call sites, every one of them has to know the inside of `MyBox`. `Deref` keeps that knowledge in one place, the type.

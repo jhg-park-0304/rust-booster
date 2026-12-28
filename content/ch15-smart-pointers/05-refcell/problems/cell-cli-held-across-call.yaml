@@ -1,0 +1,141 @@
+id: cell-cli-held-across-call
+kind: cli
+title:
+  ko: 빌린 채로 다른 method 부르기
+  en: Calling another method while borrowed
+prompt:
+  ko: |-
+    `Journal`은 줄을 `RefCell<Vec<String>>`에 모읍니다. `add`는 한 줄을 넣고, `add_all`은 지금 몇 줄인지 출력한 뒤 여러 줄을 `add`로 넣습니다. 이 프로그램은 **경고 없이 컴파일됩니다.** 인자 없이 실행했을 때의 결과 세 가지를 예측하세요.
+  en: |-
+    `Journal` collects lines in a `RefCell<Vec<String>>`. `add` puts in one line, and `add_all` prints how many lines there are now and then puts in several lines with `add`. This program **compiles with no warning.** Predict the three results of running it with no arguments.
+code: |
+  use std::cell::RefCell;
+
+  struct Journal {
+      lines: RefCell<Vec<String>>,
+  }
+
+  impl Journal {
+      fn add(&self, line: &str) {
+          self.lines.borrow_mut().push(line.to_string());
+      }
+
+      fn add_all(&self, extra: &[&str]) {
+          let lines = self.lines.borrow();
+          println!("had {}", lines.len());
+          for line in extra {
+              self.add(line);
+          }
+      }
+  }
+
+  fn main() {
+      let journal = Journal { lines: RefCell::new(Vec::new()) };
+      journal.add("start");
+      println!("added start");
+      journal.add_all(&["a", "b"]);
+      println!("total {}", journal.lines.borrow().len());
+  }
+run:
+  args: []
+expect:
+  stdout: |
+    added start
+    had 1
+  stderr: panic
+  exit: 101
+explain:
+  ko: |-
+    | 남기는 것 | 값 |
+    |---|---|
+    | stdout | `added start`, `had 1` |
+    | stderr | panic 메시지 |
+    | exit code | `101` |
+
+    ```text
+    thread 'main' panicked at src/main.rs:9:20:
+    RefCell already borrowed
+    ```
+
+    panic이 난 곳은 9번 줄, `add` 안의 `borrow_mut()`입니다. **원인은 13번 줄에 있습니다.**
+
+    | 줄 | 일어나는 일 | 살아 있는 guard |
+    |---|---|---|
+    | 23 | `add("start")`. guard를 얻고 그 문장에서 돌려준다 | |
+    | 24 | `added start` 출력 | |
+    | 13 | `add_all`이 `borrow()`의 guard를 `lines`에 담는다 | lines (`Ref`) |
+    | 14 | `had 1` 출력 | lines |
+    | 16 | `self.add(line)`을 부른다 | lines |
+    | 9 | `add`가 `borrow_mut()`를 부른다. 읽는 쪽이 살아 있다 | panic |
+
+    `lines`는 14번 줄에서 마지막으로 쓰이지만, guard는 **변수가 scope를 벗어날 때까지** 살아 있습니다. 그 scope는 `add_all`의 끝인 18번 줄까지입니다. 그 사이에 부른 `add`가 같은 `RefCell`을 `borrow_mut()`하려다 실패합니다.
+
+    4장에서 reference는 마지막으로 쓰인 뒤에는 끝난 것으로 본다고 배웠습니다. guard는 그렇지 않습니다. `Ref`에는 `Drop`이 있고, `Drop`은 scope의 끝에서 불립니다(15.3).
+
+    **panic 메시지가 가리키는 줄이 고칠 줄이 아닙니다.** 9번 줄의 `add`는 혼자서는 문제가 없습니다. 23번 줄에서 잘 동작했습니다. 고칠 곳은 guard를 오래 들고 있는 13번 줄입니다.
+
+    ```rust
+    fn add_all(&self, extra: &[&str]) {
+        println!("had {}", self.lines.borrow().len());   // guard가 이 문장에서 끝난다
+        for line in extra {
+            self.add(line);
+        }
+    }
+    ```
+
+    이렇게 고치면 출력은 `added start`, `had 1`, `total 3`이고 정상 종료합니다. guard를 변수에 담아야 한다면 block으로 감싸거나 `drop(lines)`를 호출 앞에 둡니다.
+
+    보통의 `&`와 `&mut`였다면 컴파일러가 이 겹침을 찾아 주었을 것입니다. `RefCell`에서는 사람이 찾아야 하고, 찾는 방법은 이것입니다.
+
+    1. `let x = something.borrow();` 또는 `borrow_mut();`처럼 **guard가 변수에 담기는 곳**을 찾는다.
+    2. 그 변수의 scope 안에서 **부르는 함수를 모두** 본다.
+    3. 그 함수들이 같은 `RefCell`을 빌리는지 확인한다. 직접 빌리지 않아도, 그 안에서 부르는 함수나 넘겨받은 callback이 빌릴 수 있다.
+
+    이 코드처럼 같은 타입의 method끼리 부르는 경우가 가장 흔합니다. method 하나하나는 맞고, 조합했을 때만 panic합니다.
+  en: |-
+    | What it leaves | Value |
+    |---|---|
+    | stdout | `added start`, `had 1` |
+    | stderr | a panic message |
+    | exit code | `101` |
+
+    ```text
+    thread 'main' panicked at src/main.rs:9:20:
+    RefCell already borrowed
+    ```
+
+    The panic is on line 9, at the `borrow_mut()` inside `add`. **The cause is on line 13.**
+
+    | Line | What happens | Guards alive |
+    |---|---|---|
+    | 23 | `add("start")`. Gets a guard and gives it back within that statement | |
+    | 24 | prints `added start` | |
+    | 13 | `add_all` puts the guard of `borrow()` in `lines` | lines (`Ref`) |
+    | 14 | prints `had 1` | lines |
+    | 16 | calls `self.add(line)` | lines |
+    | 9 | `add` calls `borrow_mut()`. A reader is alive | panic |
+
+    `lines` is last used on line 14, but the guard stays alive **until the variable goes out of scope.** That scope runs to line 18, the end of `add_all`. The `add` called in between tries to `borrow_mut()` the same `RefCell` and fails.
+
+    Chapter 4 taught that a reference is treated as finished after its last use. A guard is not. `Ref` has a `Drop`, and `Drop` is called at the end of the scope (15.3).
+
+    **The line the panic message points at is not the line to fix.** `add` on line 9 has nothing wrong with it on its own. It worked on line 23. The place to fix is line 13, which holds the guard for a long time.
+
+    ```rust
+    fn add_all(&self, extra: &[&str]) {
+        println!("had {}", self.lines.borrow().len());   // the guard ends in this statement
+        for line in extra {
+            self.add(line);
+        }
+    }
+    ```
+
+    Fixed this way, the output is `added start`, `had 1`, `total 3`, and the program ends normally. If the guard has to be in a variable, wrap it in a block or put `drop(lines)` before the calls.
+
+    With ordinary `&` and `&mut`, the compiler would have found this overlap. With `RefCell` a person has to find it, and this is how.
+
+    1. Find the places where **a guard is put in a variable**, such as `let x = something.borrow();` or `borrow_mut();`.
+    2. Look at **every function called** within the scope of that variable.
+    3. Check whether those functions borrow the same `RefCell`. Even if they do not borrow it directly, a function they call, or a callback passed in, may.
+
+    Methods of the same type calling each other, as in this code, is the most common case. Each method is right by itself, and the panic comes only from the combination.

@@ -1,0 +1,124 @@
+id: cell-trace-shared-stock
+kind: trace
+title:
+  ko: 두 장바구니가 같은 재고를 줄이기
+  en: Two carts taking from the same stock
+prompt:
+  ko: |-
+    `kim`과 `lee`의 `Cart`가 같은 재고(`Rc<RefCell<u32>>`)를 가리킵니다. `take(n)`은 재고가 충분하면 `n`만큼 줄이고 `true`를, 모자라면 그대로 두고 `false`를 돌려줍니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    The `Cart`s of `kim` and `lee` point at the same stock (`Rc<RefCell<u32>>`). `take(n)` lowers the stock by `n` and returns `true` if there is enough, and leaves it alone and returns `false` if not. Write this program's output.
+code: |
+  use std::cell::RefCell;
+  use std::rc::Rc;
+
+  struct Cart {
+      name: &'static str,
+      stock: Rc<RefCell<u32>>,
+  }
+
+  impl Cart {
+      fn take(&self, n: u32) -> bool {
+          let mut stock = self.stock.borrow_mut();
+          if *stock >= n {
+              *stock -= n;
+              true
+          } else {
+              false
+          }
+      }
+  }
+
+  fn main() {
+      let stock = Rc::new(RefCell::new(5));
+      let kim = Cart { name: "kim", stock: Rc::clone(&stock) };
+      let lee = Cart { name: "lee", stock: Rc::clone(&stock) };
+
+      println!("{} {}", kim.name, kim.take(3));
+      println!("{} {}", lee.name, lee.take(3));
+      println!("{} {}", lee.name, lee.take(2));
+      println!("left {} owners {}", stock.borrow(), Rc::strong_count(&stock));
+  }
+expect:
+  stdout: |
+    kim true
+    lee false
+    lee true
+    left 0 owners 3
+explain:
+  ko: |-
+    ```text
+    kim true
+    lee false
+    lee true
+    left 0 owners 3
+    ```
+
+    | 줄 | 호출 | 호출 전 재고 | 결과 | 호출 후 재고 |
+    |---|---|---|---|---|
+    | 26 | `kim.take(3)` | 5 | `true` | 2 |
+    | 27 | `lee.take(3)` | 2 | `false` | 2 |
+    | 28 | `lee.take(2)` | 2 | `true` | 0 |
+
+    `kim`이 줄인 재고를 `lee`가 봅니다. 두 `Cart`가 **같은 `RefCell`을** 가리키기 때문입니다.
+
+    ```text
+    stock ─────┐
+    kim.stock ─┼─> RefCell { 5 }      count 3
+    lee.stock ─┘
+    ```
+
+    마지막 줄의 `owners 3`은 `main`의 `stock`, `kim.stock`, `lee.stock`입니다.
+
+    **두 타입이 각자 한 가지씩 맡습니다.**
+
+    | 층 | 맡는 일 | 없으면 |
+    |---|---|---|
+    | `Rc<...>` | 두 `Cart`가 같은 값을 소유한다 | `Cart`마다 재고가 따로 생긴다 |
+    | `RefCell<...>` | `&self`인 `take`가 값을 바꾼다 | `E0594`. `Rc`로는 `&`밖에 얻지 못한다 |
+
+    `Rc<u32>`만 쓰면 공유는 되지만 줄일 수 없고, `RefCell<u32>`만 쓰면 줄일 수는 있지만 `Cart` 둘이 나눠 가질 수 없습니다.
+
+    **`take` 안의 guard는 안전합니다.** 11번 줄의 `stock`은 `RefMut`를 변수에 담지만, 그 변수가 살아 있는 동안 `take`는 다른 함수를 부르지 않고 같은 `RefCell`을 다시 빌리지도 않습니다. 함수가 끝나면 guard가 사라집니다. `main`에서 `kim.take`와 `lee.take`는 차례로 불리므로 겹치지 않습니다.
+
+    26번 줄에서 `kim.take(3)`의 guard는 `println!`의 인자를 계산하는 동안에만 있고, `take`가 돌려주는 것은 `bool`입니다. 29번 줄의 `stock.borrow()`도 그때는 다른 guard가 없습니다.
+
+    **이 설계가 치르는 값.** 재고가 바뀌는 곳이 타입만 봐서는 드러나지 않습니다. `kim.take(3)`은 `&kim`만 쓰는데 `lee`가 보는 값이 달라집니다. `Rc<RefCell<T>>`는 Python의 공유 객체가 주는 편리함과 함께 "누가 이 값을 바꿨는가"라는 질문도 가져옵니다. 재고의 owner를 하나로 두고 `fn take(stock: &mut u32, n: u32)`처럼 넘길 수 있는 구조라면 그쪽이 더 읽기 쉽습니다.
+  en: |-
+    ```text
+    kim true
+    lee false
+    lee true
+    left 0 owners 3
+    ```
+
+    | Line | Call | Stock before | Result | Stock after |
+    |---|---|---|---|---|
+    | 26 | `kim.take(3)` | 5 | `true` | 2 |
+    | 27 | `lee.take(3)` | 2 | `false` | 2 |
+    | 28 | `lee.take(2)` | 2 | `true` | 0 |
+
+    `lee` sees the stock that `kim` lowered, because the two `Cart`s point at **the same `RefCell`.**
+
+    ```text
+    stock ─────┐
+    kim.stock ─┼─> RefCell { 5 }      count 3
+    lee.stock ─┘
+    ```
+
+    The `owners 3` on the last line are `stock` in `main`, `kim.stock` and `lee.stock`.
+
+    **Each of the two types takes care of one thing.**
+
+    | Layer | What it does | Without it |
+    |---|---|---|
+    | `Rc<...>` | two `Cart`s own the same value | each `Cart` gets a stock of its own |
+    | `RefCell<...>` | `take`, which has `&self`, changes the value | `E0594`. An `Rc` gives out only a `&` |
+
+    With only `Rc<u32>` there is sharing but no way to lower it, and with only `RefCell<u32>` it can be lowered but two `Cart`s cannot both have it.
+
+    **The guard inside `take` is safe.** `stock` on line 11 puts a `RefMut` in a variable, but while that variable is alive `take` calls no other function and does not borrow the same `RefCell` again. The guard goes away when the function ends. In `main`, `kim.take` and `lee.take` are called one after the other, so they do not overlap.
+
+    On line 26 the guard of `kim.take(3)` exists only while the arguments of `println!` are being computed, and what `take` returns is a `bool`. The `stock.borrow()` on line 29 has no other guard around either.
+
+    **What this design pays.** Where the stock changes does not show from the types alone. `kim.take(3)` uses only `&kim`, and the value `lee` sees changes. `Rc<RefCell<T>>` brings the convenience of Python's shared objects together with the question "who changed this value?" If the structure allows one owner of the stock, passed along as in `fn take(stock: &mut u32, n: u32)`, that is easier to read.

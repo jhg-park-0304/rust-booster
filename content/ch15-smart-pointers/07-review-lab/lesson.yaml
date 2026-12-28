@@ -1,0 +1,14 @@
+id: ch15-review-lab
+title:
+  ko: 리뷰 실습
+  en: Review lab
+kind: lab
+book:
+  section: "15"
+  url: https://doc.rust-lang.org/book/ch15-00-smart-pointers.html
+problems:
+  - slab-compare-shared-inventory
+  - slab-compare-parent-link
+  - slab-review-folder-tree
+  - slab-design-outline-node
+  - slab-design-shared-config

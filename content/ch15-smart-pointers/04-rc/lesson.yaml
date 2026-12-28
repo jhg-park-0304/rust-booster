@@ -1,0 +1,16 @@
+id: ch15-rc
+title:
+  ko: Rc로 owner를 여럿 두기
+  en: Several owners with Rc
+book:
+  section: "15.4"
+  url: https://doc.rust-lang.org/book/ch15-04-rc.html
+probes:
+  - rc-probe-two-owners-box
+problems:
+  - rc-trace-strong-count
+  - rc-trace-which-clone
+  - rc-compile-mutate-through-rc
+  - rc-trace-last-owner
+  - rc-compile-thread
+  - rc-fix-shared-customer

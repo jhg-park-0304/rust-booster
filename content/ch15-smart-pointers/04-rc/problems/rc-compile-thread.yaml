@@ -1,0 +1,102 @@
+id: rc-compile-thread
+kind: compile
+title:
+  ko: Rc를 다른 thread로 보내기
+  en: Sending an Rc to another thread
+prompt:
+  ko: |-
+    `thread::spawn`은 closure를 새 thread에서 실행합니다(16장). `move` closure가 `for_thread`를 가져갑니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `thread::spawn` runs a closure on a new thread (chapter 16). The `move` closure takes `for_thread`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::rc::Rc;
+  use std::thread;
+
+  fn main() {
+      let total = Rc::new(42);
+      let for_thread = Rc::clone(&total);
+
+      let handle = thread::spawn(move || {
+          println!("thread: {for_thread}");
+      });
+
+      handle.join().unwrap();
+      println!("main: {total}");
+  }
+expect:
+  compiles: false
+  error: E0277
+  line: 8
+explain:
+  ko: |-
+    컴파일되지 않습니다. 8번 줄에서 `E0277`입니다.
+
+    ```text
+    error[E0277]: `Rc<i32>` cannot be sent between threads safely
+    ```
+
+    이어지는 help 줄이 이유를 말합니다.
+
+    ```text
+    = help: within `{closure@src/main.rs:8:32: 8:39}`, the trait `Send` is not implemented for `Rc<i32>`
+    ```
+
+    `thread::spawn`은 closure가 `Send`이기를 요구합니다. `Send`는 "다른 thread로 넘겨도 안전하다"는 표시인 trait이고(16장), closure는 자기가 잡은 값이 모두 `Send`일 때만 `Send`입니다. 이 closure는 `Rc<i32>`를 잡았고, **`Rc`는 `Send`가 아닙니다.**
+
+    `Rc`가 `Send`가 아닌 이유는 count입니다. `Rc::clone`과 `Drop`은 count를 보통의 정수처럼 읽고, 더하고, 씁니다. 두 thread가 동시에 그렇게 하면 한쪽의 갱신이 사라질 수 있습니다.
+
+    ```text
+    thread A: count를 읽는다 (2)
+    thread B: count를 읽는다 (2)
+    thread A: 1을 쓴다
+    thread B: 1을 쓴다        실제 owner는 0인데 count는 1, 또는 그 반대
+    ```
+
+    count가 실제보다 크면 값이 영영 정리되지 않고, 작으면 아직 쓰고 있는 값이 해제됩니다. 안에 든 것이 `i32`처럼 해롭지 않은 값이어도 마찬가지입니다. 문제는 값이 아니라 count입니다.
+
+    이 코드에서 `total`과 `for_thread`는 서로 다른 변수이지만 **같은 count**를 가리킵니다. `for_thread`만 thread로 넘겨도 main thread의 `total`과 count를 나눠 쓰게 됩니다.
+
+    | 타입 | count를 다루는 방식 | thread 사이 | 비용 |
+    |---|---|---|---|
+    | `Rc<T>` | 보통의 정수 연산 | 안 된다. 컴파일 에러 | 싸다 |
+    | `Arc<T>` | atomic 연산 | 된다 | 조금 더 든다 |
+
+    고치는 방법은 `Rc`를 `Arc`로 바꾸는 것입니다(`use std::sync::Arc;`). 쓰는 법은 같습니다.
+
+    리뷰어가 가져갈 것은 둘입니다. 첫째, 이 실수는 **컴파일할 때 잡힙니다.** "혹시 `Rc`를 thread에 넘기지 않았나"를 눈으로 찾을 필요가 없습니다. 둘째, 그래서 반대로 "thread를 쓸지도 모르니 전부 `Arc`로 하자"는 제안은 근거가 약합니다. 한 thread 안에서만 쓰는 값이면 `Rc`가 맞고, 나중에 thread로 넘기게 되면 컴파일러가 알려 줍니다.
+  en: |-
+    It does not compile: `E0277` on line 8.
+
+    ```text
+    error[E0277]: `Rc<i32>` cannot be sent between threads safely
+    ```
+
+    The help line that follows gives the reason.
+
+    ```text
+    = help: within `{closure@src/main.rs:8:32: 8:39}`, the trait `Send` is not implemented for `Rc<i32>`
+    ```
+
+    `thread::spawn` requires the closure to be `Send`. `Send` is a trait that marks "safe to hand to another thread" (chapter 16), and a closure is `Send` only when every value it captured is `Send`. This closure captured an `Rc<i32>`, and **`Rc` is not `Send`.**
+
+    The reason `Rc` is not `Send` is the count. `Rc::clone` and `Drop` read, add to and write the count like an ordinary integer. If two threads do that at the same time, one side's update can be lost.
+
+    ```text
+    thread A: reads the count (2)
+    thread B: reads the count (2)
+    thread A: writes 1
+    thread B: writes 1        there are 0 real owners but the count is 1, or the reverse
+    ```
+
+    If the count is higher than the truth, the value is never cleaned up. If it is lower, a value still in use is freed. This holds even when what is inside is as harmless as an `i32`. The problem is the count, not the value.
+
+    In this code `total` and `for_thread` are different variables, but they point at **the same count.** Handing only `for_thread` to the thread still means sharing the count with `total` on the main thread.
+
+    | Type | How the count is handled | Between threads | Cost |
+    |---|---|---|---|
+    | `Rc<T>` | ordinary integer operations | not allowed. Compile error | cheap |
+    | `Arc<T>` | atomic operations | allowed | a little more |
+
+    The fix is to change `Rc` to `Arc` (`use std::sync::Arc;`). It is used the same way.
+
+    A reviewer takes two things from this. First, this mistake is **caught at compile time.** There is no need to look by eye for "was an `Rc` handed to a thread somewhere?" Second, and for that reason, the opposite suggestion, "we might use threads, so make everything `Arc`", has weak grounds. For a value used within one thread, `Rc` is right, and if it is later handed to a thread, the compiler will say so.
