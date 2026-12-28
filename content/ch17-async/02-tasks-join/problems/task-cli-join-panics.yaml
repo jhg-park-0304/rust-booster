@@ -1,0 +1,148 @@
+id: task-cli-join-panics
+kind: cli
+title:
+  ko: join 안에서 난 panic
+  en: A panic inside a join
+prompt:
+  ko: |-
+    `loader`는 150ms 뒤에 빈 `Vec`의 첫 원소를 읽으려 합니다. `ticker`는 100ms 간격으로 세 줄을 출력합니다. 둘은 `trpl::join`으로 묶여 있습니다. 이 프로그램은 **경고 없이 컴파일됩니다.** 인자 없이 실행했을 때의 결과를 예측하세요.
+  en: |-
+    After 150 ms `loader` tries to read the first element of an empty `Vec`. `ticker` prints three lines 100 ms apart. The two are joined with `trpl::join`. This program **compiles with no warning.** Predict the results of running it with no arguments.
+code: |
+  use std::time::Duration;
+
+  fn main() {
+      trpl::block_on(async {
+          let loader = async {
+              trpl::sleep(Duration::from_millis(150)).await;
+              println!("loaded");
+              let rows: Vec<u32> = Vec::new();
+              rows[0]
+          };
+
+          let ticker = async {
+              for i in 1..=3 {
+                  println!("tick {i}");
+                  trpl::sleep(Duration::from_millis(100)).await;
+              }
+          };
+
+          let (first_row, ()) = trpl::join(loader, ticker).await;
+          println!("first row {first_row}");
+      });
+      println!("done");
+  }
+run:
+  args: []
+expect:
+  stdout: |
+    tick 1
+    tick 2
+    loaded
+  stderr: panic
+  exit: 101
+explain:
+  ko: |-
+    | 남기는 것 | 값 |
+    |---|---|
+    | stdout | `tick 1`, `tick 2`, `loaded` |
+    | stderr | panic 메시지 |
+    | exit code | `101` |
+
+    ```text
+    thread 'main' panicked at src/main.rs:9:17:
+    index out of bounds: the len is 0 but the index is 0
+    ```
+
+    `tick 3`도, `first row`도, `done`도 나오지 않습니다.
+
+    | 시각 | 일어나는 일 |
+    |---|---|
+    | 0ms | `join`이 `loader`를 실행한다. 6번 줄에서 멈춘다. 이어서 `ticker`: `tick 1` |
+    | 100ms | `tick 2` |
+    | 150ms | `loader`가 이어서 실행된다: `loaded`. 9번 줄에서 panic |
+    | 150ms | panic이 `join`을 지나, async block을 지나, `block_on`을 지나 `main`까지 올라간다 |
+
+    **panic한 thread의 이름이 `'main'`입니다.** `join`은 새 thread도 새 task도 만들지 않습니다. `loader`와 `ticker`는 바깥 async block의 일부로, `block_on`을 부른 main thread에서 실행됩니다. 그래서 `loader` 안의 panic은 그대로 `main`의 panic입니다. `ticker`는 15번 줄에서 자던 채로 함께 사라집니다.
+
+    `loader`를 task로 떼어 내면 결과가 달라집니다.
+
+    ```rust
+    let loader = trpl::spawn_task(async {
+        trpl::sleep(Duration::from_millis(150)).await;
+        println!("loaded");
+        let rows: Vec<u32> = Vec::new();
+        rows[0]
+    });
+
+    // ticker는 그대로
+
+    let (first_row, ()) = trpl::join(loader, ticker).await;
+    match first_row {
+        Ok(row) => println!("first row {row}"),
+        Err(error) => println!("loader failed, panic: {}", error.is_panic()),
+    }
+    ```
+
+    이번에는 stdout에 `tick 1`, `tick 2`, `loaded`, `tick 3`, `loader failed, panic: true`, `done`이 나오고 exit code는 `0`입니다. stderr의 panic 메시지는 `thread 'tokio-rt-worker' panicked`로 시작합니다. panic은 그 task에서 멈추고, `JoinHandle`이 `Err`로 알려 줍니다. `JoinHandle`도 future이므로 `join`에 그대로 넘길 수 있습니다.
+
+    | `loader`가 | panic이 닿는 곳 | `ticker` | exit code |
+    |---|---|---|---|
+    | `join`에 넘긴 future | `main`까지 | 함께 끝난다 | `101` |
+    | `spawn_task`한 task | 그 task까지. `handle.await`이 `Err` | 끝까지 돈다 | `main`이 정한다 |
+
+    16.1의 표와 같습니다. task는 thread처럼 **실패를 가두는 경계**이고, `join`은 경계가 아닙니다.
+
+    실제 코드에서는 panic보다 `Result`가 흔합니다. `loader`가 `Result<u32, Error>`를 돌려주면 `join`은 `(Result<u32, Error>, ())`를 돌려주고, `ticker`는 끝까지 돕니다. 하나가 실패하면 나머지를 기다리지 않고 곧바로 끝내고 싶다면 futures crate의 `try_join`이 그 일을 합니다. 어느 쪽이 맞는지는 "하나가 실패했을 때 나머지 결과가 쓸모가 있는가"로 정합니다.
+  en: |-
+    | What is left | Value |
+    |---|---|
+    | stdout | `tick 1`, `tick 2`, `loaded` |
+    | stderr | a panic message |
+    | exit code | `101` |
+
+    ```text
+    thread 'main' panicked at src/main.rs:9:17:
+    index out of bounds: the len is 0 but the index is 0
+    ```
+
+    Neither `tick 3` nor `first row` nor `done` appears.
+
+    | Time | What happens |
+    |---|---|
+    | 0 ms | `join` runs `loader`, which pauses on line 6. Then `ticker`: `tick 1` |
+    | 100 ms | `tick 2` |
+    | 150 ms | `loader` continues: `loaded`. It panics on line 9 |
+    | 150 ms | The panic goes up through `join`, through the async block, through `block_on`, to `main` |
+
+    **The name of the thread that panicked is `'main'`.** `join` makes no new thread and no new task. `loader` and `ticker` are parts of the outer async block and run on the main thread, which called `block_on`. So a panic inside `loader` is simply `main`'s panic. `ticker` goes with it, asleep on line 15.
+
+    Split `loader` off as a task and the result changes.
+
+    ```rust
+    let loader = trpl::spawn_task(async {
+        trpl::sleep(Duration::from_millis(150)).await;
+        println!("loaded");
+        let rows: Vec<u32> = Vec::new();
+        rows[0]
+    });
+
+    // ticker as before
+
+    let (first_row, ()) = trpl::join(loader, ticker).await;
+    match first_row {
+        Ok(row) => println!("first row {row}"),
+        Err(error) => println!("loader failed, panic: {}", error.is_panic()),
+    }
+    ```
+
+    Now stdout has `tick 1`, `tick 2`, `loaded`, `tick 3`, `loader failed, panic: true`, `done`, and the exit code is `0`. The panic message on stderr begins `thread 'tokio-rt-worker' panicked`. The panic stops at that task, and the `JoinHandle` reports it as an `Err`. A `JoinHandle` is a future too, so it can be handed to `join` as it is.
+
+    | `loader` is | How far the panic goes | `ticker` | exit code |
+    |---|---|---|---|
+    | A future handed to `join` | Up to `main` | Ends with it | `101` |
+    | A task made with `spawn_task` | Up to that task. `handle.await` is `Err` | Runs to the end | `main` decides |
+
+    It is the table of 16.1 again. Like a thread, a task is **a boundary that contains a failure**, and `join` is not a boundary.
+
+    In real code a `Result` is more common than a panic. If `loader` returns `Result<u32, Error>`, `join` returns `(Result<u32, Error>, ())` and `ticker` runs to the end. To stop at once when one fails, without waiting for the rest, the futures crate has `try_join`. Which is right is decided by "when one has failed, are the other results still of use?"

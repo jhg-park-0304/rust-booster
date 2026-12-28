@@ -1,0 +1,103 @@
+id: task-compile-spawn-borrows
+kind: compile
+title:
+  ko: 지역 변수를 쓰는 task
+  en: A task that uses a local variable
+prompt:
+  ko: |-
+    `name`은 바깥 async block의 지역 변수입니다. 새 task가 `name`을 읽고, 바깥 block은 10번 줄에서 그 task가 끝나기를 기다립니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `name` is a local variable of the outer async block. The new task reads `name`, and the outer block waits for that task to finish on line 10. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn main() {
+      trpl::block_on(async {
+          let name = String::from("report");
+
+          let handle = trpl::spawn_task(async {
+              println!("writing {name}");
+              name.len()
+          });
+
+          let len = handle.await.unwrap();
+          println!("{len}");
+      });
+  }
+expect:
+  compiles: false
+  error: E0373
+  line: 5
+explain:
+  ko: |-
+    컴파일되지 않습니다. 5번 줄에서 `E0373`입니다.
+
+    ```text
+    error[E0373]: async block may outlive the current function, but it borrows `name`, which is owned by the current function
+    ```
+
+    ```text
+    5 |         let handle = trpl::spawn_task(async {
+      |                                       ^^^^^ may outlive borrowed value `name`
+    6 |             println!("writing {name}");
+      |                                ---- `name` is borrowed here
+    ```
+
+    16.1에서 `thread::spawn`에 `move` 없는 closure를 넘겼을 때와 같은 에러 코드, 같은 이유입니다. `move`가 없는 async block은 바깥 변수를 **빌립니다.** 그런데 `spawn_task`는 넘겨받은 future가 `'static`이기를 요구합니다. task는 자기를 만든 코드와 따로 돌고, 언제 끝날지 타입으로는 알 수 없기 때문입니다.
+
+    10번 줄에서 기다리니까 실제로는 안전하지만, 컴파일러는 그것을 보지 않습니다. `handle.await`을 지워도 `spawn_task`의 타입은 그대로이고, 그때는 정말로 `name`이 먼저 사라질 수 있습니다. 규칙은 "기다릴 수도 있다"가 아니라 "타입이 보장한다"여야 합니다.
+
+    rustc가 알려 주는 대로 `move`를 붙이면 됩니다.
+
+    ```rust
+    let handle = trpl::spawn_task(async move {
+        println!("writing {name}");
+        name.len()
+    });
+    ```
+
+    `async move`는 block이 쓰는 변수의 **소유권을 future 안으로 가져갑니다.** 이제 future는 아무것도 빌리지 않으므로 `'static`입니다. 대신 `name`은 task의 것이 되었고, 바깥 block은 더 쓸 수 없습니다. 11번 줄을 `println!("{name} {len}");`으로 바꾸면 이번에는 `E0382`(borrow of moved value)가 납니다.
+
+    | 바깥 block도 `name`이 필요하다면 | 방법 |
+    |---|---|
+    | 값을 복사해도 된다 | `let for_task = name.clone();` 뒤에 `async move`가 `for_task`를 가져간다 |
+    | task가 다 쓰고 돌려주면 된다 | task가 `name`을 반환하고, `handle.await`으로 돌려받는다 |
+    | 여러 task가 함께 읽어야 한다 | `Arc<String>` (16.3) |
+    | task로 떼어 낼 필요가 없다 | `join`을 쓴다. 지금 task 안에서 도는 future는 빌릴 수 있다 |
+
+    네 번째 줄이 thread에는 없던 선택지입니다. `spawn_task`는 "runtime에게 맡기고 나는 내 길을 간다"이고, 그 대가가 `'static`입니다. 일을 함께 진행시키기만 하면 되고 떼어 낼 필요가 없다면, `join`은 그 대가를 요구하지 않습니다. 다음 문제에서 봅니다.
+  en: |-
+    It does not compile. `E0373` on line 5.
+
+    ```text
+    error[E0373]: async block may outlive the current function, but it borrows `name`, which is owned by the current function
+    ```
+
+    ```text
+    5 |         let handle = trpl::spawn_task(async {
+      |                                       ^^^^^ may outlive borrowed value `name`
+    6 |             println!("writing {name}");
+      |                                ---- `name` is borrowed here
+    ```
+
+    The same error code, for the same reason, as handing `thread::spawn` a closure without `move` in 16.1. An async block without `move` **borrows** outside variables. But `spawn_task` requires the future it is given to be `'static`: a task runs apart from the code that made it, and its types do not say when it will end.
+
+    Line 10 waits, so in fact this is safe, but the compiler does not look at that. Remove `handle.await` and the type of `spawn_task` is the same, and then `name` really can be gone first. The rule has to be "the types guarantee it", not "it might be waited for".
+
+    Add `move`, as rustc suggests.
+
+    ```rust
+    let handle = trpl::spawn_task(async move {
+        println!("writing {name}");
+        name.len()
+    });
+    ```
+
+    `async move` **takes ownership** of the variables the block uses **into the future.** The future now borrows nothing, so it is `'static`. In return `name` belongs to the task, and the outer block cannot use it any more. Change line 11 to `println!("{name} {len}");` and this time the error is `E0382` (borrow of moved value).
+
+    | If the outer block needs `name` too | How |
+    |---|---|
+    | A copy is acceptable | `let for_task = name.clone();`, and the `async move` takes `for_task` |
+    | The task can give it back when done | The task returns `name`, and `handle.await` brings it back |
+    | Several tasks have to read it together | `Arc<String>` (16.3) |
+    | It need not be split off as a task | Use `join`. A future that runs inside the current task can borrow |
+
+    The fourth row is a choice threads did not have. `spawn_task` means "the runtime has it now, and I go my own way", and `'static` is the price. When the work only has to progress together and need not be split off, `join` does not ask that price. The next problem shows it.

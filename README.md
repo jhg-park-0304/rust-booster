@@ -8,7 +8,7 @@ When AI writes most of the code, the skill that matters is reviewing it: predict
 
 It is a web app you run on your own machine. Explanations are available in Korean (with Rust terms kept in English) and in English.
 
-> Status: prototype. Chapter 3 (variables, types, functions, control flow), chapter 4 (ownership, borrowing, slices), chapter 5 (structs, derive, methods) and chapter 6 (enums, `Option`, `match`, `if let`) are complete. Chapter 7 (packages, crates, modules) is complete as well, and is read inside real repositories. Chapter 8 (`Vec`, `String`, `HashMap`), chapter 9 (`panic!`, `Result`, `?`), chapter 10 (generics, traits, lifetimes), chapter 11 (tests, run with a real `cargo test`), chapter 12 (a command line program: arguments, environment variables, stdout, stderr, exit code), chapter 13 (closures and what they capture, `FnOnce`/`FnMut`/`Fn`, iterators and lazy adapters, `minigrep` rewritten with iterators), chapter 14 (dev and release profiles, documentation comments run as tests, the public API and publishing, workspaces, `cargo install`), chapter 15 (`Box`, `Deref` and deref coercion, `Drop`, `Rc`, `RefCell` and interior mutability, reference cycles and `Weak`) and chapter 16 (threads and `join`, `move` closures and scoped threads, channels, `Mutex` and its guard, `Arc<Mutex<T>>`, `Send` and `Sync`) are complete too. 500 problems in all. The other chapters are not written yet.
+> Status: prototype. Chapter 3 (variables, types, functions, control flow), chapter 4 (ownership, borrowing, slices), chapter 5 (structs, derive, methods) and chapter 6 (enums, `Option`, `match`, `if let`) are complete. Chapter 7 (packages, crates, modules) is complete as well, and is read inside real repositories. Chapter 8 (`Vec`, `String`, `HashMap`), chapter 9 (`panic!`, `Result`, `?`), chapter 10 (generics, traits, lifetimes), chapter 11 (tests, run with a real `cargo test`), chapter 12 (a command line program: arguments, environment variables, stdout, stderr, exit code), chapter 13 (closures and what they capture, `FnOnce`/`FnMut`/`Fn`, iterators and lazy adapters, `minigrep` rewritten with iterators), chapter 14 (dev and release profiles, documentation comments run as tests, the public API and publishing, workspaces, `cargo install`), chapter 15 (`Box`, `Deref` and deref coercion, `Drop`, `Rc`, `RefCell` and interior mutability, reference cycles and `Weak`) and chapter 16 (threads and `join`, `move` closures and scoped threads, channels, `Mutex` and its guard, `Arc<Mutex<T>>`, `Send` and `Sync`) and chapter 17 (futures and `.await`, tasks and `join`, async channels, yielding and timeouts, streams, `Pin`, tasks next to threads) are complete too. 551 problems in all. The other chapters are not written yet.
 
 ## How a lesson works
 
@@ -35,6 +35,8 @@ From chapter 14 on, the way a problem is built is part of the problem. A run can
 
 From chapter 16 on, a Run? problem can ask whether the program ends at all. A program that is still running after 5 seconds is stopped and recorded as one that never ends: it has no exit code, and the answer is its output up to that point. A Fix problem can start from a program that builds and then hangs.
 
+Chapter 17 is the first whose code needs crates beyond the standard library. Its problems use `trpl`, the Book's own crate over tokio and futures, and its review lab uses tokio directly (`#[tokio::main]`, `tokio::select!`). The crate is built once from `content/crates/trpl` and its lock file, into the app's data folder, and every problem of the chapter is compiled against that one build. The first build downloads tokio, futures and tokio-stream from crates.io through cargo, so it needs a network connection once; after that nothing is downloaded. The programs run on a real multi-threaded runtime, so the problems are written to have one answer: their order is fixed by `.await` and `join`, or by waits that differ by 50 ms or more. The sandbox under a chapter 17 problem can use the same crates.
+
 A tutor panel beside the lesson knows which screen you are on. Before you submit it gives hints only; afterwards it can discuss the answer.
 
 Every fact in the answer keys (output, error code, error line, panic message, where a name is defined) comes from running the real compiler or from a rust-analyzer index, never from a model. The LLM only judges your written reasoning against a fixed rubric. Without an LLM the app still works: you grade written answers yourself against the same rubric.
@@ -43,6 +45,7 @@ Every fact in the answer keys (output, error code, error line, panic message, wh
 
 - Node.js and [pnpm](https://pnpm.io). Developed and tested on Node 25; older versions are untested.
 - [Rust](https://rustup.rs) (`rustc` and `cargo` on your `PATH`). The curriculum was verified with rustc and cargo 1.96.1.
+- A network connection the first time a chapter 17 problem is built (or `pnpm verify` is run), for cargo to download tokio and futures. Everything else works offline.
 - Optional, for the tutor and for grading written answers, one of:
   - [Claude Code](https://claude.com/claude-code), installed and signed in. The app calls it headlessly, so your Claude subscription is used and no key is needed.
   - An Anthropic API credential: run `ant auth login`, or set `ANTHROPIC_API_KEY`, before starting the app.
@@ -68,7 +71,8 @@ Content lives in `content/<chapter>/<lesson>/`:
 - `lesson.yaml`: title, Book section, and the order of problems
 - `card.ko.md`, `card.en.md`: the concept card
 - `python.ko.md`, `python.en.md`: the "coming from Python" note (optional)
-- `problems/<id>.yaml`: one problem each, with the answer the author expects. A problem holds either one snippet (`code`) or a small crate (`files`, rooted at `src/main.rs`). In test mode (`kind: tests`, or `test: true`) the snippet is a library and `files` is a cargo package with `src/lib.rs` and `tests/`. A `kind: cli` problem states one run (`run: {args, env, redirect}`) and what it leaves (`expect: {stdout, stderr, exit}`); its `files` may hold a `Cargo.toml`, `src/lib.rs` and the data files the program reads. A fix problem can list `runs` in place of one expected output, and compare and review problems take a `run` (review also `data` files)
+- `problems/<id>.yaml`: one problem each, with the answer the author expects. A problem holds either one snippet (`code`) or a small crate (`files`, rooted at `src/main.rs`). In test mode (`kind: tests`, or `test: true`) the snippet is a library and `files` is a cargo package with `src/lib.rs` and `tests/`. A `kind: cli` problem states one run (`run: {args, env, redirect}`) and what it leaves (`expect: {stdout, stderr, exit}`); its `files` may hold a `Cargo.toml`, `src/lib.rs` and the data files the program reads. A fix problem can list `runs` in place of one expected output, and compare and review problems take a `run` (review also `data` files). A compile problem whose error has no code, as rustc's "future cannot be sent between threads safely" does, states `error: no-code`
+- `chapter.yaml` can list `crates: [trpl, tokio, futures]`. The problems of that chapter, and the sandbox under them, are then compiled against the crates built from `content/crates/trpl`
 
 After any change run:
 
@@ -105,7 +109,7 @@ Indexing can compile and run the build scripts of the repository and its depende
 ## Layout
 
 ```
-content/   lessons, repository snapshots, verified facts
+content/   lessons, repository snapshots, the crate chapter 17 builds on, verified facts
 server/    Hono API: answer checking, rustc runner, LLM providers, progress
 shared/    types shared by server and web
 src/       React app
@@ -121,3 +125,5 @@ scripts/   content verification, repository indexing
 | `content/repos/hyperfine/` | [sharkdp/hyperfine](https://github.com/sharkdp/hyperfine) | `c516152` | MIT OR Apache-2.0 |
 | `content/repos/bat/` | [sharkdp/bat](https://github.com/sharkdp/bat) | `fe0ba83` | MIT OR Apache-2.0 |
 | `content/repos/ripgrep/` | [BurntSushi/ripgrep](https://github.com/BurntSushi/ripgrep) | `496a9db` | Unlicense OR MIT |
+
+`content/crates/trpl/` holds `trpl` 0.3.0 from [rust-lang/book](https://github.com/rust-lang/book/tree/main/packages/trpl) (MIT OR Apache-2.0, both license texts are beside it), with its HTTP helpers taken out. It is built, not read: the code of chapter 17 compiles against it.

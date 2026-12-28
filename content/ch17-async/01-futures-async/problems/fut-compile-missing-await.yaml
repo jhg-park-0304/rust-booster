@@ -1,0 +1,155 @@
+id: fut-compile-missing-await
+kind: compile
+title:
+  ko: 빠진 await
+  en: A missing await
+prompt:
+  ko: |-
+    이번에는 `with_tax`도 `async fn`입니다. `main`은 `with_tax("pen")`이 돌려준 future를 `block_on`에 그대로 넘깁니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    This time `with_tax` is an `async fn` too. `main` hands the future that `with_tax("pen")` returns straight to `block_on`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  async fn load_price(item: &str) -> u32 {
+      item.len() as u32 * 100
+  }
+
+  async fn with_tax(item: &str) -> u32 {
+      let price: u32 = load_price(item);
+      price + price / 10
+  }
+
+  fn main() {
+      let total = trpl::block_on(with_tax("pen"));
+      println!("{total}");
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 6
+explain:
+  ko: |-
+    컴파일되지 않습니다. 6번 줄에서 `E0308`입니다.
+
+    ```text
+    error[E0308]: mismatched types
+    ```
+
+    ```text
+    6 |     let price: u32 = load_price(item);
+      |                ---   ^^^^^^^^^^^^^^^^ expected `u32`, found future
+      |                |
+      |                expected due to this
+    ```
+
+    `load_price(item)`의 타입은 `u32`가 아니라 **`u32`가 나올 future**입니다. `.await`을 빼먹었습니다. rustc가 고칠 방법까지 알려 줍니다.
+
+    ```text
+    help: consider `await`ing on the `Future`
+      |
+    6 |     let price: u32 = load_price(item).await;
+      |                                      ++++++
+    ```
+
+    11번 줄은 문제가 없습니다. `block_on`은 future를 받는 함수이므로, `with_tax("pen")`을 `.await` 없이 그대로 넘기는 것이 맞습니다. async block으로 한 번 더 감쌀 필요도 없습니다.
+
+    이 문제에서 에러가 6번 줄에 깔끔하게 난 것은 `price: u32`라는 타입 표기가 있었기 때문입니다. **표기가 없으면** 에러는 다른 곳에, 다른 모양으로 납니다.
+
+    ```rust
+    let price = load_price(item);       // 통과한다. price는 future다
+    price + price / 10                  // 여기서 에러
+    ```
+
+    ```text
+    error[E0369]: cannot divide `impl Future<Output = u32>` by `{integer}`
+    ```
+
+    future를 10으로 나눌 수 없다는 에러입니다. 원인은 한 줄 위에 있습니다. `impl Future<Output = ...>`이 낀 타입 에러를 보면 **가장 먼저 `.await`이 빠진 곳을 찾습니다.**
+
+    더 조심할 것은 값을 **쓰지 않는** 경우입니다.
+
+    ```rust
+    async fn save(line: &str) {
+        println!("saved {line}");
+    }
+
+    save("first");              // 타입 에러가 날 자리가 없다
+    save("second").await;
+    ```
+
+    이 코드는 컴파일되고, `saved second`만 출력합니다. 컴파일러가 남기는 것은 경고 하나입니다.
+
+    ```text
+    warning: unused implementer of `Future` that must be used
+      = note: futures do nothing unless you `.await` or poll them
+    ```
+
+    | `.await`을 빠뜨린 자리 | 컴파일러의 반응 | 실행 결과 |
+    |---|---|---|
+    | 결과 값을 쓰는 곳 | 에러 (`E0308`, `E0369`, `E0599` 등) | 실행까지 가지 못한다 |
+    | 결과가 `()`이거나 쓰지 않는 곳 | 경고 | **그 일이 조용히 빠진다** |
+    | `let _ = save(line);` | 아무 말도 없다 | 그 일이 조용히 빠진다 |
+
+    저장, 로그 전송, 알림처럼 **돌려받을 값이 없는 async 함수**가 위험한 쪽입니다. 경고를 에러로 다루는 설정(`#![deny(unused_must_use)]`)을 켜는 프로젝트가 많은 이유입니다.
+  en: |-
+    It does not compile. `E0308` on line 6.
+
+    ```text
+    error[E0308]: mismatched types
+    ```
+
+    ```text
+    6 |     let price: u32 = load_price(item);
+      |                ---   ^^^^^^^^^^^^^^^^ expected `u32`, found future
+      |                |
+      |                expected due to this
+    ```
+
+    The type of `load_price(item)` is not `u32` but **a future that gives a `u32`.** The `.await` was left out. rustc even says how to fix it.
+
+    ```text
+    help: consider `await`ing on the `Future`
+      |
+    6 |     let price: u32 = load_price(item).await;
+      |                                      ++++++
+    ```
+
+    Line 11 is fine. `block_on` takes a future, so handing it `with_tax("pen")` with no `.await` is right. There is no need to wrap it in another async block.
+
+    The error landed neatly on line 6 because of the annotation `price: u32`. **Without the annotation** the error appears somewhere else, in another shape.
+
+    ```rust
+    let price = load_price(item);       // accepted. price is a future
+    price + price / 10                  // the error is here
+    ```
+
+    ```text
+    error[E0369]: cannot divide `impl Future<Output = u32>` by `{integer}`
+    ```
+
+    It says a future cannot be divided by 10. The cause is one line up. When a type error has `impl Future<Output = ...>` in it, **look for a missing `.await` first.**
+
+    The case to be more careful about is a value that is **not used.**
+
+    ```rust
+    async fn save(line: &str) {
+        println!("saved {line}");
+    }
+
+    save("first");              // nowhere for a type error to appear
+    save("second").await;
+    ```
+
+    This compiles and prints only `saved second`. All the compiler leaves is one warning.
+
+    ```text
+    warning: unused implementer of `Future` that must be used
+      = note: futures do nothing unless you `.await` or poll them
+    ```
+
+    | Where the `.await` is missing | The compiler | When run |
+    |---|---|---|
+    | Where the result is used | An error (`E0308`, `E0369`, `E0599` and so on) | It never gets to run |
+    | Where the result is `()` or unused | A warning | **The work is silently skipped** |
+    | `let _ = save(line);` | Says nothing | The work is silently skipped |
+
+    The risky ones are **async functions with nothing to return**: saving, sending a log, notifying. That is why many projects turn this warning into an error (`#![deny(unused_must_use)]`).

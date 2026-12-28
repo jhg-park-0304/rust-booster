@@ -178,6 +178,7 @@ export function ResultPanel({ step, onUpdate, onReset, onOpenPlace }: Props) {
       {sandboxCode && (
         <Sandbox
           key={sandboxCode}
+          problem={problem.id}
           code={sandboxCode}
           test={sandboxTests}
           command={problem.kind === 'cli' ? { args: problem.args, env: problem.env, release: problem.release } : undefined}

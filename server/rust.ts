@@ -7,6 +7,7 @@ import { closeSync, openSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { crateFlags, hideCratePaths } from './crates.ts';
 
 export const EDITION = '2024';
 
@@ -166,10 +167,11 @@ interface RawDiagnostic {
 /**
  * rustc prints the absolute path of the installed standard library sources in
  * some notes. That path holds the user's home directory, and the recorded
- * output is committed in content/facts.json, so it is shortened here.
+ * output is committed in content/facts.json, so it is shortened here. The same
+ * goes for the paths of the crates a problem uses.
  */
 export function hideToolchainPath(text: string): string {
-  return text.replace(/(?:[A-Za-z]:)?[^\s:'"`]*[\\/]lib[\\/]rustlib[\\/]src[\\/]rust[\\/]/g, '<rust-src>/');
+  return hideCratePaths(text.replace(/(?:[A-Za-z]:)?[^\s:'"`]*[\\/]lib[\\/]rustlib[\\/]src[\\/]rust[\\/]/g, '<rust-src>/'));
 }
 
 /** `cargo --message-format=json` wraps each rustc diagnostic in a message of its own. */
@@ -252,7 +254,7 @@ async function compileIn(dir: string, source: Source): Promise<CompileResult> {
   await writeFiles(dir, files);
   const proc = await exec(
     'rustc',
-    ['--edition', EDITION, '--error-format=json', '-C', 'debuginfo=0', '-o', binName, entry],
+    ['--edition', EDITION, '--error-format=json', '-C', 'debuginfo=0', ...(await crateFlags()), '-o', binName, entry],
     dir,
     COMPILE_TIMEOUT_MS,
   );
@@ -461,11 +463,18 @@ async function cargoIn<T>(pkg: Package, fn: (dir: string, env: Record<string, st
     await writeFiles(dir, pkg.files);
     // A home of its own keeps the learner's cargo configuration out of the
     // build, and lets several packages build at once without waiting on a lock.
-    const env = {
+    const env: Record<string, string> = {
       CARGO_HOME: path.join(dir, '.cargo-home'),
       CARGO_TARGET_DIR: path.join(dir, 'target'),
       CARGO_TERM_COLOR: 'never',
     };
+    // The crates of the problem are already built. They reach rustc as arguments,
+    // not as dependencies in the manifest, so cargo has nothing to download or build.
+    const flags = await crateFlags();
+    if (flags.length > 0) {
+      env.CARGO_ENCODED_RUSTFLAGS = flags.join('\x1f');
+      env.CARGO_ENCODED_RUSTDOCFLAGS = flags.join('\x1f');
+    }
     return fn(dir, env);
   });
 }

@@ -1,0 +1,15 @@
+id: ch17-future-pin
+title:
+  ko: Future, Pin, Stream trait 들여다보기
+  en: A closer look at Future, Pin and Stream
+book:
+  section: "17.5"
+  url: https://doc.rust-lang.org/book/ch17-05-traits-for-async.html
+probes:
+  - pin-probe-poll-by-hand
+problems:
+  - pin-cli-forgot-waker
+  - pin-compile-vec-of-async-blocks
+  - pin-compile-same-fn-futures
+  - pin-fix-boxed-future-unpinned
+  - pin-trace-own-stream

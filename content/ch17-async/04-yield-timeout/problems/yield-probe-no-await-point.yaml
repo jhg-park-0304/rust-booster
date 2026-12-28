@@ -1,0 +1,113 @@
+id: yield-probe-no-await-point
+kind: trace
+title:
+  ko: await가 없는 두 future
+  en: Two futures with no await
+prompt:
+  ko: |-
+    17.2에서 `trpl::join`은 두 future를 번갈아 진행시켰습니다. 이번 두 future의 안에는 `.await`이 하나도 없습니다. `slow`는 `thread::sleep`으로 느린 일을 흉내 내는 보통 함수입니다. 출력을 예측하세요.
+  en: |-
+    In 17.2 `trpl::join` made two futures progress in turns. This time the two futures have no `.await` inside at all. `slow` is an ordinary function that imitates slow work with `thread::sleep`. Predict the output.
+code: |
+  use std::thread;
+  use std::time::Duration;
+
+  fn slow(name: &str, ms: u64) {
+      thread::sleep(Duration::from_millis(ms));
+      println!("{name} ran {ms}ms");
+  }
+
+  fn main() {
+      trpl::block_on(async {
+          let a = async {
+              println!("a started");
+              slow("a", 30);
+              slow("a", 10);
+              println!("a finished");
+          };
+
+          let b = async {
+              println!("b started");
+              slow("b", 20);
+              println!("b finished");
+          };
+
+          trpl::join(a, b).await;
+      });
+  }
+expect:
+  stdout: |
+    a started
+    a ran 30ms
+    a ran 10ms
+    a finished
+    b started
+    b ran 20ms
+    b finished
+explain:
+  ko: |-
+    ```text
+    a started
+    a ran 30ms
+    a ran 10ms
+    a finished
+    b started
+    b ran 20ms
+    b finished
+    ```
+
+    전혀 섞이지 않습니다. `a`가 처음부터 끝까지 실행된 뒤에야 `b`가 시작합니다. `b`의 일(20ms)이 `a`의 첫 일(30ms)보다 짧은데도 `b ran 20ms`가 먼저 나오지 않습니다.
+
+    **runtime이 다른 future로 넘어갈 수 있는 자리는 `.await`뿐입니다.** `.await`과 `.await` 사이의 코드는 보통의 동기 코드처럼 한 번에 끝까지 실행됩니다. 이 두 block에는 `.await`이 없으므로, 각 block이 통째로 한 덩어리입니다.
+
+    | `join`이 하는 일 | 결과 |
+    |---|---|
+    | `a`를 poll한다 | 12~15번 줄이 멈춤 없이 실행된다. `a`가 끝난다 |
+    | `b`를 poll한다 | 19~21번 줄이 멈춤 없이 실행된다. `b`가 끝난다 |
+    | 둘 다 끝났다 | `join`이 돌아온다 |
+
+    17.2에서 두 future가 번갈아 진행된 것은 `join`이 번갈아 시켜서가 아니었습니다. 각 future가 `trpl::sleep(..).await`에서 **스스로 차례를 내놓았기** 때문입니다. `join`은 내놓은 차례를 다음 future에게 줄 뿐입니다.
+
+    `thread::sleep`과 `trpl::sleep`의 차이가 여기에 있습니다.
+
+    | | 멈추는 것 | 그동안 다른 future는 |
+    |---|---|---|
+    | `thread::sleep(d)` | 이 thread 전체 | 서 있다. 그 future들을 돌릴 thread가 자고 있다 |
+    | `trpl::sleep(d).await` | 이 future만 | 진행한다 |
+
+    한 future가 `.await` 없이 오래 도는 바람에 다른 future가 진행하지 못하는 것을 starvation이라고 합니다. `thread::sleep`은 예시일 뿐이고, 긴 계산이나 `std::fs::read_to_string` 같은 blocking I/O도 똑같이 동작합니다. 컴파일러는 경고하지 않습니다. async block 안에서 보통 함수를 부르는 것은 정상적인 코드이기 때문입니다.
+
+    `join`을 `select`로 바꾸면 더 극단적입니다. `a`가 첫 poll에서 끝나 버리므로 `select`가 곧바로 돌아오고, `b`는 **한 줄도 실행되지 않습니다.**
+  en: |-
+    ```text
+    a started
+    a ran 30ms
+    a ran 10ms
+    a finished
+    b started
+    b ran 20ms
+    b finished
+    ```
+
+    Nothing is interleaved. `b` starts only after `a` has run from beginning to end. The work of `b` (20 ms) is shorter than the first work of `a` (30 ms), and still `b ran 20ms` does not come first.
+
+    **The only place where a runtime can move to another future is an `.await`.** The code between one `.await` and the next runs to its end in one go, like ordinary synchronous code. These two blocks have no `.await`, so each block is one whole piece.
+
+    | What `join` does | Result |
+    |---|---|
+    | Polls `a` | Lines 12–15 run without a pause. `a` is done |
+    | Polls `b` | Lines 19–21 run without a pause. `b` is done |
+    | Both are done | `join` returns |
+
+    The two futures of 17.2 did not progress in turns because `join` made them. They did because each future **gave up its turn by itself** at `trpl::sleep(..).await`. `join` only gives the turn that was given up to the next future.
+
+    This is where `thread::sleep` and `trpl::sleep` differ.
+
+    | | What stops | The other futures meanwhile |
+    |---|---|---|
+    | `thread::sleep(d)` | This whole thread | Stand still. The thread that would run them is asleep |
+    | `trpl::sleep(d).await` | Only this future | Progress |
+
+    When one future runs for long with no `.await` and the others cannot progress, that is called starvation. `thread::sleep` is only the example here: a long computation or blocking I/O such as `std::fs::read_to_string` behaves the same way. The compiler gives no warning, because calling an ordinary function inside an async block is normal code.
+
+    Replace `join` with `select` and it is more extreme. `a` finishes on its first poll, so `select` returns at once, and `b` **does not run a single line.**

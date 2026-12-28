@@ -1,0 +1,123 @@
+id: stream-cli-interval-take
+kind: cli
+title:
+  ko: 끝이 없는 timer를 도는 loop
+  en: A loop over a timer with no end
+prompt:
+  ko: |-
+    `trpl::interval(d)`은 `d`마다 한 번씩 **끝없이** tick을 내는 timer이고, `IntervalStream::new(..)`는 그것을 stream으로 감쌉니다. 이 stream은 스스로 `None`을 내는 일이 없습니다.
+
+    그 stream에 `take(3)`을 붙이고 `while let`으로 돕니다. 인자 없이 실행했을 때의 결과를 예측하세요.
+
+    프로그램이 끝나지 않는다고 예측한다면 "끝나지 않는다"를 고르고, stdout과 stderr에는 **멈추기 전까지** 나오는 내용을 적으세요.
+  en: |-
+    `trpl::interval(d)` is a timer that ticks once every `d`, **with no end**, and `IntervalStream::new(..)` wraps it as a stream. This stream never gives `None` by itself.
+
+    A `take(3)` is put on that stream, and a `while let` goes over it. Predict the results of running it with no arguments.
+
+    If you predict that the program never ends, choose "It never ends", and give for stdout and stderr what comes out **before it gets stuck.**
+code: |
+  use std::time::Duration;
+  use trpl::{IntervalStream, StreamExt};
+
+  fn main() {
+      trpl::block_on(async {
+          let ticks = IntervalStream::new(trpl::interval(Duration::from_millis(50)));
+          let mut first_three = ticks.take(3);
+
+          let mut count = 0;
+          while let Some(_tick) = first_three.next().await {
+              count += 1;
+              println!("tick {count}");
+          }
+          println!("stopped after {count}");
+      });
+  }
+run:
+  args: []
+expect:
+  stdout: |
+    tick 1
+    tick 2
+    tick 3
+    stopped after 3
+  stderr: none
+  ends: true
+  exit: 0
+explain:
+  ko: |-
+    | 남기는 것 | 값 |
+    |---|---|
+    | stdout | `tick 1`, `tick 2`, `tick 3`, `stopped after 3` |
+    | stderr | 없음 |
+    | 끝나는가 | **끝난다** |
+    | exit code | `0` |
+
+    밑의 timer에는 끝이 없지만, 이 프로그램이 도는 것은 timer가 아니라 **`take(3)`이 만든 새 stream**입니다.
+
+    | `first_three.next().await` | `take`가 하는 일 | 결과 |
+    |---|---|---|
+    | 첫 번째 ~ 세 번째 | 밑의 stream에서 값을 하나 당겨 넘긴다 | `Some(tick)` |
+    | 네 번째 | 밑의 stream에 **묻지도 않는다.** 이미 셋을 넘겼다 | `None` |
+
+    `while let`은 그 `None`에서 끝납니다. iterator의 `take`와 같은 동작입니다(13.2). 13.2에서 `(1..).take(3)`이 끝없는 range를 끝나게 만든 것과 같은 방법입니다.
+
+    7번 줄에서 `.take(3)`을 지우면 답이 바뀝니다.
+
+    ```rust
+    let mut ticks = IntervalStream::new(trpl::interval(Duration::from_millis(50)));
+    while let Some(_tick) = ticks.next().await { ... }
+    ```
+
+    이 loop는 끝나지 않습니다. 50ms마다 `tick N`을 영원히 출력하고, `stopped after`는 나오지 않습니다. 17.2의 "sender가 남아 있는 channel"은 조용히 멈춰 있었지만, 이쪽은 계속 일하면서 끝나지 않습니다. 둘 다 **loop 뒤의 코드에 닿지 못한다**는 점이 같습니다.
+
+    | stream | 스스로 끝나는가 |
+    |---|---|
+    | `stream_from_iter(iter)` | iterator가 끝나면 끝난다 |
+    | `ReceiverStream::new(rx)` | 모든 `Sender`가 drop되면 끝난다 |
+    | `IntervalStream::new(interval)` | 끝나지 않는다 |
+    | 위의 어느 것이든 `.take(n)` | 많아야 `n`개를 내고 끝난다 |
+
+    세부 하나. `interval`의 **첫 tick은 기다리지 않고 바로 옵니다.** 그래서 이 프로그램은 0ms, 50ms, 100ms에 tick을 받고 약 100ms 만에 끝납니다. 150ms가 아닙니다. "50ms마다 일하되 시작하자마자 한 번"이 `interval`이고, "50ms 기다린 다음 일하기"를 반복하는 것이 loop 안의 `sleep`입니다.
+
+    `_tick`의 값은 그 tick이 예정된 시각입니다. 여기서는 쓰지 않아서 이름 앞에 `_`를 붙였습니다.
+
+    **리뷰에서 찾는 방법.** `while let Some(..) = stream.next().await`를 보면 "이 stream은 무엇이 끝내는가"를 묻습니다. channel에서 `Sender`를 세던 것과 같은 질문입니다. interval, 소켓, 이벤트 stream처럼 스스로 끝나지 않는 것을 돌고 있다면, 끝내는 장치(`take`, `take_while`, timeout, loop 안의 `break`)가 있는지 찾습니다. 없다면 그 loop 뒤에 적힌 코드는 실행되지 않는 코드입니다.
+  en: |-
+    | What is left | Value |
+    |---|---|
+    | stdout | `tick 1`, `tick 2`, `tick 3`, `stopped after 3` |
+    | stderr | nothing |
+    | Does it end | **It ends** |
+    | exit code | `0` |
+
+    The timer underneath has no end, but what this program goes over is not the timer. It is **the new stream that `take(3)` made.**
+
+    | `first_three.next().await` | What `take` does | Result |
+    |---|---|---|
+    | First to third | Pulls one value from the stream underneath and passes it on | `Some(tick)` |
+    | Fourth | **Does not even ask** the stream underneath. It has already passed three on | `None` |
+
+    The `while let` ends at that `None`. It is the behaviour of the `take` of iterators (13.2), the same way `(1..).take(3)` made an endless range end.
+
+    Remove `.take(3)` from line 7 and the answer changes.
+
+    ```rust
+    let mut ticks = IntervalStream::new(trpl::interval(Duration::from_millis(50)));
+    while let Some(_tick) = ticks.next().await { ... }
+    ```
+
+    This loop does not end. It prints `tick N` every 50 ms for ever, and `stopped after` never appears. The "channel with a sender left" of 17.2 sat there quietly. This one keeps working and does not end. What the two share is that **the code after the loop is never reached.**
+
+    | Stream | Does it end by itself |
+    |---|---|
+    | `stream_from_iter(iter)` | Ends when the iterator ends |
+    | `ReceiverStream::new(rx)` | Ends when every `Sender` is dropped |
+    | `IntervalStream::new(interval)` | Does not end |
+    | Any of the above with `.take(n)` | Gives at most `n` and ends |
+
+    One detail. **The first tick of an `interval` comes at once, with no wait.** So this program gets its ticks at 0 ms, 50 ms and 100 ms and ends after about 100 ms, not 150 ms. "Work every 50 ms, and once right at the start" is `interval`. Repeating "wait 50 ms, then work" is a `sleep` inside a loop.
+
+    The value of `_tick` is the time that tick was due. It is not used here, hence the `_` in front of the name.
+
+    **How to find this in a review.** At a `while let Some(..) = stream.next().await`, ask "what ends this stream?" It is the same question as counting the `Sender`s of a channel. If the loop goes over something that does not end by itself, such as an interval, a socket or a stream of events, look for the device that ends it (`take`, `take_while`, a timeout, a `break` inside the loop). If there is none, the code written after the loop is code that never runs.

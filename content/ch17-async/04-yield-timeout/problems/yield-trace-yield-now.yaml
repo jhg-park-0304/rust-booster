@@ -1,0 +1,126 @@
+id: yield-trace-yield-now
+kind: trace
+title:
+  ko: yield_now로 차례 넘기기
+  en: Handing over the turn with yield_now
+prompt:
+  ko: |-
+    `trpl::yield_now().await`은 아무것도 기다리지 않고 **차례만** runtime에 돌려줍니다. 두 future의 몇 군데에 넣었습니다. `slow`는 앞 문제와 같습니다. 출력을 예측하세요.
+  en: |-
+    `trpl::yield_now().await` waits for nothing and only hands **the turn** back to the runtime. It has been put in a few places in the two futures. `slow` is the same as in the previous problem. Predict the output.
+code: |
+  use std::thread;
+  use std::time::Duration;
+
+  fn slow(name: &str, ms: u64) {
+      thread::sleep(Duration::from_millis(ms));
+      println!("{name} ran {ms}ms");
+  }
+
+  fn main() {
+      trpl::block_on(async {
+          let a = async {
+              println!("a started");
+              slow("a", 30);
+              slow("a", 10);
+              trpl::yield_now().await;
+              slow("a", 20);
+              println!("a finished");
+          };
+
+          let b = async {
+              println!("b started");
+              slow("b", 40);
+              trpl::yield_now().await;
+              slow("b", 15);
+              trpl::yield_now().await;
+              println!("b finished");
+          };
+
+          trpl::join(a, b).await;
+      });
+  }
+expect:
+  stdout: |
+    a started
+    a ran 30ms
+    a ran 10ms
+    b started
+    b ran 40ms
+    a ran 20ms
+    a finished
+    b ran 15ms
+    b finished
+explain:
+  ko: |-
+    ```text
+    a started
+    a ran 30ms
+    a ran 10ms
+    b started
+    b ran 40ms
+    a ran 20ms
+    a finished
+    b ran 15ms
+    b finished
+    ```
+
+    출력 순서를 정하는 것은 **`yield_now`의 위치**이고, `slow`에 넘긴 시간은 순서와 상관이 없습니다. `.await`을 경계로 코드를 덩어리로 자르면 답이 나옵니다.
+
+    | 덩어리 | 줄 | 출력 |
+    |---|---|---|
+    | `a`의 첫째 | 12~15 | `a started`, `a ran 30ms`, `a ran 10ms` |
+    | `b`의 첫째 | 21~23 | `b started`, `b ran 40ms` |
+    | `a`의 둘째 | 16~17 | `a ran 20ms`, `a finished` |
+    | `b`의 둘째 | 24~25 | `b ran 15ms` |
+    | `b`의 셋째 | 26 | `b finished` |
+
+    `join`은 깨어날 때마다 아직 끝나지 않은 future를 **적힌 순서대로** 한 번씩 poll합니다. 한 번 poll된 future는 다음 `.await`에 닿을 때까지 달립니다.
+
+    틀리기 쉬운 곳이 둘 있습니다.
+
+    **`a ran 30ms` 다음에 `b`로 넘어가지 않습니다.** 13번 줄과 14번 줄 사이에는 `.await`이 없습니다. `slow`를 한 번 부르고 돌아왔다고 차례가 넘어가는 것이 아닙니다. 차례는 15번 줄에서 처음 넘어갑니다.
+
+    **`b ran 15ms`는 `a finished`보다 늦습니다.** 15ms가 20ms보다 짧다는 것은 의미가 없습니다. 둘은 동시에 돌고 있지 않습니다. `a`의 둘째 덩어리가 먼저 poll되어 끝까지 가고, 그다음이 `b`의 둘째 덩어리입니다.
+
+    25번 줄의 마지막 `yield_now`는 차례를 넘겨받을 상대가 없습니다. `a`는 이미 끝났습니다. `b`가 곧바로 다시 poll되어 `b finished`를 출력합니다. 해롭지는 않지만 하는 일도 없습니다.
+
+    `yield_now` 자리에 `trpl::sleep(Duration::from_millis(1)).await`을 넣어도 차례는 넘어갑니다. Book이 `yield_now`를 권하는 이유는 둘입니다. 의도가 드러나고("기다리려는 것이 아니라 차례를 넘기려는 것"), 빠릅니다. `sleep`은 아무리 짧게 불러도 최소 1ms를 기다립니다.
+
+    이런 방식을 **cooperative multitasking**이라고 합니다. 차례를 언제 넘길지를 각 future가 정합니다. thread는 운영체제가 아무 때나 끊고 바꿔 주지만, future는 스스로 내놓지 않으면 아무도 빼앗지 못합니다.
+  en: |-
+    ```text
+    a started
+    a ran 30ms
+    a ran 10ms
+    b started
+    b ran 40ms
+    a ran 20ms
+    a finished
+    b ran 15ms
+    b finished
+    ```
+
+    What decides the order of the output is **where the `yield_now`s are.** The times given to `slow` have nothing to do with the order. Cut the code into pieces at each `.await` and the answer is there.
+
+    | Piece | Lines | Output |
+    |---|---|---|
+    | First of `a` | 12–15 | `a started`, `a ran 30ms`, `a ran 10ms` |
+    | First of `b` | 21–23 | `b started`, `b ran 40ms` |
+    | Second of `a` | 16–17 | `a ran 20ms`, `a finished` |
+    | Second of `b` | 24–25 | `b ran 15ms` |
+    | Third of `b` | 26 | `b finished` |
+
+    Each time `join` wakes up, it polls every future that is not done yet once, **in the order written.** A future that is polled runs until it reaches its next `.await`.
+
+    There are two places where it is easy to go wrong.
+
+    **It does not move to `b` after `a ran 30ms`.** There is no `.await` between line 13 and line 14. Returning from one call to `slow` does not hand over the turn. The turn is first handed over on line 15.
+
+    **`b ran 15ms` comes later than `a finished`.** That 15 ms is shorter than 20 ms means nothing: the two are not running at the same time. The second piece of `a` is polled first and runs to its end, and the second piece of `b` comes after it.
+
+    The last `yield_now`, on line 25, has nobody to hand the turn to. `a` is already done. `b` is polled again at once and prints `b finished`. It does no harm, and it does nothing either.
+
+    Putting `trpl::sleep(Duration::from_millis(1)).await` in place of `yield_now` also hands over the turn. The Book recommends `yield_now` for two reasons. It shows the intent ("not to wait, but to hand over the turn"), and it is fast: however short the call, `sleep` waits at least 1 ms.
+
+    This way of working is called **cooperative multitasking.** Each future decides when to hand over the turn. The operating system cuts in on a thread at any moment and switches, but nobody can take the turn from a future that does not give it up.

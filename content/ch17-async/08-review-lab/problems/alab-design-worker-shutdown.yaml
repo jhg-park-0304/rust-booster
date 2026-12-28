@@ -1,0 +1,182 @@
+id: alab-design-worker-shutdown
+kind: design
+title:
+  ko: job을 처리하는 worker를 멈추는 방법
+  en: How to stop a worker that handles jobs
+prompt:
+  ko: |-
+    worker task 하나가 queue `jobs`에서 job을 꺼내 `process(job).await`로 처리합니다. `process`는 약 2초가 걸리고 안에 `.await`가 여러 개 있습니다. 결과를 임시 파일에 쓰고, 다 쓴 뒤에 이름을 바꿔 제자리에 놓습니다. 서버를 내릴 때 이 worker를 멈추는 방법을 정합니다. 요구사항은 다음과 같습니다.
+
+    - **시작한 job은 끝까지 처리한다.** 임시 파일만 남긴 채 멈추면 안 된다.
+    - worker가 job을 기다리는 중이라면(queue가 비어 있다) **종료 신호를 받는 즉시** 멈춘다. 다음 job이 올 때까지 기다리면 안 된다.
+    - 종료 신호를 받은 뒤에는 새 job을 시작하지 않는다. queue에 남은 job은 다음 실행 때 다시 들어온다.
+
+    A, B에서 `stop`은 종료 신호가 오면 끝나는 future입니다(`tokio::sync::oneshot::Receiver<()>`). worker를 멈추는 방법으로 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    One worker task takes jobs off the queue `jobs` and handles each with `process(job).await`. `process` takes about 2 seconds and has several `.await`s inside. It writes its result to a temporary file and, once all is written, renames it into place. The question is how to stop this worker when the server is taken down. The requirements are:
+
+    - **A job that has started is handled to its end.** It must not stop leaving only a temporary file.
+    - If the worker is waiting for a job (the queue is empty), it stops **as soon as the shutdown signal arrives.** It must not wait until the next job comes.
+    - After the shutdown signal no new job is started. Jobs left on the queue come in again on the next run.
+
+    In A and B, `stop` is a future that completes when the shutdown signal comes (a `tokio::sync::oneshot::Receiver<()>`). Pick the right way to stop the worker, and say why.
+options:
+  - id: A
+    title:
+      ko: "`select!`로 종료 신호와 `jobs.recv()`를 겨루게 하고, `process`는 이긴 branch 안에서 실행한다"
+      en: "`select!` races the shutdown signal against `jobs.recv()`, and `process` runs inside the branch that won"
+    code: |
+      loop {
+          tokio::select! {
+              biased;
+              _ = &mut stop => break,
+              job = jobs.recv() => match job {
+                  Some(job) => process(job).await,
+                  None => break,
+              },
+          }
+      }
+  - id: B
+    title:
+      ko: "`select!`로 종료 신호와 loop 전체를 겨루게 한다"
+      en: "`select!` races the shutdown signal against the whole loop"
+    code: |
+      let work = async {
+          while let Some(job) = jobs.recv().await {
+              process(job).await;
+          }
+      };
+      tokio::select! {
+          _ = stop => {}
+          _ = work => {}
+      }
+  - id: C
+    title:
+      ko: "worker는 평범한 loop로 두고, 서버를 내릴 때 밖에서 `JoinHandle`의 `abort()`를 부른다"
+      en: "The worker stays a plain loop, and `abort()` is called on its `JoinHandle` from outside when the server goes down"
+    code: |
+      // worker
+      while let Some(job) = jobs.recv().await {
+          process(job).await;
+      }
+
+      // on shutdown
+      worker.abort();
+  - id: D
+    title:
+      ko: "`AtomicBool` flag를 loop의 조건에서 확인한다"
+      en: "An `AtomicBool` flag is checked in the condition of the loop"
+    code: |
+      // worker
+      while !stop.load(Ordering::Relaxed) {
+          let Some(job) = jobs.recv().await else { break };
+          process(job).await;
+      }
+
+      // on shutdown
+      stop.store(true, Ordering::Relaxed);
+best: A
+rubric:
+  - id: only-the-wait-is-raced
+    point:
+      ko: |-
+        `select!`가 겨루게 하는 것은 `=>` 왼쪽의 future들이다. A에서 그것은 `stop`과 `jobs.recv()`, 곧 "기다리는 일" 둘이다. `process(job).await`는 `=>` 오른쪽의 block에 있고, 그 block은 승부가 끝난 뒤에 실행된다. `process`가 도는 동안에는 그것을 버릴 `select!`가 없다. 종료 신호가 그 사이에 와도 job은 끝까지 가고, 다음 바퀴의 `select!`가 `stop`을 보고 loop를 나간다.
+      en: |-
+        What `select!` races is the futures on the left of `=>`. In A those are `stop` and `jobs.recv()`, the two "waits". `process(job).await` is in the block on the right of `=>`, and that block runs after the race is over. While `process` is running there is no `select!` to drop it. If the shutdown signal comes meanwhile, the job still goes to its end, and the `select!` of the next turn sees `stop` and leaves the loop.
+  - id: an-idle-worker-wakes-at-once
+    point:
+      ko: |-
+        A의 worker는 한가할 때 `select!`에서 `stop`과 `jobs.recv()`를 함께 기다린다. 종료 신호가 오면 `stop`이 끝나고 worker가 곧바로 깨어나 `break`한다. 이때 진 쪽인 `jobs.recv()`의 future가 버려지는데, tokio의 문서는 `recv`가 이렇게 버려져도 message를 잃지 않는다고 보증한다.
+      en: |-
+        When idle, the worker of A waits in `select!` for `stop` and `jobs.recv()` together. When the shutdown signal comes, `stop` completes and the worker wakes at once and breaks. The future of `jobs.recv()`, the losing side, is dropped then, and the documentation of tokio guarantees that no message is lost when `recv` is dropped this way.
+  - id: racing-the-work-cuts-a-job
+    point:
+      ko: |-
+        B는 `process`를 포함한 loop 전체를 `select!`의 한 쪽에 놓았다. 종료 신호가 이기면 `work`의 future가 버려지고, 그 future는 그 순간 멈춰 있던 `.await`에서 끝난다. 그 자리가 `process` 안이면 임시 파일만 남는다. C의 `abort()`도 같은 일을 밖에서 한다. task를 다음 `.await`에서 취소한다. 둘 다 "시작한 job은 끝까지 처리한다"를 어긴다.
+      en: |-
+        B put the whole loop, `process` included, on one side of the `select!`. When the shutdown signal wins, the future `work` is dropped, and it ends at the `.await` it was stopped at then. If that place is inside `process`, only the temporary file is left. The `abort()` of C does the same from outside: it cancels the task at its next `.await`. Both break "a job that has started is handled to its end".
+  - id: a-flag-is-not-seen-while-waiting
+    point:
+      ko: |-
+        D는 flag를 loop의 조건에서만 본다. 처리 중인 job은 끝까지 가므로 첫 요구사항은 지킨다. 그런데 한가한 worker는 `jobs.recv().await`에서 멈춰 있고, flag가 바뀌어도 그 worker를 깨우는 것이 없다. 다음 job이 올 때까지 멈추지 않고, job이 오면 그것을 **처리한 뒤에야** flag를 본다. "즉시 멈춘다"와 "새 job을 시작하지 않는다"를 둘 다 어긴다.
+      en: |-
+        D looks at the flag only in the condition of the loop. The job in hand goes to its end, so the first requirement holds. But an idle worker is stopped at `jobs.recv().await`, and nothing wakes it when the flag changes. It does not stop until the next job comes, and when one does, it looks at the flag only **after handling it.** That breaks both "stops as soon as" and "no new job is started".
+  - id: biased-checks-stop-first
+    core: false
+    point:
+      ko: |-
+        `biased;`가 없으면 `select!`는 준비된 branch가 여럿일 때 그 가운데 하나를 무작위로 고른다. job 하나를 끝낸 뒤 종료 신호와 다음 job이 둘 다 준비되어 있으면, 가끔 다음 job을 시작한다. `biased;`를 쓰면 위에서 아래 순서로 확인하므로 `stop`이 항상 먼저다. "종료 신호 뒤에는 새 job을 시작하지 않는다"를 항상 지키려면 필요하다.
+      en: |-
+        Without `biased;`, when several branches are ready `select!` picks one of them at random. With both the shutdown signal and the next job ready after a job is done, it sometimes starts the next job. With `biased;` the branches are checked from top to bottom, so `stop` always comes first. It is needed to hold "after the shutdown signal no new job is started" every time.
+  - id: when-abort-is-right
+    core: false
+    point:
+      ko: |-
+        B와 C가 맞는 경우도 있다. 중간에 끊겨도 남는 것이 없는 일(값을 계산해 돌려주기만 하는 일, 읽기만 하는 조회)이라면 곧바로 버리는 것이 가장 빠르고 단순하다. 이 문제의 `process`는 파일을 두 단계로 쓰므로 해당하지 않는다.
+      en: |-
+        There are cases where B and C are right. For work that leaves nothing behind when cut midway (work that only computes and returns a value, a lookup that only reads), dropping it at once is the fastest and simplest. The `process` here writes a file in two steps, so that does not apply.
+explain:
+  ko: |-
+    **A가 맞습니다.**
+
+    네 방법을 각각 돌려 본 결과입니다. `process`는 임시 파일을 쓰고, 기다리고, 이름을 바꾸는 두 단계로 흉내 냈습니다.
+
+    | | job 2를 처리하는 중에 종료 신호 | 한가할 때 종료 신호 |
+    |---|---|---|
+    | A `select!`가 기다림만 겨룬다 | job 2를 끝내고 멈춘다. job 3은 시작하지 않는다 | 즉시 멈춘다 |
+    | B `select!`가 loop 전체를 겨룬다 | **job 2가 임시 파일만 쓴 채 끝난다** | 즉시 멈춘다 |
+    | C `abort()` | **job 2가 임시 파일만 쓴 채 끝난다** | 즉시 멈춘다 |
+    | D flag | job 2를 끝내고 멈춘다 | **멈추지 않는다.** 뒤에 온 job을 처리하고 나서야 멈춘다 |
+
+    요구사항 둘이 서로 반대쪽을 당깁니다. "시작한 job은 끝까지"는 worker를 밖에서 끊지 말라고 하고, "한가하면 즉시"는 기다리는 worker를 밖에서 깨우라고 합니다. B와 C는 앞의 것을, D는 뒤의 것을 버렸습니다. A는 **끊어도 되는 자리와 안 되는 자리를 나눕니다.**
+
+    | worker가 있는 자리 | 끊어도 되는가 | A에서 |
+    |---|---|---|
+    | `jobs.recv()`를 기다린다 | 된다. 아직 아무 일도 시작하지 않았다 | `select!`의 `=>` 왼쪽. 종료 신호와 겨룬다 |
+    | `process(job)`를 실행한다 | 안 된다 | `=>` 오른쪽의 block. 겨루는 상대가 없다 |
+
+    `tokio::select!`를 읽는 법이 여기에 다 들어 있습니다. `=>` 왼쪽의 future들이 함께 poll되고, 하나가 끝나면 나머지는 버려지고, 그 다음에 이긴 쪽의 block이 실행됩니다. **버려질 수 있는 것은 `=>` 왼쪽에 쓴 것뿐입니다.** B는 `process`가 들어 있는 `work`를 왼쪽에 썼고, A는 오른쪽에 썼습니다. 코드의 모양은 비슷한데 뜻이 반대입니다.
+
+    왼쪽에 써도 되는 것은 버려져도 잃는 것이 없는 future입니다. tokio는 이것을 cancel safe라고 부르고, method마다 문서에 적어 둡니다. `mpsc::Receiver::recv`의 문서는 `select!`에서 다른 branch가 먼저 끝났다면 이 channel에서 받아 간 message가 없다는 것을 보증합니다. 그래서 A의 `jobs.recv()`는 버려져도 job을 잃지 않습니다.
+
+    **D가 놓친 것은 "기다리는 task는 스스로 깨어나지 않는다"입니다.** thread에서 하던 대로 flag를 두었지만, `recv().await`에서 멈춘 task는 그 channel에 무언가 올 때만 다시 poll됩니다. flag를 바꾸는 것은 아무도 깨우지 않습니다. 종료 신호가 future여야 하는 이유입니다. future는 `select!`의 한 쪽에 놓을 수 있고, 끝날 때 기다리던 task를 깨웁니다.
+
+    세부 둘이 더 있습니다.
+
+    `&mut stop`으로 쓴 것은 `stop`을 loop의 다음 바퀴에서도 써야 하기 때문입니다. `stop`을 그대로 쓰면 첫 바퀴의 `select!`가 값을 가져가므로, 다음 바퀴에서 쓸 수 없어 `E0382`로 컴파일되지 않습니다.
+
+    `biased;`를 빼고 돌려 보면 가끔 job 3까지 처리합니다. job 2가 끝난 순간 종료 신호와 job 3이 둘 다 준비되어 있고, `select!`는 준비된 것 가운데 무작위로 고르기 때문입니다. `biased;`는 위에서부터 확인하게 합니다.
+
+    리뷰에서는 `select!`, `timeout`, `abort()`를 보면 그것이 감싼 범위를 표시하고, 그 안에 "반만 하고 끝나면 안 되는 일"이 있는지 봅니다. 앞의 review 문제에서 `timeout`이 이체를 감쌌던 것과 같은 질문입니다.
+  en: |-
+    **A is right.**
+
+    These are the results of running each of the four ways. `process` was imitated in two steps: write the temporary file, wait, rename it.
+
+    | | Shutdown signal while job 2 is being handled | Shutdown signal while idle |
+    |---|---|---|
+    | A `select!` races only the wait | finishes job 2 and stops. Job 3 is not started | stops at once |
+    | B `select!` races the whole loop | **job 2 ends having written only the temporary file** | stops at once |
+    | C `abort()` | **job 2 ends having written only the temporary file** | stops at once |
+    | D a flag | finishes job 2 and stops | **does not stop.** Stops only after handling a job that came later |
+
+    Two requirements pull in opposite directions. "A started job goes to its end" says not to cut the worker from outside, and "at once when idle" says to wake a waiting worker from outside. B and C gave up the first, D the second. A **separates the places where cutting is fine from the places where it is not.**
+
+    | Where the worker is | May it be cut | In A |
+    |---|---|---|
+    | Waiting on `jobs.recv()` | yes. Nothing has been started yet | left of `=>` in `select!`. Raced against the shutdown signal |
+    | Running `process(job)` | no | the block right of `=>`. Nothing races against it |
+
+    All there is to reading `tokio::select!` is in here. The futures on the left of `=>` are polled together, when one completes the rest are dropped, and then the block of the winner runs. **Only what is written on the left of `=>` can be dropped.** B wrote `work`, with `process` in it, on the left, and A wrote it on the right. The code looks alike and means the opposite.
+
+    What may be written on the left is a future that loses nothing when dropped. Tokio calls this cancel safe, and notes it in the documentation of each method. The documentation of `mpsc::Receiver::recv` guarantees that if another branch of a `select!` completed first, no message was received from this channel. So the `jobs.recv()` of A loses no job when it is dropped.
+
+    **What D missed is "a waiting task does not wake by itself".** It set up a flag the way it is done with threads, but a task stopped at `recv().await` is polled again only when something arrives on that channel. Changing a flag wakes nobody. That is why the shutdown signal has to be a future: a future can be put on one side of a `select!`, and when it completes it wakes the task that was waiting.
+
+    There are two more details.
+
+    `&mut stop` is written because `stop` has to be used again on the next turn of the loop. Written as plain `stop`, the `select!` of the first turn takes the value, so it cannot be used on the next turn and the code does not compile, with `E0382`.
+
+    Run without `biased;`, it sometimes handles job 3 as well. At the moment job 2 ends, both the shutdown signal and job 3 are ready, and `select!` picks at random among what is ready. `biased;` makes it check from the top.
+
+    In a review, on seeing `select!`, `timeout` or `abort()`, mark the range it wraps and see whether there is "work that must not end half done" inside it. It is the same question as with the `timeout` that wrapped the transfer in the review problem before this.

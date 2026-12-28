@@ -1,0 +1,16 @@
+id: ch17-tasks-join
+title:
+  ko: task와 join
+  en: Tasks and join
+book:
+  section: "17.2"
+  url: https://doc.rust-lang.org/book/ch17-02-concurrency-with-async.html
+probes:
+  - task-probe-main-ends
+problems:
+  - task-trace-await-handle
+  - task-trace-join-fair
+  - task-compile-spawn-borrows
+  - task-compile-join-borrows
+  - task-cli-join-panics
+  - task-fix-concurrent-lookups

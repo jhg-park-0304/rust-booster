@@ -1,0 +1,164 @@
+id: yield-cli-timeout-never-fires
+kind: cli
+title:
+  ko: 100ms 제한을 건 대기
+  en: A wait with a 100 ms limit
+prompt:
+  ko: |-
+    `wait_until`은 `ready`가 `true`가 될 때까지 10ms마다 확인합니다. 이 프로그램에는 `ready`를 `true`로 바꾸는 코드가 없습니다. 그래서 `timeout`으로 100ms의 제한을 걸었습니다.
+
+    이 프로그램은 **경고 없이 컴파일됩니다.** 인자 없이 실행했을 때의 결과를 예측하세요.
+
+    프로그램이 끝나지 않는다고 예측한다면 "끝나지 않는다"를 고르고, stdout과 stderr에는 **멈추기 전까지** 나오는 내용을 적으세요.
+  en: |-
+    `wait_until` checks every 10 ms until `ready` becomes `true`. This program has no code that sets `ready` to `true`. That is why `timeout` puts a limit of 100 ms on it.
+
+    This program **compiles with no warning.** Predict the results of running it with no arguments.
+
+    If you predict that the program never ends, choose "It never ends", and give for stdout and stderr what comes out **before it gets stuck.**
+code: |
+  use std::sync::atomic::{AtomicBool, Ordering};
+  use std::thread;
+  use std::time::Duration;
+  use trpl::Either;
+
+  async fn timeout<F: Future>(
+      future_to_try: F,
+      max_time: Duration,
+  ) -> Result<F::Output, Duration> {
+      match trpl::select(future_to_try, trpl::sleep(max_time)).await {
+          Either::Left(output) => Ok(output),
+          Either::Right(_) => Err(max_time),
+      }
+  }
+
+  async fn wait_until(ready: &AtomicBool) {
+      while !ready.load(Ordering::Relaxed) {
+          thread::sleep(Duration::from_millis(10));
+      }
+  }
+
+  fn main() {
+      trpl::block_on(async {
+          let ready = AtomicBool::new(false);
+
+          println!("waiting");
+          match timeout(wait_until(&ready), Duration::from_millis(100)).await {
+              Ok(()) => println!("ready"),
+              Err(_) => println!("gave up"),
+          }
+          println!("done");
+      });
+  }
+run:
+  args: []
+expect:
+  stdout: |
+    waiting
+  stderr: none
+  ends: false
+explain:
+  ko: |-
+    | 남기는 것 | 값 |
+    |---|---|
+    | stdout | `waiting` |
+    | stderr | 없음 |
+    | 끝나는가 | **끝나지 않는다** |
+    | exit code | 없음 |
+
+    `gave up`은 나오지 않습니다. 100ms가 지나도, 10초가 지나도 나오지 않습니다. **timeout이 동작하지 않습니다.**
+
+    `timeout`의 본문은 `select(wait_until, sleep)`입니다. `select`는 첫 번째 인자를 먼저 poll합니다.
+
+    | 순서 | 일어나는 일 |
+    |---|---|
+    | 1 | `select`가 `wait_until`을 poll한다 |
+    | 2 | `wait_until`이 17번 줄의 loop에 들어간다. `ready`는 `false`다 |
+    | 3 | 18번 줄의 `thread::sleep`이 thread를 10ms 재운다. 깨어나 다시 확인한다. 반복한다 |
+    | 4 | **이 poll이 돌아오지 않는다.** loop 안에 `.await`이 없다 |
+    | 오지 않는 단계 | `select`가 타이머를 poll한다 |
+
+    타이머는 `trpl::sleep(max_time)`이라는 future이고, future는 poll되어야 진행합니다. 그런데 `select`는 첫 번째 future의 poll이 돌아와야 두 번째로 넘어갈 수 있습니다. 타이머는 **한 번도 poll되지 않았습니다.** 100ms가 지났다는 것을 알려 줄 코드가 실행될 기회가 없습니다.
+
+    timeout은 밖에서 끼어들어 끊는 장치가 아닙니다. "타이머가 먼저 끝나면 다른 쪽을 버린다"는 **협조적인** 장치이고, 감싼 future가 `.await`에서 차례를 내놓을 때만 동작합니다.
+
+    고치는 방법은 18번 줄을 async 판으로 바꾸는 것입니다.
+
+    ```rust
+    async fn wait_until(ready: &AtomicBool) {
+        while !ready.load(Ordering::Relaxed) {
+            trpl::sleep(Duration::from_millis(10)).await;
+        }
+    }
+    ```
+
+    이제 10ms마다 `.await`에서 차례가 `select`로 돌아가고, 타이머가 poll됩니다. 출력은 `waiting`, `gave up`, `done`이고 exit code 0으로 끝납니다.
+
+    blocking하는 일이 **끝나기는 하는** 경우는 더 조용하게 틀립니다.
+
+    ```rust
+    let result = timeout(
+        async {
+            thread::sleep(Duration::from_millis(300));
+            "late"
+        },
+        Duration::from_millis(100),
+    )
+    .await;
+    ```
+
+    `result`는 `Ok("late")`입니다. 제한의 세 배가 걸렸는데 성공으로 보고됩니다. 첫 poll에서 block이 끝까지 달려 버렸고, `select`는 타이머를 볼 틈도 없이 `Left`를 돌려주었습니다. 프로그램은 멈추지 않으므로 아무도 눈치채지 못합니다.
+
+    **리뷰에서 찾는 방법.** timeout을 보면 감싼 함수 안으로 들어가 봅니다. 오래 걸릴 수 있는 줄마다 `.await`이 붙어 있는지 확인합니다. `thread::sleep`, `std::fs`, `std::net`, `.await` 없는 `while`이나 `loop`가 있으면 그 timeout은 그 줄에서 듣지 않습니다. 이 버그는 테스트에서 잘 드러나지 않습니다. 테스트에서는 대개 기다리던 일이 제때 일어나기 때문입니다.
+  en: |-
+    | What is left | Value |
+    |---|---|
+    | stdout | `waiting` |
+    | stderr | nothing |
+    | Does it end | **It never ends** |
+    | exit code | none |
+
+    `gave up` does not appear. Not after 100 ms, and not after 10 seconds. **The timeout does not work.**
+
+    The body of `timeout` is `select(wait_until, sleep)`. `select` polls its first argument first.
+
+    | Step | What happens |
+    |---|---|
+    | 1 | `select` polls `wait_until` |
+    | 2 | `wait_until` enters the loop on line 17. `ready` is `false` |
+    | 3 | The `thread::sleep` on line 18 puts the thread to sleep for 10 ms. It wakes and checks again. This repeats |
+    | 4 | **This poll does not return.** There is no `.await` inside the loop |
+    | The step that never comes | `select` polls the timer |
+
+    The timer is a future, `trpl::sleep(max_time)`, and a future progresses only when it is polled. But `select` can move on to the second future only when the poll of the first returns. The timer **has not been polled even once.** The code that would report that 100 ms have passed gets no chance to run.
+
+    A timeout is not a device that cuts in from outside. It is a **cooperative** device, "if the timer finishes first, throw the other one away", and it works only when the wrapped future gives up its turn at an `.await`.
+
+    The fix is to change line 18 to the async version.
+
+    ```rust
+    async fn wait_until(ready: &AtomicBool) {
+        while !ready.load(Ordering::Relaxed) {
+            trpl::sleep(Duration::from_millis(10)).await;
+        }
+    }
+    ```
+
+    Now the turn goes back to `select` at the `.await` every 10 ms, and the timer is polled. The output is `waiting`, `gave up`, `done`, and the program ends with exit code 0.
+
+    The case where the blocking work **does end** goes wrong more quietly.
+
+    ```rust
+    let result = timeout(
+        async {
+            thread::sleep(Duration::from_millis(300));
+            "late"
+        },
+        Duration::from_millis(100),
+    )
+    .await;
+    ```
+
+    `result` is `Ok("late")`. It took three times the limit and is reported as a success. The block ran to its end on the first poll, and `select` returned `Left` with no chance to look at the timer. The program does not get stuck, so nobody notices.
+
+    **How to find this in a review.** At a timeout, go into the wrapped function. Check that every line that can take long has an `.await` on it. Where there is a `thread::sleep`, `std::fs`, `std::net`, or a `while` or `loop` with no `.await`, the timeout does not work at that line. This bug rarely shows in tests, because in tests the thing waited for usually happens in time.

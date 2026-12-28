@@ -1,0 +1,207 @@
+id: yield-fix-heartbeat-starved
+kind: fix
+title:
+  ko: 멈춰 버린 heartbeat
+  en: A heartbeat that stopped
+prompt:
+  ko: |-
+    `heartbeat`는 100ms마다 살아 있음을 알리고, `work`는 무거운 계산 세 덩어리를 처리합니다. `crunch`는 덩어리 하나의 계산을 흉내 냅니다(150ms 동안 thread를 붙든다).
+
+    실행하면 `beat 1` 다음에 `chunk` 셋이 모두 지나갈 때까지 beat가 한 번도 나오지 않습니다.
+
+    **덩어리와 덩어리 사이마다** `heartbeat`가 차례를 받도록 고쳐, 아래 출력이 나오게 하세요.
+
+    - `crunch`와 `heartbeat` block은 바꾸지 않습니다.
+    - `trpl::join(heartbeat, work).await;`는 그대로 둡니다.
+    - thread나 task를 새로 만들지 않습니다.
+  en: |-
+    `heartbeat` reports every 100 ms that the program is alive, and `work` processes three chunks of heavy computation. `crunch` imitates the computation of one chunk (it holds the thread for 150 ms).
+
+    When run, after `beat 1` there is not a single beat until all three `chunk`s have gone by.
+
+    Fix it so that `heartbeat` gets a turn **between one chunk and the next,** and the output below comes out.
+
+    - Do not change `crunch` or the `heartbeat` block.
+    - Leave `trpl::join(heartbeat, work).await;` as it is.
+    - Do not make a new thread or task.
+code: |
+  use std::thread;
+  use std::time::Duration;
+
+  fn crunch(chunk: u32) {
+      thread::sleep(Duration::from_millis(150));
+      println!("chunk {chunk}");
+  }
+
+  fn main() {
+      trpl::block_on(async {
+          let heartbeat = async {
+              for n in 1..=3 {
+                  println!("beat {n}");
+                  trpl::sleep(Duration::from_millis(100)).await;
+              }
+          };
+
+          let work = async {
+              for chunk in 1..=3 {
+                  crunch(chunk);
+              }
+          };
+
+          trpl::join(heartbeat, work).await;
+      });
+  }
+starter: {}
+runs:
+  - args: []
+    expect:
+      stdout: |
+        beat 1
+        chunk 1
+        beat 2
+        chunk 2
+        beat 3
+        chunk 3
+      stderr: ""
+      exit: 0
+solution: |
+  use std::thread;
+  use std::time::Duration;
+
+  fn crunch(chunk: u32) {
+      thread::sleep(Duration::from_millis(150));
+      println!("chunk {chunk}");
+  }
+
+  fn main() {
+      trpl::block_on(async {
+          let heartbeat = async {
+              for n in 1..=3 {
+                  println!("beat {n}");
+                  trpl::sleep(Duration::from_millis(100)).await;
+              }
+          };
+
+          let work = async {
+              for chunk in 1..=3 {
+                  crunch(chunk);
+                  trpl::yield_now().await;
+              }
+          };
+
+          trpl::join(heartbeat, work).await;
+      });
+  }
+require:
+  - pattern: 'fn crunch\(chunk: u32\) \{\s*thread::sleep\(Duration::from_millis\(150\)\);\s*println!\("chunk \{chunk\}"\);\s*\}'
+    message:
+      ko: "`crunch`는 그대로 둡니다."
+      en: "Leave `crunch` as it is."
+  - pattern: 'let heartbeat = async \{\s*for n in 1\.\.=3 \{\s*println!\("beat \{n\}"\);\s*trpl::sleep\(Duration::from_millis\(100\)\)\.await;\s*\}\s*\};'
+    message:
+      ko: "`heartbeat` block은 그대로 둡니다."
+      en: "Leave the `heartbeat` block as it is."
+  - pattern: 'trpl::join\(heartbeat, work\)\.await;'
+    message:
+      ko: "`trpl::join(heartbeat, work).await;`는 그대로 둡니다."
+      en: "Leave `trpl::join(heartbeat, work).await;` as it is."
+  - pattern: 'for chunk in 1\.\.=3 \{\s*crunch\(chunk\);'
+    message:
+      ko: "세 덩어리는 `work`의 loop에서 `crunch(chunk)`로 처리합니다."
+      en: "Process the three chunks with `crunch(chunk)` in the loop of `work`."
+forbid:
+  - pattern: 'spawn'
+    message:
+      ko: "thread나 task를 새로 만들지 않습니다. `work`가 덩어리 사이에서 차례를 내놓게 하세요."
+      en: "Do not make a new thread or task. Make `work` give up its turn between chunks."
+explain:
+  ko: |-
+    ```rust
+    let work = async {
+        for chunk in 1..=3 {
+            crunch(chunk);
+            trpl::yield_now().await;
+        }
+    };
+    ```
+
+    덩어리 하나를 끝낼 때마다 `yield_now`로 차례를 내놓습니다.
+
+    처음 코드의 `work`에는 `.await`이 없습니다. 한 번 poll되면 세 덩어리를 내리 처리합니다. 450ms 동안 `join`은 `heartbeat`를 poll할 기회가 없습니다.
+
+    | 시각 | 처음 코드 | 고친 코드 |
+    |---|---|---|
+    | 0ms | `beat 1`. heartbeat가 100ms 타이머를 건다 | 같다 |
+    | 150ms | `chunk 1` | `chunk 1`, 차례를 넘긴다 → `beat 2` |
+    | 300ms | `chunk 2` | `chunk 2`, 차례를 넘긴다 → `beat 3` |
+    | 450ms | `chunk 3`. `work`가 끝난다 → 이제야 `beat 2` | `chunk 3`. 둘 다 끝난다 |
+    | 550ms | `beat 3` | |
+    | 650ms | 끝 | |
+
+    처음 코드에서 heartbeat의 타이머는 100ms에 이미 끝났습니다. 그러나 타이머가 끝났다는 것과 그 future가 **실행된다**는 것은 다릅니다. 깨어난 future는 누군가 poll해 줘야 다음 줄로 가고, poll할 `join`은 `work`의 긴 poll이 돌아오기를 기다리고 있었습니다.
+
+    **고친 코드에서도 beat는 정확하지 않습니다.** 100ms마다 나와야 할 beat가 150ms와 300ms에 나옵니다. `yield_now`는 덩어리 **사이**에만 틈을 만들고, 덩어리 하나가 도는 150ms 동안에는 여전히 아무도 끼어들지 못합니다. heartbeat가 늦어지는 최대 길이는 가장 긴 덩어리의 길이입니다. 그래서 yield로 고칠 때는 "한 덩어리가 얼마나 긴가"를 봅니다.
+
+    yield를 넣는 **위치**가 중요합니다.
+
+    | 위치 | 결과 |
+    |---|---|
+    | loop 안, `crunch` 다음 | 덩어리마다 차례가 넘어간다 |
+    | loop 앞에 한 번 | 소용없다. `beat 1`, `chunk` 셋, `beat 2`, `beat 3`. 처음 코드와 같다 |
+
+    `trpl::sleep(Duration::from_millis(1)).await`을 넣어도 같은 출력입니다. 다만 덩어리마다 이유 없이 1ms 이상을 기다립니다. 덩어리가 수천 개면 그만큼 느려집니다.
+
+    이 문제에서는 thread를 쓰지 않도록 했지만, 실제로 150ms짜리 계산이라면 **yield는 임시방편입니다.** 무거운 계산은 async의 일이 아닙니다. 계산을 별도의 thread에 맡기면 heartbeat는 계산과 상관없이 100ms마다 정확히 나옵니다. tokio에서는 `tokio::task::spawn_blocking`이 그 일을 합니다. 그렇게 고친 프로그램의 출력은 `beat 1`, `beat 2`, `chunk 1`, `beat 3`, `chunk 2`, `chunk 3`입니다. thread와 async를 함께 쓰는 방법은 17.6에서 다룹니다.
+
+    | 상황 | 맞는 도구 |
+    |---|---|
+    | 짧은 동기 작업이 많이 이어진다 | 사이사이에 `yield_now` |
+    | 한 번이 긴 계산, blocking I/O | 별도의 thread |
+    | 기다리는 일(network, timer) | 그냥 `.await` |
+
+    **리뷰에서 찾는 방법.** async block 안의 `for`나 `while`을 보면, 한 바퀴 안에 `.await`이 있는지 확인합니다. 없다면 loop 전체가 한 덩어리입니다. 바퀴 수가 입력에 따라 커질 수 있는 loop라면, 그동안 같은 task의 timer, heartbeat, timeout이 모두 멈춘다는 뜻입니다.
+  en: |-
+    ```rust
+    let work = async {
+        for chunk in 1..=3 {
+            crunch(chunk);
+            trpl::yield_now().await;
+        }
+    };
+    ```
+
+    After finishing each chunk it gives up its turn with `yield_now`.
+
+    The `work` of the first code has no `.await`. Once polled, it processes the three chunks in a row. For 450 ms `join` gets no chance to poll `heartbeat`.
+
+    | Time | The first code | The fixed code |
+    |---|---|---|
+    | 0 ms | `beat 1`. The heartbeat sets a 100 ms timer | The same |
+    | 150 ms | `chunk 1` | `chunk 1`, hands over the turn → `beat 2` |
+    | 300 ms | `chunk 2` | `chunk 2`, hands over the turn → `beat 3` |
+    | 450 ms | `chunk 3`. `work` is done → only now `beat 2` | `chunk 3`. Both are done |
+    | 550 ms | `beat 3` | |
+    | 650 ms | The end | |
+
+    In the first code the timer of the heartbeat was already over at 100 ms. But a timer being over and that future **running** are different things. A future that has been woken moves to its next line only when somebody polls it, and the `join` that would poll it was waiting for the long poll of `work` to return.
+
+    **The beats are not exact in the fixed code either.** Beats that should come every 100 ms come at 150 ms and 300 ms. `yield_now` makes a gap only **between** chunks, and during the 150 ms that one chunk runs, still nobody can cut in. The longest the heartbeat can be late is the length of the longest chunk. So when fixing with a yield, look at how long one chunk is.
+
+    **Where** the yield goes matters.
+
+    | Place | Result |
+    |---|---|
+    | Inside the loop, after `crunch` | The turn is handed over at every chunk |
+    | Once, before the loop | No use. `beat 1`, three `chunk`s, `beat 2`, `beat 3`: the same as the first code |
+
+    Putting in `trpl::sleep(Duration::from_millis(1)).await` gives the same output. It only waits 1 ms or more at every chunk for no reason. With thousands of chunks it is slower by that much.
+
+    This problem ruled out threads, but for a real 150 ms computation **a yield is a stopgap.** Heavy computation is not work for async. Give the computation to a separate thread and the heartbeat comes exactly every 100 ms whatever the computation does. In tokio, `tokio::task::spawn_blocking` does that. The output of the program fixed that way is `beat 1`, `beat 2`, `chunk 1`, `beat 3`, `chunk 2`, `chunk 3`. Using threads and async together is the subject of 17.6.
+
+    | Situation | The right tool |
+    |---|---|
+    | Many short synchronous pieces in a row | A `yield_now` in between |
+    | One long computation, blocking I/O | A separate thread |
+    | Waiting (network, timer) | Just `.await` |
+
+    **How to find this in a review.** At a `for` or `while` inside an async block, check whether one round of it has an `.await`. If not, the whole loop is one piece. If the number of rounds can grow with the input, it means that every timer, heartbeat and timeout of the same task stops for that long.

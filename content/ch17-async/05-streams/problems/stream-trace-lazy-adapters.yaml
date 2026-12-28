@@ -1,0 +1,116 @@
+id: stream-trace-lazy-adapters
+kind: trace
+title:
+  ko: stream에 붙인 filter와 map
+  en: filter and map on a stream
+prompt:
+  ko: |-
+    `StreamExt`에는 iterator와 같은 이름의 adapter가 있습니다. 1부터 4까지의 stream에 `filter`와 `map`을 붙였습니다. `filter`의 closure는 확인하는 숫자를 출력합니다. 출력을 예측하세요.
+  en: |-
+    `StreamExt` has adapters with the same names as those of iterators. A `filter` and a `map` have been put on a stream of 1 to 4. The closure of `filter` prints the number it checks. Predict the output.
+code: |
+  use trpl::StreamExt;
+
+  fn main() {
+      trpl::block_on(async {
+          let mut tens = trpl::stream_from_iter(1..=4)
+              .filter(|n| {
+                  println!("check {n}");
+                  n % 2 == 0
+              })
+              .map(|n| n * 10);
+          println!("built");
+
+          while let Some(value) = tens.next().await {
+              println!("got {value}");
+          }
+          println!("done");
+      });
+  }
+expect:
+  stdout: |
+    built
+    check 1
+    check 2
+    got 20
+    check 3
+    check 4
+    got 40
+    done
+explain:
+  ko: |-
+    ```text
+    built
+    check 1
+    check 2
+    got 20
+    check 3
+    check 4
+    got 40
+    done
+    ```
+
+    **`built`가 첫 줄입니다.** 5~10번 줄은 stream을 조립할 뿐이고, 그동안 `filter`의 closure는 한 번도 불리지 않습니다. 13.2의 iterator adapter와 같은 게으름입니다. 17.1의 "future는 `.await`해야 일한다"와도 같은 이야기입니다. stream은 `next().await`을 받아야 일합니다.
+
+    그다음부터는 `next().await` 한 번이 **값 하나가 나올 때까지** 위쪽으로 당깁니다.
+
+    | `next().await` | `filter`가 확인하는 것 | 통과 | `map` | 결과 |
+    |---|---|---|---|---|
+    | 첫 번째 | 1, 2 | 2 | 20 | `Some(20)` |
+    | 두 번째 | 3, 4 | 4 | 40 | `Some(40)` |
+    | 세 번째 | 없다. 원본이 끝났다 | | | `None` |
+
+    `check 1`과 `check 2`가 **붙어서** 나옵니다. 1은 걸러졌으므로 `next`는 돌아가지 않고 곧바로 다음 값을 확인합니다. `check` 네 줄이 먼저 다 나오고 `got` 두 줄이 나오는 것이 아닙니다. 값은 하나씩 끝까지 흘러갑니다.
+
+    iterator와 같은 점과 다른 점을 정리합니다.
+
+    | | `Iterator` | `Stream` |
+    |---|---|---|
+    | adapter를 붙인 직후 | 아무 일도 안 한다 | 같다 |
+    | 값 하나가 전체 사슬을 지나간다 | 그렇다 | 같다 |
+    | `filter`, `map`의 closure | 보통 closure | 보통 closure. 안에서 `.await`할 수 없다 |
+    | 끝까지 모으기 | `.collect()` | `.collect().await` |
+
+    여기서 `tens`를 `while let`으로 돌지 않고 `let all: Vec<i32> = tens.collect().await;`로 모아도 `check`는 같은 순서로 나옵니다. `collect()`도 future를 돌려주므로 `.await`을 붙여야 합니다. 붙이지 않으면 아무 일도 일어나지 않습니다.
+
+    stream에서 이 게으름이 더 중요한 이유는 **값 사이에 시간이 있기 때문**입니다. channel이나 network에서 오는 stream이라면 `filter`는 값이 도착할 때마다 한 번씩 불립니다. 값 백만 개가 오더라도 메모리에는 지금 처리 중인 하나만 있습니다.
+
+    **리뷰에서 찾는 방법.** adapter를 붙여 놓고 아무도 `next().await`이나 `collect().await`을 하지 않는 stream을 찾습니다. 그 코드는 아무 일도 하지 않습니다. `filter`나 `map`의 closure 안에 `println!`이나 기록 코드가 있다면, 그것이 실행되는 때는 stream을 만든 때가 아니라 누군가 값을 당겨 가는 때입니다.
+  en: |-
+    ```text
+    built
+    check 1
+    check 2
+    got 20
+    check 3
+    check 4
+    got 40
+    done
+    ```
+
+    **`built` is the first line.** Lines 5–10 only put the stream together, and meanwhile the closure of `filter` is not called once. It is the same laziness as the iterator adapters of 13.2. It is also the same story as "a future works only when awaited" in 17.1: a stream works only when it gets a `next().await`.
+
+    From then on, one `next().await` pulls from upstream **until one value comes out.**
+
+    | `next().await` | What `filter` checks | Passes | `map` | Result |
+    |---|---|---|---|---|
+    | First | 1, 2 | 2 | 20 | `Some(20)` |
+    | Second | 3, 4 | 4 | 40 | `Some(40)` |
+    | Third | Nothing. The source has ended | | | `None` |
+
+    `check 1` and `check 2` come **together.** 1 was filtered out, so `next` does not return and checks the next value at once. It is not that the four `check` lines all come first and the two `got` lines after them. Values flow to the end one at a time.
+
+    Here is what is the same as with iterators and what is not.
+
+    | | `Iterator` | `Stream` |
+    |---|---|---|
+    | Right after the adapters are attached | Does nothing | The same |
+    | One value goes through the whole chain | Yes | The same |
+    | The closures of `filter`, `map` | Ordinary closures | Ordinary closures. They cannot `.await` inside |
+    | Collecting to the end | `.collect()` | `.collect().await` |
+
+    Collecting `tens` with `let all: Vec<i32> = tens.collect().await;` in place of the `while let` gives the `check`s in the same order. `collect()` returns a future too, so it needs the `.await`. Without it nothing happens.
+
+    This laziness matters more with streams because **there is time between the values.** With a stream that comes from a channel or the network, `filter` is called once each time a value arrives. Even if a million values come, only the one being processed is in memory.
+
+    **How to find this in a review.** Look for a stream that has adapters attached and that nobody does `next().await` or `collect().await` on. That code does nothing. If the closure of a `filter` or `map` has a `println!` or logging in it, it runs when somebody pulls a value, not when the stream is made.

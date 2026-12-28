@@ -1,0 +1,17 @@
+id: ch17-futures-async
+title:
+  ko: future와 async 문법
+  en: Futures and the async syntax
+book:
+  section: "17.1"
+  url: https://doc.rust-lang.org/book/ch17-01-futures-and-syntax.html
+probes:
+  - fut-probe-lazy-call
+problems:
+  - fut-trace-await-order
+  - fut-compile-async-main
+  - fut-compile-await-outside
+  - fut-compile-missing-await
+  - fut-cli-never-awaited
+  - fut-trace-select-loser
+  - fut-fix-async-main

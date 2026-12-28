@@ -7,6 +7,7 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { FACTS_PATH, hashProblem, loadContent } from '../server/content.ts';
+import { buildCrates, CratesError, withCrates } from '../server/crates.ts';
 import { fixPackage, fixSource, packageOf, runCommand, runMatches, sourceOf, stderrKindOf } from '../server/problems.ts';
 import { declarationOf, definitionOf, entryOf, lineText, RepoError, routeTo, symbolAt, type Repo } from '../server/repos.ts';
 import {
@@ -23,7 +24,15 @@ import {
   type CompileResult,
   type TestRun,
 } from '../server/rust.ts';
-import { ENTRY_FILE, FactsFile, INPUT_SLOT, LIB_FILE, type ProblemDef, type ProblemFacts } from '../server/schema.ts';
+import {
+  ENTRY_FILE,
+  FactsFile,
+  INPUT_SLOT,
+  LIB_FILE,
+  NO_ERROR_CODE,
+  type ProblemDef,
+  type ProblemFacts,
+} from '../server/schema.ts';
 
 class Mismatch extends Error {}
 
@@ -82,8 +91,8 @@ function mustFailWith(c: CompileResult, code: string, what: string) {
   const errors = errorsOf(c);
   if (errors.length !== 1)
     fail(`${what} should produce exactly one error, got ${errors.length}:\n${indent(c.rendered)}`);
-  if (errors[0].code !== code)
-    fail(`${what} should fail with ${code}, got ${errors[0].code ?? 'no code'}:\n${indent(c.rendered)}`);
+  if (errors[0].code !== (code === NO_ERROR_CODE ? undefined : code))
+    fail(`${what} should fail with ${code}, got ${errors[0].code ?? NO_ERROR_CODE}:\n${indent(c.rendered)}`);
   return errors[0];
 }
 
@@ -386,14 +395,27 @@ async function main() {
     : all;
   console.log(`Verifying ${selected.length} problem(s) with ${rustc}, edition ${EDITION}\n`);
 
+  if (selected.some((p) => p.lesson.crates.length > 0)) {
+    try {
+      await buildCrates();
+    } catch (err) {
+      if (!(err instanceof CratesError)) throw err;
+      console.error(err.message);
+      process.exit(1);
+    }
+  }
+
   const facts: FactsFile['problems'] = {};
   const failures: string[] = [];
   let next = 0;
   const worker = async () => {
     while (next < selected.length) {
-      const { def } = selected[next++];
+      const { def, lesson } = selected[next++];
       try {
-        facts[def.id] = { hash: hashProblem(def, content.repos), facts: await verify(def, content.repos) };
+        facts[def.id] = {
+          hash: hashProblem(def, content.repos, lesson.crates),
+          facts: await withCrates(lesson.crates, () => verify(def, content.repos)),
+        };
         console.log(`  ok    ${def.id}`);
       } catch (err) {
         if (!(err instanceof Mismatch)) throw err;

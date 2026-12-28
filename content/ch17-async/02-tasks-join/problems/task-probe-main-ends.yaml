@@ -1,0 +1,117 @@
+id: task-probe-main-ends
+kind: trace
+title:
+  ko: 기다려 주지 않은 task
+  en: A task nobody waited for
+prompt:
+  ko: |-
+    `trpl::spawn_task`는 future를 runtime에 넘겨 새 task로 실행시킵니다. task는 100ms마다 한 줄씩, 세 줄을 출력하려고 합니다. 바깥의 async block은 150ms를 기다린 뒤 한 줄을 출력하고 끝납니다. 출력을 예측하세요.
+  en: |-
+    `trpl::spawn_task` hands a future to the runtime to run as a new task. The task means to print three lines, one every 100 ms. The outer async block waits 150 ms, prints one line and ends. Predict the output.
+code: |
+  use std::time::Duration;
+
+  fn main() {
+      trpl::block_on(async {
+          trpl::spawn_task(async {
+              for i in 1..=3 {
+                  println!("task {i}");
+                  trpl::sleep(Duration::from_millis(100)).await;
+              }
+              println!("task finished");
+          });
+
+          trpl::sleep(Duration::from_millis(150)).await;
+          println!("main finished");
+      });
+  }
+expect:
+  stdout: |
+    task 1
+    task 2
+    main finished
+explain:
+  ko: |-
+    ```text
+    task 1
+    task 2
+    main finished
+    ```
+
+    `task 3`과 `task finished`는 나오지 않습니다.
+
+    | 시각 | 새 task | 바깥 async block |
+    |---|---|---|
+    | 0ms | `task 1`. sleep 시작 | `spawn_task`가 바로 돌아온다. sleep 시작 |
+    | 100ms | `task 2`. sleep 시작 | 자는 중 |
+    | 150ms | 자는 중 | `main finished`. block이 끝난다 |
+    | 150ms | **버려진다** | `block_on`이 돌아오고 `main`이 끝난다 |
+
+    두 가지가 17.1과 다릅니다.
+
+    **`spawn_task`에 넘긴 future는 `.await`하지 않아도 실행됩니다.** 그냥 만든 future는 게으르지만, `spawn_task`는 그 future를 runtime에 맡기고 runtime이 실행합니다. `task 1`이 나온 것이 그 증거입니다. 5번 줄은 돌려받은 handle을 쓰지도 않았습니다.
+
+    **`block_on`은 넘겨받은 future 하나만 기다립니다.** 그 future가 끝나면 runtime이 정리되고, 아직 끝나지 않은 task는 멈춰 있던 `.await`에서 버려집니다. 17.1의 `select`에서 진 future와 같은 일이 일어납니다. 8번 줄에서 자고 있던 task는 깨어나지 못합니다.
+
+    16.1에서 본 것과 같은 모양입니다.
+
+    | | 기다리지 않으면 |
+    |---|---|
+    | `thread::spawn` | `main`이 끝날 때 thread가 중단된다 |
+    | `trpl::spawn_task` | `block_on`의 future가 끝날 때 task가 버려진다 |
+
+    task를 끝까지 실행시키려면 handle을 받아서 기다립니다.
+
+    ```rust
+    let handle = trpl::spawn_task(async { ... });
+
+    trpl::sleep(Duration::from_millis(150)).await;
+    println!("main finished");
+    handle.await.unwrap();
+    ```
+
+    이렇게 하면 `task 1`, `task 2`, `main finished`, `task 3`, `task finished`가 나옵니다.
+
+    이 버그는 일이 짧을 때는 보이지 않습니다. task가 10ms 만에 끝나는 테스트에서는 늘 통과하고, 실제 요청이 느려지는 날에 결과가 빠집니다. **`spawn_task`가 돌려준 값을 버리는 코드**는 "이 일은 중간에 끊겨도 된다"는 뜻으로 읽어야 합니다. 정말 그런 일인지 확인합니다.
+  en: |-
+    ```text
+    task 1
+    task 2
+    main finished
+    ```
+
+    `task 3` and `task finished` do not appear.
+
+    | Time | The new task | The outer async block |
+    |---|---|---|
+    | 0 ms | `task 1`. Starts sleeping | `spawn_task` returns at once. Starts sleeping |
+    | 100 ms | `task 2`. Starts sleeping | Asleep |
+    | 150 ms | Asleep | `main finished`. The block ends |
+    | 150 ms | **Dropped** | `block_on` returns and `main` ends |
+
+    Two things differ from 17.1.
+
+    **A future handed to `spawn_task` runs without being `.await`ed.** A future that is merely made is lazy, but `spawn_task` hands it to the runtime, and the runtime runs it. `task 1` is the evidence. Line 5 does not even use the handle it got back.
+
+    **`block_on` waits for the one future it was given.** When that future is done the runtime is torn down, and a task that has not finished is dropped at the `.await` it was paused at. The same thing happened to the loser of the `select` in 17.1. The task asleep on line 8 never wakes.
+
+    It is the same shape as in 16.1.
+
+    | | If nobody waits |
+    |---|---|
+    | `thread::spawn` | The thread is stopped when `main` ends |
+    | `trpl::spawn_task` | The task is dropped when the future of `block_on` is done |
+
+    To let the task run to its end, keep the handle and wait for it.
+
+    ```rust
+    let handle = trpl::spawn_task(async { ... });
+
+    trpl::sleep(Duration::from_millis(150)).await;
+    println!("main finished");
+    handle.await.unwrap();
+    ```
+
+    That prints `task 1`, `task 2`, `main finished`, `task 3`, `task finished`.
+
+    This bug is invisible while the work is short. A test whose task finishes in 10 ms always passes, and results go missing on the day real requests get slow. Read **code that throws away what `spawn_task` returns** as saying "this work may be cut off halfway", and check that it really is that kind of work.

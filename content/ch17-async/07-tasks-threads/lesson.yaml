@@ -1,0 +1,15 @@
+id: ch17-tasks-threads
+title:
+  ko: future, task, thread를 함께 쓰기
+  en: Futures, tasks and threads together
+book:
+  section: "17.6"
+  url: https://doc.rust-lang.org/book/ch17-06-futures-tasks-threads.html
+probes:
+  - mix-probe-thread-feeds-async
+problems:
+  - mix-trace-blocking-join-vs-task
+  - mix-compile-spawn-not-send
+  - mix-compile-rc-in-join
+  - mix-cli-nested-block-on
+  - mix-fix-encode-on-thread

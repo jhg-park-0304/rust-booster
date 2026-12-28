@@ -1,0 +1,141 @@
+id: pin-compile-vec-of-async-blocks
+kind: compile
+title:
+  ko: async block 둘을 Vec에
+  en: Two async blocks in a Vec
+prompt:
+  ko: |-
+    두 async block은 둘 다 값을 돌려주지 않습니다. 둘 다 `Output`이 `()`인 future입니다. 그 둘을 `Vec`에 넣어 `trpl::join_all`에 넘깁니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    Neither of the two async blocks returns a value: both are futures whose `Output` is `()`. They are put in a `Vec` and handed to `trpl::join_all`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn main() {
+      trpl::block_on(async {
+          let first = async {
+              println!("first");
+          };
+          let second = async {
+              println!("second");
+          };
+
+          let both = vec![first, second];
+          trpl::join_all(both).await;
+      });
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 10
+explain:
+  ko: |-
+    컴파일되지 않습니다. 10번 줄에서 `E0308`입니다.
+
+    ```text
+    error[E0308]: mismatched types
+    ```
+
+    ```text
+     3 |         let first = async {
+       |                     ----- the expected `async` block
+    ...
+     6 |         let second = async {
+       |                      ----- the found `async` block
+    ...
+    10 |         let both = vec![first, second];
+       |                                ^^^^^^ expected `async` block, found a different `async` block
+       |
+       = note: no two async blocks, even if identical, have the same type
+    ```
+
+    note가 답입니다. **async block은 모양이 같아도 하나하나가 서로 다른 타입입니다.**
+
+    `Vec<T>`는 한 가지 타입의 값만 담습니다. `first`의 타입이 `T`로 정해졌고, `second`는 다른 타입이라 들어가지 못합니다.
+
+    `Future`는 타입이 아니라 **trait**입니다. "둘 다 `Future<Output = ()>`다"는 "둘 다 같은 trait을 구현한다"는 뜻이지 "같은 타입이다"가 아닙니다. `i32`와 `String`이 둘 다 `Display`를 구현하지만 한 `Vec`에 들어가지 않는 것과 같습니다.
+
+    | 코드 | 컴파일러가 만드는 타입 |
+    |---|---|
+    | `async { println!("first"); }` | 이름 없는 타입 A |
+    | `async { println!("second"); }` | 이름 없는 타입 B |
+    | closure `\|x\| x + 1` 둘 (13.1) | 역시 서로 다른 이름 없는 타입 |
+
+    컴파일러는 async block마다 그 block의 진행 상태를 담는 상태 기계 타입을 하나씩 만듭니다. block의 내용이 다르면 담아야 할 것도 다르므로 크기부터 다를 수 있습니다. closure가 하나하나 다른 타입이었던 것과 같은 이유입니다.
+
+    고치는 길은 상황에 따라 셋입니다.
+
+    | 상황 | 방법 |
+    |---|---|
+    | 개수가 정해져 있다 | `trpl::join!(first, second)`. 타입이 달라도 된다 |
+    | 개수를 실행 중에 알고, 모두 같은 함수에서 나온다 | `Vec`에 그대로 넣는다. 타입이 같다 |
+    | 개수를 실행 중에 알고, 종류가 섞여 있다 | trait object로 맞춘다: `Vec<Pin<Box<dyn Future<Output = ()>>>>` |
+
+    세 번째가 help가 말하는 것입니다.
+
+    ```text
+    = help: consider pinning your async block and casting it to a trait object
+    ```
+
+    ```rust
+    let both: Vec<Pin<Box<dyn Future<Output = ()>>>> = vec![Box::pin(first), Box::pin(second)];
+    trpl::join_all(both).await;
+    ```
+
+    `Box<dyn Trait>`으로 서로 다른 타입을 한 `Vec`에 담는 것은 12.3의 `Box<dyn Error>`에서 본 방법입니다. 18장에서 자세히 다룹니다. future에는 거기에 `Pin`이 하나 더 붙습니다. 그 이유는 이 lesson의 Fix 문제에서 봅니다.
+
+    17.2에서 `join!`이 타입이 다른 future들을 문제없이 받았던 이유도 여기서 설명됩니다. `join!`은 macro라서 인자 각각의 타입을 따로 다룹니다. `Vec`처럼 한 타입으로 맞출 필요가 없습니다.
+  en: |-
+    It does not compile: `E0308` on line 10.
+
+    ```text
+    error[E0308]: mismatched types
+    ```
+
+    ```text
+     3 |         let first = async {
+       |                     ----- the expected `async` block
+    ...
+     6 |         let second = async {
+       |                      ----- the found `async` block
+    ...
+    10 |         let both = vec![first, second];
+       |                                ^^^^^^ expected `async` block, found a different `async` block
+       |
+       = note: no two async blocks, even if identical, have the same type
+    ```
+
+    The note is the answer. **Async blocks, even of the same shape, are each a different type.**
+
+    A `Vec<T>` holds values of one type. The type of `first` settled `T`, and `second` is another type and cannot go in.
+
+    `Future` is not a type. It is a **trait.** "Both are `Future<Output = ()>`" means "both implement the same trait", not "they are the same type". It is like `i32` and `String` both implementing `Display` and still not going in one `Vec`.
+
+    | Code | The type the compiler makes |
+    |---|---|
+    | `async { println!("first"); }` | A type with no name, A |
+    | `async { println!("second"); }` | A type with no name, B |
+    | Two closures `\|x\| x + 1` (13.1) | Also different types with no names |
+
+    For each async block the compiler makes one state machine type that holds how far that block has got. Blocks with different contents have different things to hold, so even their sizes can differ. It is the same reason each closure was its own type.
+
+    There are three ways to fix it, depending on the situation.
+
+    | Situation | Way |
+    |---|---|
+    | The number is fixed | `trpl::join!(first, second)`. The types may differ |
+    | The number is known at run time, and all come from the same function | Put them in a `Vec` as they are. The types are the same |
+    | The number is known at run time, and the kinds are mixed | Make them fit with a trait object: `Vec<Pin<Box<dyn Future<Output = ()>>>>` |
+
+    The third is what the help speaks of.
+
+    ```text
+    = help: consider pinning your async block and casting it to a trait object
+    ```
+
+    ```rust
+    let both: Vec<Pin<Box<dyn Future<Output = ()>>>> = vec![Box::pin(first), Box::pin(second)];
+    trpl::join_all(both).await;
+    ```
+
+    Holding different types in one `Vec` with `Box<dyn Trait>` is the way seen with `Box<dyn Error>` in 12.3. Chapter 18 covers it in detail. For futures one more thing, `Pin`, is added to it. The Fix problem of this lesson shows why.
+
+    This also explains why `join!` took futures of different types with no trouble in 17.2. `join!` is a macro and handles the type of each argument separately. It has no need to make them one type as a `Vec` does.

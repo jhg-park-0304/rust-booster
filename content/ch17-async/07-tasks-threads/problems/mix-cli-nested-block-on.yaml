@@ -1,0 +1,143 @@
+id: mix-cli-nested-block-on
+kind: cli
+title:
+  ko: 동기 helper를 async에서 부르기
+  en: Calling a synchronous helper from async
+prompt:
+  ko: |-
+    `port_blocking`은 async를 쓰지 않는 호출자를 위한 동기 helper입니다. 안에서 `trpl::block_on`으로 `fetch_port`를 끝까지 돌려 값을 돌려줍니다. `main`은 그것을 두 번 부릅니다. 한 번은 보통 코드에서, 한 번은 async block 안에서 부릅니다.
+
+    이 프로그램은 **경고 없이 컴파일됩니다.** 인자 없이 실행했을 때의 결과를 예측하세요.
+
+    프로그램이 끝나지 않는다고 예측한다면 "끝나지 않는다"를 고르고, stdout과 stderr에는 **멈추기 전까지** 나오는 내용을 적으세요.
+  en: |-
+    `port_blocking` is a synchronous helper for callers that do not use async. Inside, it runs `fetch_port` to its end with `trpl::block_on` and returns the value. `main` calls it twice: once from ordinary code and once inside an async block.
+
+    This program **compiles with no warning.** Predict the results of running it with no arguments.
+
+    If you predict that the program never ends, choose "It never ends", and give for stdout and stderr what comes out **before it gets stuck.**
+code: |
+  use std::time::Duration;
+
+  async fn fetch_port() -> u32 {
+      trpl::sleep(Duration::from_millis(10)).await;
+      8080
+  }
+
+  fn port_blocking() -> u32 {
+      trpl::block_on(fetch_port())
+  }
+
+  fn main() {
+      println!("sync caller: {}", port_blocking());
+
+      trpl::block_on(async {
+          println!("async caller starts");
+          let port = port_blocking();
+          println!("async caller: {port}");
+      });
+  }
+run:
+  args: []
+expect:
+  stdout: |
+    sync caller: 8080
+    async caller starts
+  stderr: panic
+  ends: true
+  exit: 101
+explain:
+  ko: |-
+    | 남기는 것 | 값 |
+    |---|---|
+    | stdout | `sync caller: 8080`, `async caller starts` |
+    | stderr | panic 메시지 |
+    | 끝나는가 | 끝난다 |
+    | exit code | `101` |
+
+    ```text
+    thread 'main' panicked at <crates>/tokio-1.55.1/src/runtime/scheduler/multi_thread/mod.rs:89:9:
+    Cannot start a runtime from within a runtime. This happens because a function (like `block_on`) attempted to block the current thread while the thread is being used to drive asynchronous tasks.
+    ```
+
+    같은 함수를 두 번 불렀는데 첫 번째는 되고 두 번째는 panic합니다.
+
+    | 호출 | 부르는 곳 | 결과 |
+    |---|---|---|
+    | 13번 줄 | 보통의 동기 코드 | `8080` |
+    | 17번 줄 | `block_on`이 돌리고 있는 async block 안 | panic |
+
+    `block_on`은 "이 future가 끝날 때까지 **지금 thread를 붙들고** 기다린다"는 함수입니다. 13번 줄에서는 붙들어도 되는 thread입니다. 17번 줄의 thread는 이미 바깥 `block_on`이 async block을 돌리는 데 쓰고 있습니다. 그 thread를 또 붙들면 바깥 future는 진행할 수 없고, 안쪽 future가 바깥의 무언가를 기다리고 있었다면 서로를 영원히 기다리게 됩니다. runtime은 그 상황을 만들지 않고 **즉시 panic합니다.**
+
+    조용히 멈추는 것보다 나은 설계입니다. 17.2와 17.3에서 본 "끝나지 않는 프로그램"들은 아무 메시지 없이 서 있었지만, 이 실수는 원인을 적은 메시지와 함께 바로 죽습니다. 메시지의 마지막 문장이 고치는 방법까지 말해 줍니다. `If you are in an async function, use .await on the future instead of blocking on it.`
+
+    ```rust
+    trpl::block_on(async {
+        println!("async caller starts");
+        let port = fetch_port().await;
+        println!("async caller: {port}");
+    });
+    ```
+
+    async 안에서는 future를 `.await`으로 기다립니다. 출력은 `sync caller: 8080`, `async caller starts`, `async caller: 8080`입니다.
+
+    **컴파일러는 이것을 잡지 못합니다.** `port_blocking`의 signature는 `fn() -> u32`입니다. 안에서 `block_on`을 부른다는 사실은 타입에 드러나지 않습니다. 17번 줄만 보면 보통 함수를 부르는 평범한 코드입니다. 그래서 이 버그는 호출 사슬이 깊을 때 생깁니다. async handler가 동기 library 함수를 부르고, 그 함수가 몇 단계 아래에서 `block_on`을 부릅니다.
+
+    | 지금 있는 곳 | future의 결과를 얻는 방법 |
+    |---|---|
+    | 동기 코드 (`main`, 보통 thread) | `block_on(fut)` |
+    | async 코드 | `fut.await` |
+    | async 코드에서 부른 동기 함수 안 | 방법이 없다. 함수를 async로 바꾸거나, 그 함수를 별도의 thread에서 부른다 |
+
+    마지막 줄이 "async는 전염된다"는 말의 뜻입니다. `.await`은 async 안에서만 쓸 수 있으므로(17.1), 한 함수가 async가 되면 그것을 부르는 함수도 async가 되어야 합니다. 그 사슬을 `block_on`으로 중간에 끊으려 하면 이 panic을 만납니다. `block_on`은 프로그램의 맨 바깥(`main`)이나 async와 무관한 thread에 한 번 두는 것이 정상입니다.
+
+    panic한 thread의 이름이 `'main'`인 것도 봐 두세요. 17.2에서 본 대로, `block_on`에 넘긴 future는 `main`의 thread에서 돕니다.
+
+    **리뷰에서 찾는 방법.** `block_on`을 검색합니다. `main` 밖에 있는 `block_on`마다 "이 함수가 async 코드에서 불릴 수 있는가"를 묻습니다. 이름에 `_blocking`이나 `_sync`가 붙은 helper가 async 함수 안에서 불리고 있으면 그 안을 열어 봅니다.
+  en: |-
+    | What is left | Value |
+    |---|---|
+    | stdout | `sync caller: 8080`, `async caller starts` |
+    | stderr | A panic message |
+    | Does it end | It ends |
+    | exit code | `101` |
+
+    ```text
+    thread 'main' panicked at <crates>/tokio-1.55.1/src/runtime/scheduler/multi_thread/mod.rs:89:9:
+    Cannot start a runtime from within a runtime. This happens because a function (like `block_on`) attempted to block the current thread while the thread is being used to drive asynchronous tasks.
+    ```
+
+    The same function is called twice. The first call works and the second panics.
+
+    | Call | Where it is called | Result |
+    |---|---|---|
+    | Line 13 | Ordinary synchronous code | `8080` |
+    | Line 17 | Inside an async block that a `block_on` is running | A panic |
+
+    `block_on` is a function that "waits, **holding the current thread**, until this future is done". On line 13 that is a thread it may hold. The thread of line 17 is already in use by the outer `block_on` to run the async block. Hold that thread again and the outer future cannot progress, and if the inner future were waiting for something of the outer one, the two would wait for each other for ever. The runtime does not let that situation arise: **it panics at once.**
+
+    It is a better design than stopping quietly. The "programs that never end" of 17.2 and 17.3 stood there with no message. This mistake dies right away with a message that gives the cause. The last sentence of the message even says how to fix it: `If you are in an async function, use .await on the future instead of blocking on it.`
+
+    ```rust
+    trpl::block_on(async {
+        println!("async caller starts");
+        let port = fetch_port().await;
+        println!("async caller: {port}");
+    });
+    ```
+
+    Inside async, wait for a future with `.await`. The output is `sync caller: 8080`, `async caller starts`, `async caller: 8080`.
+
+    **The compiler cannot catch this.** The signature of `port_blocking` is `fn() -> u32`. That it calls `block_on` inside does not show in its type. Line 17 alone is plain code calling an ordinary function. So this bug appears when the call chain is deep: an async handler calls a synchronous library function, and that function calls `block_on` a few levels down.
+
+    | Where you are | How to get the result of a future |
+    |---|---|
+    | Synchronous code (`main`, an ordinary thread) | `block_on(fut)` |
+    | Async code | `fut.await` |
+    | Inside a synchronous function called from async code | There is no way. Make the function async, or call that function on a separate thread |
+
+    The last row is what "async is contagious" means. `.await` can be used only inside async (17.1), so once a function becomes async, the functions that call it have to become async too. Try to cut that chain in the middle with `block_on` and you meet this panic. The normal place for `block_on` is once, at the very outside of the program (`main`), or on a thread that has nothing to do with async.
+
+    Note too that the thread that panicked is named `'main'`. As seen in 17.2, the future given to `block_on` runs on the thread of `main`.
+
+    **How to find this in a review.** Search for `block_on`. For each `block_on` outside `main`, ask "can this function be called from async code?" Where a helper with `_blocking` or `_sync` in its name is called inside an async function, open it up.

@@ -1,0 +1,199 @@
+id: stream-fix-for-over-stream
+kind: fix
+title:
+  ko: stream을 for로 돌기
+  en: Going over a stream with for
+prompt:
+  ko: |-
+    `hot_readings`는 25도 이상인 측정값만 내는 stream을 돌려줍니다. `main`은 그 값을 하나씩 출력하고 개수를 셉니다. 컴파일되지 않습니다.
+
+    아래 출력이 나오게 고치세요.
+
+    - `hot_readings`는 바꾸지 않습니다.
+    - 값을 `Vec`으로 모으지 않습니다. 오는 대로 하나씩 처리합니다.
+  en: |-
+    `hot_readings` returns a stream that gives only the readings of 25 degrees or more. `main` prints those values one at a time and counts them. It does not compile.
+
+    Fix it so that the output below comes out.
+
+    - Do not change `hot_readings`.
+    - Do not collect the values into a `Vec`. Process them one at a time as they come.
+code: |
+  use trpl::{Stream, StreamExt};
+
+  fn hot_readings(readings: Vec<u32>) -> impl Stream<Item = u32> {
+      trpl::stream_from_iter(readings).filter(|celsius| *celsius >= 25)
+  }
+
+  fn main() {
+      trpl::block_on(async {
+          let hot = hot_readings(vec![18, 25, 31, 22, 40]);
+
+          let mut count = 0;
+          for celsius in hot {
+              println!("hot: {celsius}");
+              count += 1;
+          }
+          println!("{count} hot reading(s)");
+      });
+  }
+starter:
+  error: E0277
+expect:
+  stdout: |
+    hot: 25
+    hot: 31
+    hot: 40
+    3 hot reading(s)
+solution: |
+  use trpl::{Stream, StreamExt};
+
+  fn hot_readings(readings: Vec<u32>) -> impl Stream<Item = u32> {
+      trpl::stream_from_iter(readings).filter(|celsius| *celsius >= 25)
+  }
+
+  fn main() {
+      trpl::block_on(async {
+          let mut hot = hot_readings(vec![18, 25, 31, 22, 40]);
+
+          let mut count = 0;
+          while let Some(celsius) = hot.next().await {
+              println!("hot: {celsius}");
+              count += 1;
+          }
+          println!("{count} hot reading(s)");
+      });
+  }
+require:
+  - pattern: 'fn hot_readings\(readings: Vec<u32>\) -> impl Stream<Item = u32> \{\s*trpl::stream_from_iter\(readings\)\.filter\(\|celsius\| \*celsius >= 25\)\s*\}'
+    message:
+      ko: "`hot_readings`는 그대로 둡니다."
+      en: "Leave `hot_readings` as it is."
+  - pattern: 'hot_readings\(vec!\[18, 25, 31, 22, 40\]\)'
+    message:
+      ko: "측정값은 `hot_readings(vec![18, 25, 31, 22, 40])`에서 얻습니다."
+      en: "Get the readings from `hot_readings(vec![18, 25, 31, 22, 40])`."
+  - pattern: '\.next\(\)\s*\.await'
+    message:
+      ko: "stream의 다음 값은 `next().await`으로 꺼냅니다."
+      en: "Take the next value of the stream with `next().await`."
+forbid:
+  - pattern: 'collect'
+    message:
+      ko: "값을 모으지 않습니다. 오는 대로 하나씩 처리하세요."
+      en: "Do not collect the values. Process them one at a time as they come."
+explain:
+  ko: |-
+    ```rust
+    let mut hot = hot_readings(vec![18, 25, 31, 22, 40]);
+
+    let mut count = 0;
+    while let Some(celsius) = hot.next().await {
+        println!("hot: {celsius}");
+        count += 1;
+    }
+    ```
+
+    두 군데를 바꿉니다. `for`를 `while let Some(..) = hot.next().await`으로, `let hot`을 `let mut hot`으로.
+
+    처음 코드의 에러는 이것입니다.
+
+    ```text
+    error[E0277]: `impl Stream<Item = u32>` is not an iterator
+       |
+    12 |         for celsius in hot {
+       |                        ^^^ `impl Stream<Item = u32>` is not an iterator
+       |
+       = help: the trait `Iterator` is not implemented for `impl Stream<Item = u32>`
+    ```
+
+    **`for`는 `Iterator`만 돕니다.** 정확히는 `IntoIterator`인 것만 받습니다(13.2). stream은 iterator와 닮았지만 다른 trait이고, Rust에는 stream을 도는 `async for` 문법이 없습니다.
+
+    `for`가 iterator에 해 주던 일을 풀어 쓰면 이렇습니다.
+
+    | `for x in iter` 가 하는 일 | stream에서 손으로 적는 것 |
+    |---|---|
+    | `iter.next()`를 부른다 | `stream.next()`를 부른다 |
+    | | 그 future를 `.await`한다 |
+    | `Some(x)`면 본문을 실행한다 | `while let Some(x) = ...` |
+    | `None`이면 나간다 | `while let`이 끝난다 |
+
+    가운데 줄이 `for`에 없는 단계입니다. `for`는 다음 값을 **기다릴 줄 모릅니다.** 그래서 stream을 받을 수 없습니다.
+
+    `for`만 고치고 `mut`을 잊으면 rustc가 알려 줍니다.
+
+    ```text
+    error[E0596]: cannot borrow `hot` as mutable, as it is not declared as mutable
+    ```
+
+    `for`는 `hot`을 값으로 가져가서 `mut`이 필요 없었습니다. `hot.next()`는 `&mut hot`을 빌리므로 필요합니다.
+
+    3번 줄의 반환 타입 `impl Stream<Item = u32>`도 읽어 두세요. 13.2의 `impl Iterator<Item = u32>`와 같은 모양입니다. "이름을 적기 어려운 구체 타입이지만, `u32`를 내는 stream인 것은 약속한다"는 뜻입니다. 실제 타입은 `Filter<Iter<...>, closure>`이고, closure의 타입은 적을 방법이 없습니다. 에러 메시지에도 `impl Stream<Item = u32>`로 나옵니다.
+
+    `collect`로 고치는 방법은 문제에서 막았습니다.
+
+    ```rust
+    let hot: Vec<u32> = hot_readings(..).collect().await;
+    for celsius in hot { ... }
+    ```
+
+    컴파일되고 출력도 같습니다. 여기서는 값이 다섯 개뿐이라 차이가 없습니다. 그러나 stream을 쓰는 이유는 대개 값이 **시간에 걸쳐** 오거나 **끝이 없기** 때문입니다. `collect().await`은 stream이 끝날 때까지 첫 값도 처리하지 않고, 끝나지 않는 stream에서는 돌아오지 않습니다.
+
+    **리뷰에서 찾는 방법.** 함수가 `impl Stream`을 돌려주는데 받는 쪽이 곧바로 `.collect::<Vec<_>>().await`을 한다면, 왜 stream인지 묻습니다. 한꺼번에 필요한 것이라면 처음부터 `Vec`을 돌려주는 편이 단순합니다. 하나씩 처리할 수 있는 것이라면 `while let`으로 받습니다.
+  en: |-
+    ```rust
+    let mut hot = hot_readings(vec![18, 25, 31, 22, 40]);
+
+    let mut count = 0;
+    while let Some(celsius) = hot.next().await {
+        println!("hot: {celsius}");
+        count += 1;
+    }
+    ```
+
+    Two places change: `for` becomes `while let Some(..) = hot.next().await`, and `let hot` becomes `let mut hot`.
+
+    The error of the first code is this.
+
+    ```text
+    error[E0277]: `impl Stream<Item = u32>` is not an iterator
+       |
+    12 |         for celsius in hot {
+       |                        ^^^ `impl Stream<Item = u32>` is not an iterator
+       |
+       = help: the trait `Iterator` is not implemented for `impl Stream<Item = u32>`
+    ```
+
+    **`for` goes over an `Iterator` only.** To be exact, it takes only what is `IntoIterator` (13.2). A stream resembles an iterator but is a different trait, and Rust has no `async for` syntax that goes over a stream.
+
+    Spelled out, what `for` was doing for an iterator is this.
+
+    | What `for x in iter` does | What you write by hand for a stream |
+    |---|---|
+    | Calls `iter.next()` | Call `stream.next()` |
+    | | `.await` that future |
+    | Runs the body if it is `Some(x)` | `while let Some(x) = ...` |
+    | Leaves if it is `None` | The `while let` ends |
+
+    The middle row is the step `for` does not have. `for` **does not know how to wait** for the next value. That is why it cannot take a stream.
+
+    Fix only the `for` and forget the `mut`, and rustc tells you.
+
+    ```text
+    error[E0596]: cannot borrow `hot` as mutable, as it is not declared as mutable
+    ```
+
+    `for` took `hot` by value and needed no `mut`. `hot.next()` borrows `&mut hot`, so it does.
+
+    Read the return type on line 3 too, `impl Stream<Item = u32>`. It has the shape of the `impl Iterator<Item = u32>` of 13.2: "a concrete type whose name is hard to write, with the promise that it is a stream giving `u32`s". The real type is `Filter<Iter<...>, closure>`, and there is no way to write the type of a closure. The error message also calls it `impl Stream<Item = u32>`.
+
+    The problem ruled out the fix with `collect`.
+
+    ```rust
+    let hot: Vec<u32> = hot_readings(..).collect().await;
+    for celsius in hot { ... }
+    ```
+
+    It compiles and the output is the same. With only five values there is no difference here. But the reason for using a stream is usually that the values come **over time** or **have no end.** `collect().await` processes not even the first value until the stream ends, and on a stream that does not end it never returns.
+
+    **How to find this in a review.** Where a function returns `impl Stream` and the receiving side at once does `.collect::<Vec<_>>().await`, ask why it is a stream. If everything is needed at once, returning a `Vec` from the start is simpler. If the values can be processed one at a time, receive them with `while let`.

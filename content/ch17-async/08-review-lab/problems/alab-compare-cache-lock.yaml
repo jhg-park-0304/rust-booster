@@ -1,0 +1,283 @@
+id: alab-compare-cache-lock
+kind: compare
+title:
+  ko: async 코드의 cache를 잠그는 세 가지 방법
+  en: Three ways to lock a cache in async code
+prompt:
+  ko: |-
+    사용자 이름을 기억해 두는 `Cache`입니다. cache에 없는 id는 `fetch`로 사용자 서비스에 물어 보고 그 답을 넣어 둡니다. 요구사항은 다음과 같습니다.
+
+    - `Cache` 하나를 `Arc`로 나눠, 요청마다 `tokio::spawn`된 task들이 `name`을 동시에 부른다.
+    - `fetch`는 약 100ms가 걸린다. **서로 다른 id를 찾는 요청은 서로를 기다리면 안 된다.**
+    - `fetch`는 읽기만 하고 같은 id에 항상 같은 답을 준다. 같은 id를 거의 같은 순간에 두 번 `fetch`하게 되는 것은 괜찮다.
+    - cache 안의 값은 `HashMap` 하나다. 잠근 채로 해야 하는 일은 찾기와 넣기뿐이다.
+
+    세 구현은 지금 같은 결과를 출력합니다. 이 요구사항에 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    This is a `Cache` that remembers user names. For an id that is not in the cache it asks the user service through `fetch` and stores the answer. The requirements are:
+
+    - One `Cache` is shared through an `Arc`, and tasks made with `tokio::spawn`, one per request, call `name` at the same time.
+    - `fetch` takes about 100 ms. **Requests looking up different ids must not wait for each other.**
+    - `fetch` only reads, and always gives the same answer for the same id. Ending up fetching the same id twice at nearly the same moment is fine.
+    - The value in the cache is one `HashMap`. The only things that have to be done while it is locked are a lookup and an insert.
+
+    The three implementations print the same result now. Pick the one that fits these requirements and say why.
+variants:
+  - id: A
+    code: |
+      use std::collections::HashMap;
+      use std::sync::{Arc, Mutex};
+      use std::time::Duration;
+
+      struct Cache {
+          names: Mutex<HashMap<u32, String>>,
+      }
+
+      async fn fetch(id: u32) -> String {
+          tokio::time::sleep(Duration::from_millis(100)).await;
+          format!("user-{id}")
+      }
+
+      impl Cache {
+          async fn name(&self, id: u32) -> String {
+              let cached = self.names.lock().unwrap().get(&id).cloned();
+              if let Some(name) = cached {
+                  return name;
+              }
+              let name = fetch(id).await;
+              self.names.lock().unwrap().insert(id, name.clone());
+              name
+          }
+
+          fn len(&self) -> usize {
+              self.names.lock().unwrap().len()
+          }
+      }
+
+      #[tokio::main]
+      async fn main() {
+          let cache = Arc::new(Cache { names: Mutex::new(HashMap::new()) });
+          let mut handles = Vec::new();
+          for id in [3, 1, 2, 4] {
+              let cache = Arc::clone(&cache);
+              handles.push(tokio::spawn(async move { cache.name(id).await }));
+          }
+          for handle in handles {
+              println!("{}", handle.await.unwrap());
+          }
+          println!("again: {}", cache.name(3).await);
+          println!("{} cached", cache.len());
+      }
+  - id: B
+    code: |
+      use std::collections::HashMap;
+      use std::sync::Arc;
+      use std::time::Duration;
+      use tokio::sync::Mutex;
+
+      struct Cache {
+          names: Mutex<HashMap<u32, String>>,
+      }
+
+      async fn fetch(id: u32) -> String {
+          tokio::time::sleep(Duration::from_millis(100)).await;
+          format!("user-{id}")
+      }
+
+      impl Cache {
+          async fn name(&self, id: u32) -> String {
+              let mut names = self.names.lock().await;
+              if let Some(name) = names.get(&id) {
+                  return name.clone();
+              }
+              let name = fetch(id).await;
+              names.insert(id, name.clone());
+              name
+          }
+
+          async fn len(&self) -> usize {
+              self.names.lock().await.len()
+          }
+      }
+
+      #[tokio::main]
+      async fn main() {
+          let cache = Arc::new(Cache { names: Mutex::new(HashMap::new()) });
+          let mut handles = Vec::new();
+          for id in [3, 1, 2, 4] {
+              let cache = Arc::clone(&cache);
+              handles.push(tokio::spawn(async move { cache.name(id).await }));
+          }
+          for handle in handles {
+              println!("{}", handle.await.unwrap());
+          }
+          println!("again: {}", cache.name(3).await);
+          println!("{} cached", cache.len().await);
+      }
+  - id: C
+    code: |
+      use std::collections::HashMap;
+      use std::sync::Arc;
+      use std::time::Duration;
+      use tokio::sync::Mutex;
+
+      struct Cache {
+          names: Mutex<HashMap<u32, String>>,
+      }
+
+      async fn fetch(id: u32) -> String {
+          tokio::time::sleep(Duration::from_millis(100)).await;
+          format!("user-{id}")
+      }
+
+      impl Cache {
+          async fn name(&self, id: u32) -> String {
+              let cached = self.names.lock().await.get(&id).cloned();
+              if let Some(name) = cached {
+                  return name;
+              }
+              let name = fetch(id).await;
+              self.names.lock().await.insert(id, name.clone());
+              name
+          }
+
+          async fn len(&self) -> usize {
+              self.names.lock().await.len()
+          }
+      }
+
+      #[tokio::main]
+      async fn main() {
+          let cache = Arc::new(Cache { names: Mutex::new(HashMap::new()) });
+          let mut handles = Vec::new();
+          for id in [3, 1, 2, 4] {
+              let cache = Arc::clone(&cache);
+              handles.push(tokio::spawn(async move { cache.name(id).await }));
+          }
+          for handle in handles {
+              println!("{}", handle.await.unwrap());
+          }
+          println!("again: {}", cache.name(3).await);
+          println!("{} cached", cache.len().await);
+      }
+expect:
+  stdout: |
+    user-3
+    user-1
+    user-2
+    user-4
+    again: user-3
+    4 cached
+best: A
+rubric:
+  - id: lock-kept-across-the-fetch
+    point:
+      ko: |-
+        B는 guard를 변수 `names`에 담아 함수 끝까지 쥐고, 그 사이에 `fetch(id).await`가 있다. tokio의 `Mutex`는 guard를 쥔 채 `.await`하는 것을 허용한다. 그 100ms 동안 다른 모든 `name` 호출이 `lock().await`에서 기다린다. 찾는 id가 달라도 기다린다. 서로 다른 id 넷을 동시에 찾으면 약 400ms가 걸린다. "서로 다른 id를 찾는 요청은 서로를 기다리면 안 된다"를 어긴다.
+      en: |-
+        B puts the guard in the variable `names` and holds it to the end of the function, with `fetch(id).await` in between. The `Mutex` of tokio allows awaiting while a guard is held. For those 100 ms every other call of `name` waits at `lock().await`, even when it looks for a different id. Looking up four different ids at the same time takes about 400 ms. That breaks "requests looking up different ids must not wait for each other".
+  - id: guard-ends-with-its-statement
+    point:
+      ko: |-
+        A의 guard 둘은 변수에 담기지 않은 임시 값이라 각자의 문장이 끝날 때 사라진다. 그 문장 안에는 `.await`가 없다. lock을 쥐는 시간은 `HashMap`에서 찾거나 넣는 동안뿐이고, 100ms의 `fetch`는 아무 lock도 쥐지 않은 채 기다린다. 서로 다른 id 넷이 약 100ms에 끝난다. std의 `Mutex`가 thread를 막는 시간도 그 짧은 구간뿐이어서 runtime을 굶기지 않는다.
+      en: |-
+        The two guards of A are temporaries that are not put in a variable, so each goes away when its statement ends. There is no `.await` inside those statements. The lock is held only while looking up or inserting in the `HashMap`, and the 100 ms of `fetch` are waited out with no lock held. Four different ids are done in about 100 ms. The std `Mutex` blocks a thread only for that short stretch, so it does not starve the runtime.
+  - id: async-mutex-buys-nothing-here
+    point:
+      ko: |-
+        C도 guard를 문장 하나 안에서만 쥐므로 요구사항을 채운다. 그런데 async `Mutex`가 std의 `Mutex`보다 더 주는 것은 "guard를 쥔 채 `.await`할 수 있다" 하나이고, C는 그것을 쓰지 않는다. 쓰지 않는 능력의 값(더 비싼 lock, 곳곳의 `.await`, `len`까지 `async`가 되는 것)만 치른다. tokio의 문서도 mutex 안의 값이 단순한 데이터이면 std의 `Mutex`를 쓰라고 한다. 요구사항은 잠근 채 할 일이 찾기와 넣기뿐이라고 했으므로 A가 맞는 도구다.
+      en: |-
+        C also holds each guard within a single statement, so it meets the requirements. But the one thing an async `Mutex` gives beyond the std `Mutex` is "a guard can be held across an `.await`", and C does not use it. It only pays the price of an ability it does not use: a more expensive lock, `.await`s all over, even `len` becoming `async`. The documentation of tokio itself says to use the std `Mutex` when the value behind the mutex is plain data. The requirements say the only things done under the lock are a lookup and an insert, so A is the right tool.
+  - id: send-check-guards-the-std-mutex
+    core: false
+    point:
+      ko: |-
+        A에는 컴파일러의 보호가 하나 더 있다. 누군가 A를 B처럼 고쳐 std의 guard를 `fetch(id).await` 너머까지 쥐면, `tokio::spawn`에 넘기는 future가 `Send`가 아니게 되어 컴파일되지 않는다. std의 `MutexGuard`가 `Send`가 아니기 때문이다. tokio의 guard는 `Send`라서 B는 조용히 컴파일되고, 느려진 것은 부하가 걸려야 보인다.
+      en: |-
+        A has one more protection from the compiler. If someone changes A the way B is written and holds the std guard past `fetch(id).await`, the future handed to `tokio::spawn` stops being `Send` and does not compile, because the std `MutexGuard` is not `Send`. The guard of tokio is `Send`, so B compiles quietly, and the slowdown shows only under load.
+  - id: duplicate-fetch-is-accepted
+    core: false
+    point:
+      ko: |-
+        A와 C에서는 두 task가 같은 id를 동시에 찾으면 둘 다 cache에 없다고 보고 둘 다 `fetch`한다. B는 한 번만 `fetch`한다. 요구사항이 같은 id의 중복 `fetch`를 허용하므로 여기서는 결함이 아니다. 허용되지 않는다면 전체를 잠그는 B가 아니라, 진행 중인 조회를 id마다 따로 나타내는 구조가 필요하다.
+      en: |-
+        In A and C, two tasks looking up the same id at the same time both see it missing and both `fetch`. B fetches only once. The requirements accept a duplicate `fetch` of the same id, so it is not a defect here. If it were not accepted, what is needed is not B, which locks everything, but a structure that represents a lookup under way separately for each id.
+explain:
+  ko: |-
+    **A가 맞습니다.**
+
+    세 구현은 같은 여섯 줄을 출력합니다. 차이는 lock을 쥐는 구간에 `.await`가 들어 있는가입니다. 요청 넷을 동시에 보내고 걸린 시간과 `fetch` 횟수를 잰 결과입니다.
+
+    | | A std `Mutex`, 문장 하나씩 | B tokio `Mutex`, `fetch` 동안 쥔다 | C tokio `Mutex`, 문장 하나씩 |
+    |---|---|---|---|
+    | 서로 다른 id 넷 | 약 100ms | **약 400ms** | 약 100ms |
+    | 같은 id를 네 번 | 약 100ms, `fetch` 4번 | 약 100ms, `fetch` 1번 | 약 100ms, `fetch` 4번 |
+
+    **B부터 봅니다.** 17번 줄의 `let mut names = self.names.lock().await;`는 guard를 변수에 담습니다. 16장에서 본 대로 변수에 담긴 guard는 scope 끝까지 삽니다. 그 사이의 21번 줄에 `fetch(id).await`가 있습니다. lock을 쥔 채 100ms를 기다리는 것입니다. 그동안 다른 task의 `name`은 17번 줄에서 줄을 섭니다. 요청이 넷이면 400ms, 백이면 10초입니다. 16장의 "guard를 쥔 채 느린 호출"과 같은 결함인데, async에서는 그 느린 호출이 `.await`의 모습을 하고 있습니다.
+
+    B가 얻는 것도 있습니다. 같은 id를 동시에 찾으면 `fetch`를 한 번만 합니다. 요구사항은 중복 `fetch`가 괜찮다고 했고, 서로 다른 id가 서로를 기다리면 안 된다고 했습니다. 필요 없는 것을 얻으려고 필요한 것을 내준 것입니다.
+
+    **A와 C는 guard를 문장 하나 안에서만 씁니다.** 16번 줄(C는 17번 줄)의 guard는 임시 값이어서 그 문장이 끝날 때 사라지고, 값은 `cloned()`로 복사해 들고 나옵니다. `fetch`는 lock 없이 기다립니다.
+
+    둘의 차이는 `Mutex`의 종류입니다.
+
+    | | std `Mutex` | tokio `Mutex` |
+    |---|---|---|
+    | 잠그는 방법 | `lock().unwrap()` | `lock().await` |
+    | 다른 쪽이 쥐고 있으면 | thread가 기다린다 | task가 기다린다. thread는 다른 일을 한다 |
+    | guard를 쥔 채 `.await` | spawn된 task에서는 컴파일되지 않는다 | 된다 |
+    | 비용 | 더 싸다 | 더 비싸다 |
+
+    "async 코드에서는 async `Mutex`를 써야 한다"는 흔한 오해입니다. std의 `Mutex`가 thread를 막는 것은 사실이지만, 막는 시간이 `HashMap`에서 값 하나를 찾는 동안이라면 문제가 되지 않습니다. tokio 문서의 `tokio::sync::Mutex` 항목이 직접 이렇게 말합니다. async mutex가 더 주는 기능은 `.await` 너머까지 잠가 둘 수 있다는 것이고, 그래서 더 비싸며, mutex 안의 값이 그냥 데이터라면 보통 std의 것이 맞다는 것입니다. C는 그 기능을 쓰지 않으면서 값을 치릅니다.
+
+    A에는 덤이 하나 있습니다. A를 B처럼 고쳐 보았습니다. guard를 변수에 담고 그 아래에서 `fetch(id).await`를 하면 `tokio::spawn` 줄에서 `future cannot be sent between threads safely`로 컴파일이 멈춥니다. 17.6에서 본 에러입니다. std의 `MutexGuard`는 `Send`가 아니기 때문입니다. **느린 호출을 lock 안에 넣는 실수를 컴파일러가 잡아 줍니다.** tokio의 guard는 `Send`라서 같은 실수가 조용히 통과합니다.
+
+    이 보호는 `spawn`이 있을 때만 작동합니다. 같은 코드를 `tokio::join!`으로 한 task 안에서 돌리면 `Send`가 필요 없어 컴파일되고, 두 번째 `name`이 `lock()`에서 thread를 막은 채 영원히 기다립니다. guard를 쥔 첫 번째 future를 다시 poll해 줄 thread가 바로 그 막힌 thread이기 때문입니다. 실제로 돌려 보면 두 조회를 `join!`한 자리에서 멈춘 채 끝나지 않습니다.
+
+    정리하면 이렇습니다.
+
+    | 잠근 채 할 일 | 맞는 도구 |
+    |---|---|
+    | 데이터를 읽고 쓰는 것뿐이다. `.await`가 없다 | std `Mutex`, guard는 문장 하나 안에서 |
+    | `.await`를 사이에 두고 잠가 두어야 한다 (예: 연결 하나를 차례로 쓴다) | tokio `Mutex` |
+
+    리뷰에서는 `lock()`마다 guard가 사는 구간을 표시하고, 그 구간 안에 `.await`가 있는지 봅니다. 있으면 그 `.await`가 걸리는 시간만큼 모두가 기다립니다.
+  en: |-
+    **A is right.**
+
+    The three implementations print the same six lines. The difference is whether an `.await` sits inside the stretch that holds the lock. These are the measured times and counts of `fetch` with four requests sent at the same time.
+
+    | | A std `Mutex`, one statement at a time | B tokio `Mutex`, held during `fetch` | C tokio `Mutex`, one statement at a time |
+    |---|---|---|---|
+    | Four different ids | about 100 ms | **about 400 ms** | about 100 ms |
+    | The same id four times | about 100 ms, 4 fetches | about 100 ms, 1 fetch | about 100 ms, 4 fetches |
+
+    **Look at B first.** `let mut names = self.names.lock().await;` on line 17 puts the guard in a variable. As chapter 16 showed, a guard in a variable lives to the end of its scope. Line 21, in between, has `fetch(id).await`. The lock is held while waiting 100 ms. All that time the `name` of other tasks queues up at line 17. Four requests take 400 ms, a hundred take 10 seconds. It is the same defect as "a slow call made while holding a guard" in chapter 16, and in async the slow call has the look of an `.await`.
+
+    B does gain something. When the same id is looked up at the same time, it fetches only once. The requirements said a duplicate `fetch` is fine, and that different ids must not wait for each other. Something needed was given up to gain something that was not.
+
+    **A and C use each guard within one statement.** The guard on line 16 (line 17 in C) is a temporary, so it goes away when that statement ends, and the value is carried out as a copy by `cloned()`. `fetch` is waited for with no lock.
+
+    The difference between the two is the kind of `Mutex`.
+
+    | | std `Mutex` | tokio `Mutex` |
+    |---|---|---|
+    | How it is locked | `lock().unwrap()` | `lock().await` |
+    | When someone else holds it | the thread waits | the task waits. The thread does other work |
+    | `.await` while holding a guard | does not compile in a spawned task | allowed |
+    | Cost | cheaper | more expensive |
+
+    "Async code has to use an async `Mutex`" is a common misunderstanding. The std `Mutex` does block the thread, but when it blocks for as long as it takes to find one value in a `HashMap`, that is no problem. The entry for `tokio::sync::Mutex` in the tokio documentation says so itself: the feature the async mutex adds is that it can be kept locked across an `.await`, that makes it more expensive, and when the value behind the mutex is just data, the std one is usually right. C pays the price without using the feature.
+
+    A comes with a bonus. A was changed the way B is written, as a test. With the guard in a variable and `fetch(id).await` below it, compiling stops at the `tokio::spawn` line with `future cannot be sent between threads safely`. That is the error seen in 17.6. The std `MutexGuard` is not `Send`. **The compiler catches the mistake of putting a slow call inside the lock.** The guard of tokio is `Send`, so the same mistake passes quietly.
+
+    This protection works only when there is a `spawn`. Run the same code inside one task with `tokio::join!` and no `Send` is needed, so it compiles, and the second `name` waits forever at `lock()` with the thread blocked. The thread that would poll the first future again, the one holding the guard, is that very blocked thread. Run for real, it gets stuck where the two lookups are joined and never ends.
+
+    It comes down to this.
+
+    | What is done under the lock | The right tool |
+    |---|---|
+    | Only reading and writing data. No `.await` | std `Mutex`, each guard within one statement |
+    | It has to stay locked across an `.await` (using one connection in turn, say) | tokio `Mutex` |
+
+    In a review, mark the stretch each guard lives for at every `lock()`, and see whether there is an `.await` inside that stretch. If there is, everyone waits for as long as that `.await` takes.

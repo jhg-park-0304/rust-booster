@@ -1,0 +1,16 @@
+id: ch17-async-channels
+title:
+  ko: async channel로 메시지 보내기
+  en: Message passing with an async channel
+book:
+  section: "17.2"
+  url: https://doc.rust-lang.org/book/ch17-02-concurrency-with-async.html#sending-data-between-two-tasks-using-message-passing
+probes:
+  - achan-probe-one-block
+problems:
+  - achan-trace-two-blocks
+  - achan-cli-sender-kept
+  - achan-compile-clone-after-move
+  - achan-trace-many-producers
+  - achan-cli-receiver-gone
+  - achan-fix-producers-never-end

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 import type { z } from 'zod';
 import type { Locale } from '../shared/types.ts';
+import { cratesStamp } from './crates.ts';
 import { loadRepos, RepoError, type Repo } from './repos.ts';
 import {
   ChapterDef,
@@ -31,6 +32,8 @@ export const CONTRAST_LANGS = ['python'] as const;
 export interface Lesson {
   def: LessonDef;
   chapterId: string;
+  /** The crates its chapter gives to every problem: see crates.ts. */
+  crates: readonly string[];
   card: Record<Locale, string>;
   contrast: Partial<Record<string, Record<Locale, string>>>;
   probes: ProblemDef[];
@@ -214,6 +217,7 @@ export function loadContent(): Content {
       const lesson: Lesson = {
         def,
         chapterId: chapterDef.id,
+        crates: chapterDef.crates,
         card: readLocalized(lessonPath, 'card'),
         contrast,
         probes: [],
@@ -245,10 +249,12 @@ export function loadContent(): Content {
 /**
  * Facts are tied to the exact definition they were measured from, and for a
  * locate problem also to the repository snapshot and index it was checked in.
+ * A problem that can use crates is tied to their exact versions as well.
  */
-export function hashProblem(def: ProblemDef, repos: Map<string, Repo>): string {
+export function hashProblem(def: ProblemDef, repos: Map<string, Repo>, crates: readonly string[] = []): string {
   const hash = createHash('sha256').update(JSON.stringify(def));
   if (def.kind === 'locate') hash.update(repos.get(def.repo)?.stamp ?? '');
+  if (crates.length > 0) hash.update(`${crates.join(',')} ${cratesStamp()}`);
   return hash.digest('hex').slice(0, 16);
 }
 
@@ -267,9 +273,9 @@ export function loadFacts(content: Content): Facts {
   const file = FactsFile.parse(JSON.parse(readFileSync(FACTS_PATH, 'utf8')));
   const byProblem = new Map<string, ProblemFacts>();
   const stale: string[] = [];
-  for (const [problemId, { def }] of content.problems) {
+  for (const [problemId, { def, lesson }] of content.problems) {
     const entry = file.problems[problemId];
-    if (!entry || entry.hash !== hashProblem(def, content.repos) || entry.facts.kind !== def.kind)
+    if (!entry || entry.hash !== hashProblem(def, content.repos, lesson.crates) || entry.facts.kind !== def.kind)
       stale.push(problemId);
     else byProblem.set(problemId, entry.facts);
   }

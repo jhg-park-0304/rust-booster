@@ -1,0 +1,100 @@
+id: stream-trace-receiver-stream
+kind: trace
+title:
+  ko: channel을 stream으로
+  en: A channel as a stream
+prompt:
+  ko: |-
+    `ReceiverStream::new(rx)`는 channel의 받는 쪽을 stream으로 감쌉니다. task 하나가 100ms 간격으로 1부터 4까지 보냅니다. 받는 쪽은 stream에 `filter`와 `map`을 붙이고, 값이 나올 때마다 **시작한 뒤 흐른 시간**을 100ms 단위로 내려서 함께 출력합니다. 출력을 예측하세요.
+  en: |-
+    `ReceiverStream::new(rx)` wraps the receiving end of a channel as a stream. One task sends 1 to 4, 100 ms apart. The receiving side puts a `filter` and a `map` on the stream and, each time a value comes out, prints it with **the time since the start**, rounded down to 100 ms. Predict the output.
+code: |
+  use std::time::{Duration, Instant};
+  use trpl::{ReceiverStream, StreamExt};
+
+  fn main() {
+      trpl::block_on(async {
+          let started = Instant::now();
+          let (tx, rx) = trpl::channel();
+
+          trpl::spawn_task(async move {
+              for n in 1..=4 {
+                  trpl::sleep(Duration::from_millis(100)).await;
+                  tx.send(n).unwrap();
+              }
+          });
+
+          let mut tens = ReceiverStream::new(rx)
+              .filter(|n| n % 2 == 0)
+              .map(|n| n * 10);
+
+          while let Some(value) = tens.next().await {
+              println!("{value} at {}ms", started.elapsed().as_millis() / 100 * 100);
+          }
+          println!("closed at {}ms", started.elapsed().as_millis() / 100 * 100);
+      });
+  }
+expect:
+  stdout: |
+    20 at 200ms
+    40 at 400ms
+    closed at 400ms
+explain:
+  ko: |-
+    ```text
+    20 at 200ms
+    40 at 400ms
+    closed at 400ms
+    ```
+
+    | 시각 | task | stream 쪽 |
+    |---|---|---|
+    | 0ms | 첫 `sleep`에서 기다린다 | 첫 `next().await`에서 기다린다 |
+    | 100ms | 1을 보낸다 | `filter`가 1을 버린다. **`next`는 돌아가지 않고** 계속 기다린다 |
+    | 200ms | 2를 보낸다 | 통과. `map`이 20으로 만든다. `20 at 200ms` |
+    | 300ms | 3을 보낸다 | 버린다. 계속 기다린다 |
+    | 400ms | 4를 보낸다. loop가 끝나고 task가 끝난다. `tx`가 drop된다 | `40 at 400ms`. 다음 `next().await`은 `None` |
+
+    앞 문제와 같은 `filter`, `map`, `while let`입니다. 달라진 것은 **값 사이에 시간이 있다**는 점뿐입니다. iterator에서 만든 stream은 값이 이미 다 있었지만, 이 stream은 값이 올 때까지 정말로 기다립니다.
+
+    **걸러진 값은 loop를 깨우지 않습니다.** 100ms에 1이 도착했지만 `while let`의 본문은 실행되지 않았습니다. `next().await` 한 번은 "통과하는 값 하나가 나올 때까지"입니다. 그 안에서 `filter`가 1을 버리고 다시 channel을 기다립니다. 그래서 출력의 시각이 100ms가 아니라 200ms에서 시작합니다.
+
+    **`closed`가 400ms입니다.** stream이 끝나는 때는 그 밑의 channel이 닫히는 때이고, channel은 모든 `Sender`가 사라져야 닫힙니다(17.2). task가 `async move`로 `tx`를 가져갔고, 400ms에 네 번째 값을 보낸 직후 task가 끝나면서 `tx`가 drop됩니다. 9번 줄에서 `move`를 빼면 `spawn_task`가 받아 주지 않습니다(`E0373`). `tx.clone()`을 넘기고 원본을 쥐고 있었다면 `40 at 400ms`까지 나온 뒤 프로그램이 끝나지 않습니다. stream으로 감싸도 channel의 규칙은 그대로입니다.
+
+    7번 줄이 `let (tx, rx)`이고 `mut rx`가 아닌 것도 봐 두세요. `rx`는 16번 줄에서 `ReceiverStream`으로 **옮겨집니다.** 그 뒤로는 `rx.recv()`를 직접 부를 수 없고, 부를 필요도 없습니다. `mut`이 필요한 것은 `next`를 부르는 `tens`입니다.
+
+    | 받는 방법 | 코드 | 얻는 것 |
+    |---|---|---|
+    | 직접 | `while let Some(n) = rx.recv().await` | 값을 꺼내는 것만 |
+    | stream으로 | `ReceiverStream::new(rx).filter(..).map(..)` | adapter를 조립할 수 있다 |
+
+    stream으로 바꾸는 이유는 조립입니다. "짝수만", "열 배로", "처음 셋만(`take(3)`)" 같은 처리를 loop 본문의 `if`와 변수로 흩어 놓지 않고 한 사슬로 적습니다.
+  en: |-
+    ```text
+    20 at 200ms
+    40 at 400ms
+    closed at 400ms
+    ```
+
+    | Time | The task | The stream side |
+    |---|---|---|
+    | 0 ms | Waits at its first `sleep` | Waits at its first `next().await` |
+    | 100 ms | Sends 1 | `filter` throws 1 away. **`next` does not return** and goes on waiting |
+    | 200 ms | Sends 2 | Passes. `map` makes it 20. `20 at 200ms` |
+    | 300 ms | Sends 3 | Thrown away. Goes on waiting |
+    | 400 ms | Sends 4. The loop ends and the task ends. `tx` is dropped | `40 at 400ms`. The next `next().await` is `None` |
+
+    It is the same `filter`, `map` and `while let` as in the previous problem. The only change is that **there is time between the values.** A stream made from an iterator had all its values already. This stream really waits until a value comes.
+
+    **A value that is filtered out does not wake the loop.** 1 arrived at 100 ms, and the body of the `while let` did not run. One `next().await` lasts "until one value that passes comes out". Inside it, `filter` throws 1 away and waits on the channel again. That is why the times in the output start at 200 ms and not at 100 ms.
+
+    **`closed` is at 400 ms.** A stream ends when the channel under it closes, and a channel closes only when every `Sender` is gone (17.2). The task took `tx` with `async move`, and at 400 ms, right after sending the fourth value, the task ends and `tx` is dropped. Take the `move` off line 9 and `spawn_task` refuses it (`E0373`). Had a `tx.clone()` been handed over with the original kept, the program would print up to `40 at 400ms` and never end. Wrapping it as a stream leaves the rule of channels as it was.
+
+    Note also that line 7 is `let (tx, rx)`, not `mut rx`. `rx` is **moved** into the `ReceiverStream` on line 16. After that `rx.recv()` cannot be called directly, and there is no need to. What needs `mut` is `tens`, on which `next` is called.
+
+    | Way of receiving | Code | What you get |
+    |---|---|---|
+    | Directly | `while let Some(n) = rx.recv().await` | Taking values out, and no more |
+    | As a stream | `ReceiverStream::new(rx).filter(..).map(..)` | Adapters can be put together |
+
+    The reason for turning it into a stream is composition. Processing such as "only the even ones", "times ten", "only the first three (`take(3)`)" is written as one chain and not scattered over `if`s and variables in the body of a loop.

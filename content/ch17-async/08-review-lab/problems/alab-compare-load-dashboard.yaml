@@ -1,0 +1,220 @@
+id: alab-compare-load-dashboard
+kind: compare
+title:
+  ko: 세 조회로 한 페이지를 만드는 세 가지 방법
+  en: Three ways to build one page from three lookups
+prompt:
+  ko: |-
+    web 서버의 handler `dashboard`가 사용자 한 명의 페이지를 만듭니다. 조회 셋(`profile`, `orders`, `alerts`)은 각각 database에 질의합니다. 요구사항은 다음과 같습니다.
+
+    - 세 조회는 서로 독립이다. 한 조회의 결과가 다른 조회에 쓰이지 않는다.
+    - 페이지를 만드는 시간은 **가장 느린 조회 하나만큼**이어야 한다. 셋의 합이면 안 된다.
+    - handler는 제한 시간 안에서 불린다. 아래 `main`의 `timeout`이 그 역할이다. 제한 시간을 넘기거나 client가 연결을 끊으면 `dashboard`의 future는 drop된다. **그때 진행 중이던 조회도 멈춰야 한다.** 아무도 받지 않을 결과를 위해 database에 질의를 계속 보내면 안 된다.
+
+    세 구현은 지금 같은 결과를 출력합니다. 이 요구사항에 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    The handler `dashboard` of a web server builds the page of one user. The three lookups (`profile`, `orders`, `alerts`) each query the database. The requirements are:
+
+    - The three lookups are independent. No lookup's result is used by another.
+    - Building the page must take **as long as the slowest lookup**, and not the sum of the three.
+    - The handler is called under a time limit. The `timeout` in the `main` below plays that part. When the limit passes, or the client closes the connection, the future of `dashboard` is dropped. **The lookups under way must stop then.** The database must not go on being queried for results nobody will receive.
+
+    The three implementations print the same result now. Pick the one that fits these requirements and say why.
+variants:
+  - id: A
+    code: |
+      use std::time::Duration;
+      use tokio::time::{sleep, timeout};
+
+      async fn profile(user: &str) -> String {
+          sleep(Duration::from_millis(100)).await;
+          format!("profile of {user}")
+      }
+
+      async fn orders(user: &str) -> usize {
+          sleep(Duration::from_millis(200)).await;
+          user.len()
+      }
+
+      async fn alerts(user: &str) -> usize {
+          sleep(Duration::from_millis(150)).await;
+          user.len() / 3
+      }
+
+      async fn dashboard(user: &str) -> String {
+          let profile = profile(user).await;
+          let orders = orders(user).await;
+          let alerts = alerts(user).await;
+          format!("{profile}: {orders} orders, {alerts} alerts")
+      }
+
+      #[tokio::main]
+      async fn main() {
+          match timeout(Duration::from_secs(1), dashboard("ferris")).await {
+              Ok(page) => println!("{page}"),
+              Err(_) => println!("gave up"),
+          }
+      }
+  - id: B
+    code: |
+      use std::time::Duration;
+      use tokio::time::{sleep, timeout};
+
+      async fn profile(user: &str) -> String {
+          sleep(Duration::from_millis(100)).await;
+          format!("profile of {user}")
+      }
+
+      async fn orders(user: &str) -> usize {
+          sleep(Duration::from_millis(200)).await;
+          user.len()
+      }
+
+      async fn alerts(user: &str) -> usize {
+          sleep(Duration::from_millis(150)).await;
+          user.len() / 3
+      }
+
+      async fn dashboard(user: &str) -> String {
+          let (profile, orders, alerts) = tokio::join!(profile(user), orders(user), alerts(user));
+          format!("{profile}: {orders} orders, {alerts} alerts")
+      }
+
+      #[tokio::main]
+      async fn main() {
+          match timeout(Duration::from_secs(1), dashboard("ferris")).await {
+              Ok(page) => println!("{page}"),
+              Err(_) => println!("gave up"),
+          }
+      }
+  - id: C
+    code: |
+      use std::time::Duration;
+      use tokio::time::{sleep, timeout};
+
+      async fn profile(user: &str) -> String {
+          sleep(Duration::from_millis(100)).await;
+          format!("profile of {user}")
+      }
+
+      async fn orders(user: &str) -> usize {
+          sleep(Duration::from_millis(200)).await;
+          user.len()
+      }
+
+      async fn alerts(user: &str) -> usize {
+          sleep(Duration::from_millis(150)).await;
+          user.len() / 3
+      }
+
+      async fn dashboard(user: &str) -> String {
+          let (a, b, c) = (user.to_string(), user.to_string(), user.to_string());
+          let profile = tokio::spawn(async move { profile(&a).await });
+          let orders = tokio::spawn(async move { orders(&b).await });
+          let alerts = tokio::spawn(async move { alerts(&c).await });
+
+          let profile = profile.await.unwrap();
+          let orders = orders.await.unwrap();
+          let alerts = alerts.await.unwrap();
+          format!("{profile}: {orders} orders, {alerts} alerts")
+      }
+
+      #[tokio::main]
+      async fn main() {
+          match timeout(Duration::from_secs(1), dashboard("ferris")).await {
+              Ok(page) => println!("{page}"),
+              Err(_) => println!("gave up"),
+          }
+      }
+expect:
+  stdout: |
+    profile of ferris: 6 orders, 2 alerts
+best: B
+rubric:
+  - id: sequential-awaits-add-up
+    point:
+      ko: |-
+        A는 `.await`를 한 줄씩 차례로 쓴다. `profile`이 끝나야 `orders`의 future가 만들어지고 실행된다. 걸리는 시간은 100 + 200 + 150 = 450ms로 셋의 합이다. B의 `tokio::join!`은 세 future를 한 task 안에서 번갈아 poll하므로 셋의 대기가 겹치고, 가장 느린 조회의 200ms가 걸린다. "가장 느린 조회 하나만큼"을 A는 어긴다.
+      en: |-
+        A writes its `.await`s one per line, in turn. The future of `orders` is created and run only after `profile` is done. The time is 100 + 200 + 150 = 450 ms, the sum of the three. `tokio::join!` in B polls the three futures in turn inside one task, so their waits overlap and it takes the 200 ms of the slowest lookup. A breaks "as long as the slowest lookup".
+  - id: join-children-drop-with-the-caller
+    point:
+      ko: |-
+        B에서 세 조회의 future는 `dashboard`의 future 안에 들어 있는 값이다. 제한 시간이 지나 `dashboard`의 future가 drop되면 세 future도 함께 drop되고, 각자 멈춰 있던 `.await`에서 더 나아가지 않는다. 남아서 도는 것이 없다. "진행 중이던 조회도 멈춰야 한다"가 따로 쓴 코드 없이 지켜진다.
+      en: |-
+        In B the futures of the three lookups are values held inside the future of `dashboard`. When the limit passes and the future of `dashboard` is dropped, the three are dropped with it and go no further than the `.await` each was stopped at. Nothing is left running. "The lookups under way must stop" holds with no code written for it.
+  - id: spawned-tasks-outlive-the-caller
+    point:
+      ko: |-
+        C의 `tokio::spawn`은 future를 runtime에 넘긴다. 그 task는 `dashboard`의 것이 아니라 runtime의 것이다. `JoinHandle`은 결과를 기다리는 수단일 뿐이어서, handle이 drop되어도 task는 멈추지 않는다. `dashboard`가 drop된 뒤에도 `orders`와 `alerts`의 질의는 끝까지 실행된다. "그때 진행 중이던 조회도 멈춰야 한다"를 어긴다.
+      en: |-
+        `tokio::spawn` in C hands the future to the runtime. That task belongs to the runtime and not to `dashboard`. A `JoinHandle` is only a way to wait for the result, so dropping the handle does not stop the task. After `dashboard` is dropped, the queries of `orders` and `alerts` still run to the end. That breaks "the lookups under way must stop then".
+  - id: spawn-asks-for-static-and-send
+    core: false
+    point:
+      ko: |-
+        C는 값도 더 치른다. spawn된 future는 `'static`이어야 하므로 빌린 `user`를 쓸 수 없어 `String`을 세 번 복사한다. 결과는 `Result`로 돌아오므로 `unwrap()`이 셋 붙는다. task가 panic했을 때 `Err`가 되는 자리다. B는 `user`를 그대로 빌리고, 결과도 값 그대로 받는다.
+      en: |-
+        C pays more as well. A spawned future has to be `'static`, so the borrowed `user` cannot be used and a `String` is copied three times. The results come back as `Result`s, so three `unwrap()`s are attached: that is where a panic of the task turns into an `Err`. B borrows `user` as it is and receives the results as plain values.
+  - id: when-spawn-is-right
+    core: false
+    point:
+      ko: |-
+        `tokio::spawn`이 맞는 경우도 있다. 호출한 쪽이 사라져도 **끝까지 가야 하는 일**(예: 이미 결제한 주문의 기록)이나, 여러 worker thread에 나눠 동시에 돌려야 하는 일이다. `join!`의 future들은 한 task 안에 있어서 한 순간에 한 thread에서만 실행된다. 이 문제의 조회는 기다리는 시간이 대부분이고, 호출한 쪽이 사라지면 멈춰야 하므로 해당하지 않는다.
+      en: |-
+        There are cases where `tokio::spawn` is right: work that **has to reach its end** even if the caller goes away (recording an order that was already paid, say), or work that should be spread over several worker threads to run at the same time. The futures of a `join!` are inside one task, so only one thread runs them at any moment. The lookups here are mostly waiting, and have to stop when the caller goes away, so that does not apply.
+explain:
+  ko: |-
+    **B가 맞습니다.**
+
+    세 구현은 같은 한 줄을 출력합니다. 차이는 걸린 시간과, 호출한 쪽이 포기한 뒤에 무엇이 남는가입니다. 각 조회 함수에 `println!`을 넣고 실행해 본 결과입니다.
+
+    | 구현 | 페이지를 만드는 시간 | 제한 시간을 120ms로 줄였을 때, `gave up` 뒤에 |
+    |---|---|---|
+    | A 차례로 `.await` | 약 450ms | 더 실행되는 것이 없다 |
+    | B `tokio::join!` | 약 200ms | 더 실행되는 것이 없다 |
+    | C `tokio::spawn` 셋 | 약 200ms | **`alerts`와 `orders`의 조회가 끝까지 실행된다** |
+
+    **A는 느립니다.** 20~22번 줄의 `.await` 셋은 차례로 실행됩니다. 17.1에서 본 대로 future는 `.await`되기 전에는 아무 일도 하지 않고, `profile(user).await`가 끝나야 다음 줄의 `orders(user)`가 만들어집니다. 100 + 200 + 150 = 450ms입니다. 조회가 서로의 결과를 쓰지 않는데 줄을 세워 기다리게 한 것입니다.
+
+    **B와 C는 둘 다 200ms입니다.** 차이는 future가 **누구의 것인가**입니다.
+
+    | | B `tokio::join!` | C `tokio::spawn` |
+    |---|---|---|
+    | 세 future가 있는 곳 | `dashboard`의 future 안 | runtime의 task 목록 |
+    | `dashboard`가 drop되면 | 함께 drop된다 | 계속 실행된다 |
+    | 빌린 `user`를 쓸 수 있는가 | 그렇다 | 아니다. `'static`이 필요해 `String`을 복사한다 |
+    | 결과 | 값 그대로 | `Result`. task가 panic하면 `Err` |
+
+    B의 20번 줄에서 `tokio::join!`은 세 future를 `dashboard`의 future 안에 두고 번갈아 poll합니다. `timeout`이 제한 시간에 `dashboard`의 future를 drop하면, 그 안의 세 future도 값으로서 drop됩니다. 17.3에서 `select`의 진 쪽이 자기 `.await`에서 버려지는 것을 보았습니다. 같은 일입니다. 버려진 future는 다시 poll되지 않으므로 질의는 거기서 멈춥니다.
+
+    C의 21~23번 줄에서 `tokio::spawn`은 future를 runtime에 넘기고 `JoinHandle`만 돌려줍니다. `dashboard`가 drop될 때 사라지는 것은 handle 셋뿐입니다. 16장의 `thread::spawn`에서 handle을 버려도 thread가 계속 돌던 것과 같습니다. task는 누가 기다리든 말든 끝까지 갑니다. client는 이미 떠났는데 database는 질의 둘을 더 처리합니다. 부하가 높아 제한 시간에 자주 걸리는 순간일수록 이 쓸모없는 질의가 더 쌓입니다.
+
+    리뷰에서 읽는 법은 이렇습니다. **`.await`가 차례로 놓인 줄들이 서로의 결과를 쓰는지 봅니다.** 쓰지 않으면 `join`으로 겹칠 수 있습니다. **`spawn`을 보면 그 task를 누가 멈추는지 묻습니다.** 답이 "아무도"인데 요구사항이 "멈춰야 한다"라면 `join`이 맞습니다. 호출한 쪽이 사라져도 끝까지 가야 하는 일이라면 `spawn`이 맞습니다.
+  en: |-
+    **B is right.**
+
+    The three implementations print the same one line. The differences are the time taken, and what is left once the caller has given up. These are the results of running each with a `println!` put into the lookup functions.
+
+    | Implementation | Time to build the page | With the limit cut to 120 ms, after `gave up` |
+    |---|---|---|
+    | A `.await` in turn | about 450 ms | nothing more runs |
+    | B `tokio::join!` | about 200 ms | nothing more runs |
+    | C three `tokio::spawn`s | about 200 ms | **the lookups of `alerts` and `orders` run to the end** |
+
+    **A is slow.** The three `.await`s on lines 20 to 22 run in turn. As 17.1 showed, a future does nothing before it is awaited, and `orders(user)` on the next line is created only after `profile(user).await` is done. That is 100 + 200 + 150 = 450 ms. The lookups do not use each other's results, and they were made to queue up all the same.
+
+    **B and C both take 200 ms.** The difference is **whose the futures are.**
+
+    | | B `tokio::join!` | C `tokio::spawn` |
+    |---|---|---|
+    | Where the three futures are | inside the future of `dashboard` | in the runtime's list of tasks |
+    | When `dashboard` is dropped | dropped with it | they go on running |
+    | Can the borrowed `user` be used | yes | no. `'static` is needed, so a `String` is copied |
+    | The result | the plain value | a `Result`. `Err` if the task panicked |
+
+    On line 20 of B, `tokio::join!` keeps the three futures inside the future of `dashboard` and polls them in turn. When `timeout` drops the future of `dashboard` at the limit, the three futures inside it are dropped as values. 17.3 showed the losing side of a `select` being dropped at its `.await`. This is the same thing. A dropped future is never polled again, so the query stops there.
+
+    On lines 21 to 23 of C, `tokio::spawn` hands the future to the runtime and returns only a `JoinHandle`. All that goes away when `dashboard` is dropped is the three handles. It is the same as the thread of chapter 16 that kept running after the handle from `thread::spawn` was thrown away. A task goes to its end whether or not anyone waits for it. The client has already left, and the database handles two more queries. The higher the load, and the more often the limit is hit, the more of these useless queries pile up.
+
+    This is how to read it in a review. **See whether lines of `.await` placed one after another use each other's results.** If they do not, they can be overlapped with `join`. **On seeing a `spawn`, ask who stops that task.** If the answer is "nobody" and the requirement is "it must stop", `join` is right. If the work has to reach its end even when the caller goes away, `spawn` is right.

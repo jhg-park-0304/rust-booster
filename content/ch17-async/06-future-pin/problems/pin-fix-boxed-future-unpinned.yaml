@@ -1,0 +1,243 @@
+id: pin-fix-boxed-future-unpinned
+kind: fix
+title:
+  ko: 두 future 중 하나를 돌려주는 함수
+  en: A function that returns one of two futures
+prompt:
+  ko: |-
+    `lookup`은 `cached`에 따라 `from_cache`의 future나 `from_network`의 future를 돌려줍니다. 두 future의 타입이 달라서 `Box<dyn Future<Output = String>>`으로 맞췄습니다. 그런데 `main`에서 그 결과를 `.await`하는 줄이 컴파일되지 않습니다.
+
+    아래 출력이 나오게 고치세요.
+
+    - `from_cache`와 `from_network`는 바꾸지 않습니다.
+    - `main`은 바꾸지 않습니다. `lookup(id, cached).await` 그대로 동작해야 합니다.
+  en: |-
+    `lookup` returns the future of `from_cache` or the future of `from_network`, depending on `cached`. The two futures have different types, so they were made to fit as `Box<dyn Future<Output = String>>`. But the line in `main` that awaits the result does not compile.
+
+    Fix it so that the output below comes out.
+
+    - Do not change `from_cache` or `from_network`.
+    - Do not change `main`. `lookup(id, cached).await` has to work as it is.
+code: |
+  use std::time::Duration;
+
+  async fn from_cache(id: u32) -> String {
+      format!("user {id} (cached)")
+  }
+
+  async fn from_network(id: u32) -> String {
+      trpl::sleep(Duration::from_millis(50)).await;
+      format!("user {id} (fresh)")
+  }
+
+  fn lookup(id: u32, cached: bool) -> Box<dyn Future<Output = String>> {
+      if cached {
+          Box::new(from_cache(id))
+      } else {
+          Box::new(from_network(id))
+      }
+  }
+
+  fn main() {
+      trpl::block_on(async {
+          for (id, cached) in [(1, true), (2, false)] {
+              let user = lookup(id, cached).await;
+              println!("{user}");
+          }
+      });
+  }
+starter:
+  error: E0277
+expect:
+  stdout: |
+    user 1 (cached)
+    user 2 (fresh)
+solution: |
+  use std::pin::Pin;
+  use std::time::Duration;
+
+  async fn from_cache(id: u32) -> String {
+      format!("user {id} (cached)")
+  }
+
+  async fn from_network(id: u32) -> String {
+      trpl::sleep(Duration::from_millis(50)).await;
+      format!("user {id} (fresh)")
+  }
+
+  fn lookup(id: u32, cached: bool) -> Pin<Box<dyn Future<Output = String>>> {
+      if cached {
+          Box::pin(from_cache(id))
+      } else {
+          Box::pin(from_network(id))
+      }
+  }
+
+  fn main() {
+      trpl::block_on(async {
+          for (id, cached) in [(1, true), (2, false)] {
+              let user = lookup(id, cached).await;
+              println!("{user}");
+          }
+      });
+  }
+require:
+  - pattern: 'async fn from_cache\(id: u32\) -> String \{\s*format!\("user \{id\} \(cached\)"\)\s*\}'
+    message:
+      ko: "`from_cache`는 그대로 둡니다."
+      en: "Leave `from_cache` as it is."
+  - pattern: 'async fn from_network\(id: u32\) -> String \{\s*trpl::sleep\(Duration::from_millis\(50\)\)\.await;\s*format!\("user \{id\} \(fresh\)"\)\s*\}'
+    message:
+      ko: "`from_network`는 그대로 둡니다."
+      en: "Leave `from_network` as it is."
+  - pattern: 'for \(id, cached\) in \[\(1, true\), \(2, false\)\] \{\s*let user = lookup\(id, cached\)\.await;\s*println!\("\{user\}"\);\s*\}'
+    message:
+      ko: "`main`은 그대로 둡니다. `lookup`을 고치세요."
+      en: "Leave `main` as it is. Fix `lookup`."
+  - pattern: 'from_cache\(id\)[\s\S]*from_network\(id\)'
+    message:
+      ko: "`lookup`은 `from_cache(id)`와 `from_network(id)` 중 하나를 고릅니다."
+      en: "`lookup` chooses between `from_cache(id)` and `from_network(id)`."
+explain:
+  ko: |-
+    ```rust
+    use std::pin::Pin;
+
+    fn lookup(id: u32, cached: bool) -> Pin<Box<dyn Future<Output = String>>> {
+        if cached {
+            Box::pin(from_cache(id))
+        } else {
+            Box::pin(from_network(id))
+        }
+    }
+    ```
+
+    `Box::new`를 `Box::pin`으로, 반환 타입을 `Pin<Box<dyn Future<..>>>`로 바꿉니다.
+
+    처음 코드의 에러입니다.
+
+    ```text
+    error[E0277]: `dyn Future<Output = String>` cannot be unpinned
+       |
+    23 |             let user = lookup(id, cached).await;
+       |                        ------------------ ^^^^^ the trait `Unpin` is not implemented for `dyn Future<Output = String>`
+       |
+       = note: consider using the `pin!` macro
+               consider using `Box::pin` if you need to access the pinned value outside of the current scope
+       = note: required for `Box<dyn Future<Output = String>>` to implement `Future`
+    ```
+
+    에러가 난 곳은 `lookup`이 아닙니다. **23번 줄의 `.await`입니다.** `Box<dyn Future>`를 만드는 것까지는 됩니다. 그것을 future로 **쓰려는** 순간에 막힙니다. 세 번째 note가 이유입니다. `Box<F>`가 future이려면 그 안의 `F`가 `Unpin`이어야 합니다.
+
+    **왜 그런가.** `poll`은 `Pin<&mut Self>`를 받습니다. "이 future는 더는 옮겨지지 않는다"는 보장이 있어야 poll할 수 있습니다.
+
+    | 가진 것 | 보장 | poll할 수 있는가 |
+    |---|---|---|
+    | `Box<F>` | 없다. `*boxed`로 값을 꺼내 다른 곳으로 옮길 수 있다 | `F: Unpin`일 때만 |
+    | `Pin<Box<F>>` | 있다. 안의 값을 꺼내 옮길 방법이 막혀 있다 | 언제나 |
+
+    async fn이 만든 future는 `Unpin`이 아닙니다. `.await`을 건너 살아 있는 지역 변수와 그것을 가리키는 참조를 함께 담을 수 있어서, 옮기면 그 참조가 옛 자리를 가리키게 됩니다. 그래서 `Pin`으로 "옮기지 않는다"를 타입에 적어야 합니다.
+
+    `Pin<Box<F>>`에서 고정되는 것은 `Box`가 가리키는 **heap 위의 값**입니다. `Pin<Box<..>>` 자체는 함수에서 돌려주거나 `Vec`에 넣으면서 자유롭게 옮길 수 있습니다. pointer가 움직여도 가리키는 값은 그 자리에 있습니다.
+
+    note가 두 가지를 권합니다.
+
+    | 방법 | 값이 놓이는 곳 | 여기서 |
+    |---|---|---|
+    | `pin!(fut)` | 지금 함수의 stack | 쓸 수 없다. `lookup`이 끝나면 사라지는 자리다 |
+    | `Box::pin(fut)` | heap | 맞다. 함수 밖으로 돌려줄 수 있다 |
+
+    **더 단순한 고침이 있습니다.**
+
+    ```rust
+    async fn lookup(id: u32, cached: bool) -> String {
+        if cached {
+            from_cache(id).await
+        } else {
+            from_network(id).await
+        }
+    }
+    ```
+
+    `lookup`을 async fn으로 만들고 안에서 `.await`합니다. 이제 `if`의 두 갈래는 둘 다 `String`입니다. future의 타입을 맞출 일이 없어지고, `Box`도 `dyn`도 `Pin`도 사라집니다. 이 문제의 채점도 이 답을 받습니다. 처음 코드의 에러에도 이 방향의 help(`consider making fn lookup asynchronous`)가 있습니다. 다만 그 help는 반환 타입을 그대로 둔 채 `async`만 붙이라고 하므로, 그대로 따르면 다른 에러가 납니다.
+
+    | | `Pin<Box<dyn Future>>` | `async fn` |
+    |---|---|---|
+    | 부를 때마다 heap 할당 | 있다 | 없다 |
+    | `poll`의 호출 | 동적 dispatch | 정적 |
+    | 필요한 때 | trait object가 꼭 필요할 때. 종류가 섞인 future의 `Vec`, 타입 이름을 struct 필드에 적어야 할 때 | 그 밖의 모든 때 |
+
+    `Box` 없이 `-> impl Future<Output = String>`로 두 갈래를 그대로 돌려주는 것은 되지 않습니다. `E0308`(`` `if` and `else` have incompatible types``)입니다. `impl Trait`은 "숨겨진 **한** 타입"이라서 두 타입 중 하나를 고를 수 없습니다.
+
+    **리뷰에서 찾는 방법.** `Pin<Box<dyn Future<Output = T>>>`를 돌려주는 함수를 보면, 그 함수를 `async fn`으로 쓸 수 없는 이유가 있는지 묻습니다. 실제 코드에서는 `+ Send`가 붙은 `Pin<Box<dyn Future<Output = T> + Send>>` 모양으로 자주 보이고, `futures` crate가 그것에 `BoxFuture`라는 이름을 붙여 두었습니다.
+  en: |-
+    ```rust
+    use std::pin::Pin;
+
+    fn lookup(id: u32, cached: bool) -> Pin<Box<dyn Future<Output = String>>> {
+        if cached {
+            Box::pin(from_cache(id))
+        } else {
+            Box::pin(from_network(id))
+        }
+    }
+    ```
+
+    `Box::new` becomes `Box::pin`, and the return type becomes `Pin<Box<dyn Future<..>>>`.
+
+    This is the error of the first code.
+
+    ```text
+    error[E0277]: `dyn Future<Output = String>` cannot be unpinned
+       |
+    23 |             let user = lookup(id, cached).await;
+       |                        ------------------ ^^^^^ the trait `Unpin` is not implemented for `dyn Future<Output = String>`
+       |
+       = note: consider using the `pin!` macro
+               consider using `Box::pin` if you need to access the pinned value outside of the current scope
+       = note: required for `Box<dyn Future<Output = String>>` to implement `Future`
+    ```
+
+    The error is not in `lookup`. It is at **the `.await` on line 23.** Making a `Box<dyn Future>` is fine. It is refused at the moment of **using** it as a future. The third note gives the reason: for `Box<F>` to be a future, the `F` inside has to be `Unpin`.
+
+    **Why.** `poll` takes `Pin<&mut Self>`. A future can be polled only with the guarantee that it is not moved any more.
+
+    | What you hold | The guarantee | Can it be polled |
+    |---|---|---|
+    | `Box<F>` | None. With `*boxed` the value can be taken out and moved elsewhere | Only if `F: Unpin` |
+    | `Pin<Box<F>>` | There. The ways of taking the value out and moving it are closed | Always |
+
+    A future made by an async fn is not `Unpin`. It can hold a local variable that lives across an `.await` together with a reference to it, so moving it would leave that reference pointing at the old place. That is why "this is not moved" has to be written into the type with `Pin`.
+
+    What is pinned in `Pin<Box<F>>` is **the value on the heap** that the `Box` points at. The `Pin<Box<..>>` itself can be moved freely, returned from a function or put in a `Vec`. The pointer moves and the value pointed at stays where it is.
+
+    The note recommends two things.
+
+    | Way | Where the value sits | Here |
+    |---|---|---|
+    | `pin!(fut)` | The stack of the current function | Cannot be used. That place is gone when `lookup` ends |
+    | `Box::pin(fut)` | The heap | Right. It can be returned out of the function |
+
+    **There is a simpler fix.**
+
+    ```rust
+    async fn lookup(id: u32, cached: bool) -> String {
+        if cached {
+            from_cache(id).await
+        } else {
+            from_network(id).await
+        }
+    }
+    ```
+
+    Make `lookup` an async fn and `.await` inside. Now both arms of the `if` are a `String`. There are no future types left to make fit, and `Box`, `dyn` and `Pin` all go away. The checking of this problem accepts this answer too. The error of the first code also has a help in this direction (`consider making fn lookup asynchronous`). That help, though, says to add only `async` and leave the return type, and following it as it is gives another error.
+
+    | | `Pin<Box<dyn Future>>` | `async fn` |
+    |---|---|---|
+    | A heap allocation at every call | Yes | No |
+    | The call to `poll` | Dynamic dispatch | Static |
+    | When it is needed | When a trait object is really needed: a `Vec` of futures of mixed kinds, a type name to write in a struct field | Every other time |
+
+    Returning the two arms as they are with `-> impl Future<Output = String>`, with no `Box`, does not work: `E0308` (`` `if` and `else` have incompatible types``). `impl Trait` is "**one** hidden type" and cannot be one of two types.
+
+    **How to find this in a review.** At a function that returns `Pin<Box<dyn Future<Output = T>>>`, ask whether there is a reason it cannot be written as an `async fn`. In real code it often appears with `+ Send`, as `Pin<Box<dyn Future<Output = T> + Send>>`, and the `futures` crate gives that the name `BoxFuture`.

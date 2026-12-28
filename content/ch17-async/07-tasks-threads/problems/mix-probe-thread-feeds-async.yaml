@@ -1,0 +1,100 @@
+id: mix-probe-thread-feeds-async
+kind: trace
+title:
+  ko: thread가 보내고 async가 받는다
+  en: A thread sends and async receives
+prompt:
+  ko: |-
+    Book의 마지막 예제를 줄인 코드입니다. 보내는 쪽은 16장의 보통 thread이고 `thread::sleep`으로 쉽니다. 받는 쪽은 async block이고 `rx.recv().await`으로 기다립니다. 둘을 잇는 것은 `trpl::channel`입니다. 출력을 예측하세요.
+  en: |-
+    This is the last example of the Book, shortened. The sending side is an ordinary thread of chapter 16 and rests with `thread::sleep`. The receiving side is an async block and waits with `rx.recv().await`. What connects the two is a `trpl::channel`. Predict the output.
+code: |
+  use std::thread;
+  use std::time::Duration;
+
+  fn main() {
+      let (tx, mut rx) = trpl::channel();
+
+      thread::spawn(move || {
+          for i in 1..=3 {
+              tx.send(i).unwrap();
+              thread::sleep(Duration::from_millis(50));
+          }
+          println!("thread done");
+      });
+
+      trpl::block_on(async {
+          while let Some(message) = rx.recv().await {
+              println!("got {message}");
+          }
+          println!("closed");
+      });
+  }
+expect:
+  stdout: |
+    got 1
+    got 2
+    got 3
+    thread done
+    closed
+explain:
+  ko: |-
+    ```text
+    got 1
+    got 2
+    got 3
+    thread done
+    closed
+    ```
+
+    | 시각 | thread | async block |
+    |---|---|---|
+    | 0ms | 1을 보내고 잔다 | `got 1`. 다음 `recv().await`에서 기다린다 |
+    | 50ms | 2를 보내고 잔다 | `got 2` |
+    | 100ms | 3을 보내고 잔다 | `got 3` |
+    | 150ms | loop가 끝난다. `thread done`. closure가 끝나며 `tx`가 drop된다 | `recv`가 `None`. `closed` |
+
+    **thread 안의 `thread::sleep`은 문제가 되지 않습니다.** 17.3에서 `thread::sleep`이 해로웠던 것은 그것이 **async block 안**에 있어서, 다른 future를 돌려야 할 thread를 재웠기 때문입니다. 여기서는 자기 thread를 재울 뿐입니다. 받는 쪽은 다른 thread에서 돌고 있고, `rx.recv().await`으로 얌전히 기다립니다.
+
+    **`tx.send(i)`는 async가 아닙니다.** `.await`이 없습니다. 그래서 async를 전혀 모르는 보통 thread에서 그대로 부를 수 있습니다. 17.2에서 `trpl::channel`이 크기 제한이 없어서 `send`가 기다릴 일이 없다고 한 것이 여기서 쓸모가 있습니다. 이 channel은 동기 세계에서 async 세계로 값을 넘기는 다리가 됩니다.
+
+    | 끝 | 어느 세계의 코드에서 쓰는가 |
+    |---|---|
+    | `tx.send(v)` | 어디서든. thread, async block 모두 |
+    | `rx.recv().await` | async 안에서만 |
+
+    **`thread done`이 `closed`보다 먼저입니다.** channel이 닫히는 것은 `tx`가 drop될 때이고, `tx`는 7번 줄의 `move` closure가 가져갔으므로 closure가 끝날 때 drop됩니다. 12번 줄의 `println!`은 closure의 끝보다 앞에 있습니다. 16.2와 17.2에서 본 "`Sender`가 모두 사라져야 닫힌다"는 규칙이 thread와 async가 섞여도 그대로입니다.
+
+    `main`은 thread의 `JoinHandle`을 받아 두지도, `join`하지도 않았습니다. 그래도 thread가 끝까지 실행된 것은 받는 loop가 **channel이 닫힐 때까지** 기다리기 때문입니다. channel이 닫혔다는 것이 곧 thread가 할 일을 마쳤다는 신호입니다.
+
+    이 모양이 실제 코드에서 흔한 조합입니다. 영상 인코딩처럼 계산이 무거운 일은 전용 thread에 맡기고, 진행 상황을 받아서 화면이나 network에 알리는 쪽은 async로 둡니다. Book의 말대로, 선택은 "thread냐 async냐"가 아니라 "thread와 async"인 경우가 많습니다.
+  en: |-
+    ```text
+    got 1
+    got 2
+    got 3
+    thread done
+    closed
+    ```
+
+    | Time | The thread | The async block |
+    |---|---|---|
+    | 0 ms | Sends 1 and sleeps | `got 1`. Waits at the next `recv().await` |
+    | 50 ms | Sends 2 and sleeps | `got 2` |
+    | 100 ms | Sends 3 and sleeps | `got 3` |
+    | 150 ms | The loop ends. `thread done`. The closure ends and `tx` is dropped | `recv` gives `None`. `closed` |
+
+    **The `thread::sleep` inside the thread is no problem.** `thread::sleep` was harmful in 17.3 because it was **inside an async block**, putting to sleep the thread that had other futures to run. Here it only puts its own thread to sleep. The receiving side runs on another thread and waits politely with `rx.recv().await`.
+
+    **`tx.send(i)` is not async.** It has no `.await`. So an ordinary thread that knows nothing of async can call it as it is. What 17.2 said, that `trpl::channel` has no size limit and `send` never has to wait, is useful here. This channel becomes the bridge that carries values from the synchronous world to the async one.
+
+    | End | Code of which world uses it |
+    |---|---|
+    | `tx.send(v)` | Anywhere: a thread or an async block |
+    | `rx.recv().await` | Only inside async |
+
+    **`thread done` comes before `closed`.** The channel closes when `tx` is dropped, and `tx` was taken by the `move` closure on line 7, so it is dropped when the closure ends. The `println!` on line 12 comes before the end of the closure. The rule of 16.2 and 17.2, "it closes only when every `Sender` is gone", is unchanged when threads and async are mixed.
+
+    `main` neither kept the `JoinHandle` of the thread nor joined it. The thread still ran to its end, because the receiving loop waits **until the channel closes.** The channel closing is the signal that the thread has done its work.
+
+    This shape is a common combination in real code. Work that is heavy on computation, such as encoding video, goes to a thread of its own, and the side that receives the progress and reports it to the screen or the network stays async. As the Book says, the choice is often not "threads or async" but "threads and async".

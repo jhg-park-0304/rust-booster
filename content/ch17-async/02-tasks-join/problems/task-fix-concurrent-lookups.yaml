@@ -1,0 +1,180 @@
+id: task-fix-concurrent-lookups
+kind: fix
+title:
+  ko: 줄 서서 기다리는 조회 셋
+  en: Three lookups waiting in line
+prompt:
+  ko: |-
+    `fetch_price`는 느린 가격 조회를 흉내 냅니다(한 번에 200ms). 세 품목의 가격을 조회해 합계를 출력하는데, 마지막 줄이 `waited 3 time(s)`로 나옵니다. 조회 한 번 걸리는 시간의 세 배를 기다렸다는 뜻입니다.
+
+    세 조회는 서로 상관이 없습니다. 아래 출력이 나오게 고치세요.
+
+    - `fetch_price`는 바꾸지 않습니다.
+    - `started`를 만드는 줄과 마지막 두 `println!`은 그대로 둡니다.
+  en: |-
+    `fetch_price` imitates a slow price lookup (200 ms each). The program looks up the prices of three items and prints the total, and its last line comes out as `waited 3 time(s)`: it waited three times as long as one lookup takes.
+
+    The three lookups have nothing to do with each other. Fix the program so that the output below comes out.
+
+    - Do not change `fetch_price`.
+    - Leave the line that makes `started` and the last two `println!`s as they are.
+code: |
+  use std::time::{Duration, Instant};
+
+  async fn fetch_price(item: &str) -> u32 {
+      trpl::sleep(Duration::from_millis(200)).await;
+      item.len() as u32 * 100
+  }
+
+  fn main() {
+      trpl::block_on(async {
+          let started = Instant::now();
+
+          let pen = fetch_price("pen").await;
+          let notebook = fetch_price("notebook").await;
+          let ink = fetch_price("ink").await;
+
+          println!("total {}", pen + notebook + ink);
+          println!("waited {} time(s)", started.elapsed().as_millis() / 200);
+      });
+  }
+starter: {}
+runs:
+  - args: []
+    expect:
+      stdout: |
+        total 1400
+        waited 1 time(s)
+      stderr: ""
+      exit: 0
+solution: |
+  use std::time::{Duration, Instant};
+
+  async fn fetch_price(item: &str) -> u32 {
+      trpl::sleep(Duration::from_millis(200)).await;
+      item.len() as u32 * 100
+  }
+
+  fn main() {
+      trpl::block_on(async {
+          let started = Instant::now();
+
+          let (pen, notebook, ink) = trpl::join!(
+              fetch_price("pen"),
+              fetch_price("notebook"),
+              fetch_price("ink")
+          );
+
+          println!("total {}", pen + notebook + ink);
+          println!("waited {} time(s)", started.elapsed().as_millis() / 200);
+      });
+  }
+require:
+  - pattern: 'async fn fetch_price\(item: &str\) -> u32 \{\s*trpl::sleep\(Duration::from_millis\(200\)\)\.await;\s*item\.len\(\) as u32 \* 100\s*\}'
+    message:
+      ko: "`fetch_price`는 그대로 둡니다."
+      en: "Leave `fetch_price` as it is."
+  - pattern: 'trpl::block_on\(async \{\s*let started = Instant::now\(\);'
+    message:
+      ko: "`started`를 만드는 줄은 async block의 첫 줄에 그대로 둡니다."
+      en: "Leave the line that makes `started` as the first line of the async block."
+  - pattern: 'println!\("total \{\}", pen \+ notebook \+ ink\);\s*println!\("waited \{\} time\(s\)", started\.elapsed\(\)\.as_millis\(\) / 200\);'
+    message:
+      ko: "마지막 두 `println!`은 그대로 둡니다."
+      en: "Leave the last two `println!`s as they are."
+  - pattern: 'fetch_price\("pen"\)[\s\S]*fetch_price\("notebook"\)[\s\S]*fetch_price\("ink"\)'
+    message:
+      ko: "세 가격은 `fetch_price`를 불러서 얻습니다."
+      en: "Get the three prices by calling `fetch_price`."
+forbid:
+  - pattern: 'let started[\s\S]*\bstarted\s*='
+    message:
+      ko: "`started`는 처음에 한 번만 정합니다. 시계를 고치지 말고 세 조회의 대기를 겹치세요."
+      en: "`started` is set once, at the start. Do not adjust the clock; make the waits of the three lookups overlap."
+explain:
+  ko: |-
+    ```rust
+    let (pen, notebook, ink) = trpl::join!(
+        fetch_price("pen"),
+        fetch_price("notebook"),
+        fetch_price("ink")
+    );
+    ```
+
+    세 future를 **한꺼번에** `join!`에 넘깁니다. 세 조회가 함께 진행되어, 기다리는 시간이 200ms 한 번으로 줄어듭니다.
+
+    | 코드 | 시각 0ms | 200ms | 400ms | 600ms |
+    |---|---|---|---|---|
+    | 처음 코드 | `pen` 시작 | `pen` 끝, `notebook` 시작 | `notebook` 끝, `ink` 시작 | `ink` 끝 |
+    | `join!` | 셋 다 시작 | 셋 다 끝 | | |
+
+    처음 코드의 `fetch_price("pen").await`은 그 조회가 끝날 때까지 다음 줄로 가지 않습니다. `notebook`의 조회는 200ms가 지나서야 **시작**합니다. 세 조회가 서로의 결과를 쓰지 않는데도 줄을 서 있었습니다.
+
+    **future를 먼저 만들어 두는 것으로는 고쳐지지 않습니다.**
+
+    ```rust
+    let pen = fetch_price("pen");
+    let notebook = fetch_price("notebook");
+    let ink = fetch_price("ink");
+    let total = pen.await + notebook.await + ink.await;      // 여전히 waited 3 time(s)
+    ```
+
+    future는 게으르므로 세 줄을 지나도 아무 조회도 시작하지 않았습니다. `pen.await`이 `pen`을 시작해서 끝내고, 그다음에야 `notebook.await`이 `notebook`을 시작합니다. Python의 `asyncio.create_task`에 익숙하면 여기서 틀리기 쉽습니다.
+
+    고치는 방법은 여럿이고, 모두 `waited 1 time(s)`를 냅니다.
+
+    | 방법 | 코드 | 맞는 자리 |
+    |---|---|---|
+    | `join!` | `trpl::join!(a, b, c)` | 개수가 정해져 있다. 타입이 서로 달라도 된다 |
+    | `join3` | `trpl::join3(a, b, c).await` | 위와 같다. 함수라서 `.await`을 붙인다 |
+    | `join_all` | `trpl::join_all(items.map(fetch_price)).await` | 개수를 실행 중에 안다. `Vec`으로 돌려받는다 |
+    | task | `trpl::spawn_task(fetch_price("pen"))` 셋, 그다음 handle 셋을 `.await` | 각각 다른 thread에서 돌 수 있다 |
+
+    네 번째 방법이 동작하는 이유는 17.1과 반대입니다. `spawn_task`는 부르는 즉시 task를 시작시키므로, handle을 차례로 기다려도 일은 이미 함께 진행되고 있습니다. 대신 `spawn_task`에 넘기는 future는 `'static`이어야 합니다. 여기서는 `"pen"`이 `&'static str`이라 통과하지만, 지역 `String`을 빌려 넘겼다면 막힙니다.
+
+    `join!`은 macro라서 `.await`을 붙이지 않습니다. macro 안에서 `.await`을 해 줍니다. `trpl::join`과 `trpl::join3`은 함수이므로 `.await`을 붙여야 합니다. 빠뜨리면 17.1에서 본 대로 타입 에러(`E0308`)가 납니다. 왼쪽의 tuple pattern과 오른쪽의 future가 맞지 않기 때문입니다.
+
+    **리뷰에서 찾는 방법.** `let a = f().await; let b = g().await;`처럼 `.await`이 연달아 나오면, 둘째 줄이 첫째 줄의 결과를 쓰는지 봅니다. 쓴다면 그대로가 맞습니다. 쓰지 않는다면 기다리는 시간을 겹칠 수 있습니다. network 요청 세 개를 줄 세운 handler는 응답 시간이 세 배가 됩니다.
+  en: |-
+    ```rust
+    let (pen, notebook, ink) = trpl::join!(
+        fetch_price("pen"),
+        fetch_price("notebook"),
+        fetch_price("ink")
+    );
+    ```
+
+    The three futures are handed to `join!` **at once.** The three lookups progress together, and the waiting shrinks to one stretch of 200 ms.
+
+    | Code | At 0 ms | 200 ms | 400 ms | 600 ms |
+    |---|---|---|---|---|
+    | The first code | `pen` starts | `pen` done, `notebook` starts | `notebook` done, `ink` starts | `ink` done |
+    | `join!` | All three start | All three done | | |
+
+    In the first code, `fetch_price("pen").await` does not move on until that lookup is done. The lookup of `notebook` only **starts** after 200 ms. The three lookups were standing in line although none uses another's result.
+
+    **Making the futures ahead of time does not fix it.**
+
+    ```rust
+    let pen = fetch_price("pen");
+    let notebook = fetch_price("notebook");
+    let ink = fetch_price("ink");
+    let total = pen.await + notebook.await + ink.await;      // still waited 3 time(s)
+    ```
+
+    Futures are lazy, so after those three lines no lookup has started. `pen.await` starts `pen` and finishes it, and only then does `notebook.await` start `notebook`. This is an easy mistake for someone used to Python's `asyncio.create_task`.
+
+    There are several fixes, and all of them give `waited 1 time(s)`.
+
+    | Way | Code | Where it fits |
+    |---|---|---|
+    | `join!` | `trpl::join!(a, b, c)` | A fixed number. The types may differ |
+    | `join3` | `trpl::join3(a, b, c).await` | The same. It is a function, so it takes an `.await` |
+    | `join_all` | `trpl::join_all(items.map(fetch_price)).await` | The number is known at run time. Returns a `Vec` |
+    | Tasks | Three `trpl::spawn_task(fetch_price("pen"))`, then `.await` the three handles | Each may run on another thread |
+
+    The fourth way works for the opposite reason to 17.1. `spawn_task` starts the task as soon as it is called, so the work is already progressing together even if the handles are awaited in turn. In exchange, the future handed to `spawn_task` has to be `'static`. Here `"pen"` is a `&'static str`, so it passes. A borrowed local `String` would be refused.
+
+    `join!` is a macro and takes no `.await`: it awaits inside. `trpl::join` and `trpl::join3` are functions and need the `.await`. Leave it out and, as in 17.1, there is a type error (`E0308`): the tuple pattern on the left does not fit the future on the right.
+
+    **How to find this in a review.** Where `.await`s come one after another, as in `let a = f().await; let b = g().await;`, check whether the second line uses the result of the first. If it does, the code is right as it is. If not, the waiting can overlap. A handler that lines up three network requests has three times the response time.

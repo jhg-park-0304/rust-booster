@@ -16,6 +16,7 @@ import {
   type SubmitResponse,
 } from '../shared/types.ts';
 import type { Content, Facts, Lesson } from './content.ts';
+import { CratesError, withCrates } from './crates.ts';
 import { activeProviderId, gradeAnswer, LlmError, providerStatuses, reasonFeedback, tutorReply } from './llm/index.ts';
 import type { TutorContext } from './llm/prompts.ts';
 import {
@@ -257,9 +258,9 @@ export function createApp({ content, facts, ports }: AppDeps): Hono {
   });
 
   api.post('/problems/:id/submit', async (c) => {
-    const { def, facts: problemFacts } = problemOf(c.req.param('id'));
+    const { def, lesson, facts: problemFacts } = problemOf(c.req.param('id'));
     const { locale, answer } = await body(c.req, z.object({ locale: LocaleSchema, answer: AnswerSchema }));
-    const result = await check(def, problemFacts, answer, locale);
+    const result = await withCrates(lesson.crates, () => check(def, problemFacts, answer, locale));
     const previous = progress.get(def.id);
     const state: ProblemState = {
       answer,
@@ -337,11 +338,13 @@ export function createApp({ content, facts, ports }: AppDeps): Hono {
   });
 
   api.post('/run', async (c) => {
-    const { code, test, command } = await body(
+    const { code, test, command, problem } = await body(
       c.req,
       z.object({
         code: z.string().min(1).max(20_000),
         test: z.boolean().optional(),
+        // The problem whose code this started from: the run can use the crates that problem can.
+        problem: z.string().optional(),
         // The learner's own program, started without a shell: the words are passed as they are.
         command: z
           .object({
@@ -352,10 +355,13 @@ export function createApp({ content, facts, ports }: AppDeps): Hono {
           .optional(),
       }),
     );
-    if (command) return c.json(await runProgram(code, command));
-    if (!test) return c.json(await runRust(code));
-    const { results: _results, ...run } = await runTests(packageOf({ code }));
-    return c.json(run);
+    const crates = (problem && content.problems.get(problem)?.lesson.crates) || [];
+    return withCrates(crates, async () => {
+      if (command) return c.json(await runProgram(code, command));
+      if (!test) return c.json(await runRust(code));
+      const { results: _results, ...run } = await runTests(packageOf({ code }));
+      return c.json(run);
+    });
   });
 
   api.post('/tutor', async (c) => {
@@ -398,6 +404,11 @@ export function createApp({ content, facts, ports }: AppDeps): Hono {
     if (err instanceof BadAnswer) return c.json({ error: err.message }, 400);
     if (err instanceof RepoError) return c.json({ error: err.message }, 404);
     if (err instanceof LlmError) return c.json({ error: err.message }, 502);
+    // The first line says what is wrong. The rest is cargo's own output, for the terminal.
+    if (err instanceof CratesError) {
+      console.error(err.message);
+      return c.json({ error: err.message.split('\n\n')[0] }, 503);
+    }
     console.error(err);
     return c.json({ error: 'internal error' }, 500);
   });

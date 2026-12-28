@@ -1,0 +1,158 @@
+id: achan-cli-receiver-gone
+kind: cli
+title:
+  ko: 먼저 끝난 receiver
+  en: A receiver that finished first
+prompt:
+  ko: |-
+    `sender`는 50ms 간격으로 `1`, `2`, `3`을 보냅니다. `receiver`는 **두 개만** 받고 끝납니다. 두 block 모두 `async move`입니다. 이 프로그램은 **경고 없이 컴파일됩니다.** 인자 없이 실행했을 때의 결과를 예측하세요.
+
+    프로그램이 끝나지 않는다고 예측한다면 "끝나지 않는다"를 고르고, stdout과 stderr에는 **멈추기 전까지** 나오는 내용을 적으세요.
+  en: |-
+    `sender` sends `1`, `2` and `3`, 50 ms apart. `receiver` receives **only two** and ends. Both blocks are `async move`. This program **compiles with no warning.** Predict the results of running it with no arguments.
+
+    If you predict that the program never ends, choose "It never ends", and give for stdout and stderr what comes out **before it gets stuck.**
+code: |
+  use std::time::Duration;
+
+  fn main() {
+      trpl::block_on(async {
+          let (tx, mut rx) = trpl::channel();
+
+          let sender = async move {
+              for n in 1..=3 {
+                  tx.send(n).unwrap();
+                  println!("sent {n}");
+                  trpl::sleep(Duration::from_millis(50)).await;
+              }
+          };
+
+          let receiver = async move {
+              for _ in 0..2 {
+                  let n = rx.recv().await.unwrap();
+                  println!("got {n}");
+              }
+          };
+
+          trpl::join(sender, receiver).await;
+          println!("done");
+      });
+  }
+run:
+  args: []
+expect:
+  stdout: |
+    sent 1
+    got 1
+    sent 2
+    got 2
+  stderr: panic
+  ends: true
+  exit: 101
+explain:
+  ko: |-
+    | 남기는 것 | 값 |
+    |---|---|
+    | stdout | `sent 1`, `got 1`, `sent 2`, `got 2` |
+    | stderr | panic 메시지 |
+    | 끝나는가 | 끝난다 |
+    | exit code | `101` |
+
+    ```text
+    thread 'main' panicked at src/main.rs:9:28:
+    called `Result::unwrap()` on an `Err` value: SendError { .. }
+    ```
+
+    세 번째 `send`가 실패했습니다.
+
+    | 시각 | `sender` | `receiver` |
+    |---|---|---|
+    | 0ms | `1`을 보낸다. `sent 1`. 멈춘다 | `got 1`. `recv().await`에서 멈춘다 |
+    | 50ms | `2`를 보낸다. `sent 2`. 멈춘다 | `got 2`. loop가 끝나고 **block이 끝난다. `rx`가 drop된다** |
+    | 100ms | `3`을 보내려 한다. 받을 쪽이 없다. `send`가 `Err`. `unwrap()`이 panic | 이미 끝났다 |
+
+    channel은 양쪽에서 닫힙니다.
+
+    | 사라진 쪽 | 남은 쪽이 보는 것 |
+    |---|---|
+    | 모든 `Sender` | `rx.recv().await`이 `None` |
+    | `Receiver` | `tx.send(v)`가 `Err(SendError(v))` |
+
+    `receiver`는 `async move`이므로 `rx`를 가져갔고, 50ms에 block이 끝나면서 `rx`도 사라졌습니다. `join`은 끝난 future를 그 자리에서 정리합니다. `sender`가 아직 돌고 있어도 `receiver`가 쥐고 있던 것은 먼저 사라집니다.
+
+    `SendError`는 보내려던 값을 돌려줍니다. 아무도 받지 못한 `3`이 그 안에 들어 있습니다. 16.2의 `send`와 같습니다.
+
+    panic한 thread는 `'main'`입니다. `sender`는 `join`으로 묶인 future이고, 17.2에서 본 대로 그 안의 panic은 `block_on`을 부른 thread의 panic입니다. `done`은 나오지 않습니다.
+
+    **`receiver`의 `move`를 빼면** 결과가 달라집니다. `rx`가 바깥 block에 남아 있으므로 세 번째 `send`가 성공합니다. `sent 3`까지 나오고 `done`이 나오며 exit code는 `0`입니다. `3`은 아무도 꺼내지 않은 채 queue에 남았다가 사라집니다. 에러는 없지만 **메시지 하나가 조용히 버려졌습니다.**
+
+    | `receiver` | 세 번째 `send` | 결과 |
+    |---|---|---|
+    | `async move` | `Err` | panic. exit code `101` |
+    | `async` | `Ok` | `done`. `3`은 처리되지 않았다 |
+
+    어느 쪽이 나은지는 프로그램에 달렸지만, 조용히 사라지는 쪽이 찾기 어렵습니다. 실제 코드에서는 `unwrap()` 대신 `Err`를 신호로 씁니다.
+
+    ```rust
+    for n in 1..=3 {
+        if tx.send(n).is_err() {
+            break;                  // 받는 쪽이 그만뒀다. 더 만들 필요가 없다
+        }
+        trpl::sleep(Duration::from_millis(50)).await;
+    }
+    ```
+
+    받는 쪽이 "이제 충분하다"고 끝내면 보내는 쪽도 일을 멈추는 구조입니다. 리뷰에서 `send(..).unwrap()`을 보면 **받는 쪽이 먼저 끝날 수 있는지**를 확인합니다. 받는 쪽이 에러로 일찍 빠져나가는 경로가 하나라도 있다면, 그 `unwrap()`은 두 번째 panic을 만듭니다.
+  en: |-
+    | What is left | Value |
+    |---|---|
+    | stdout | `sent 1`, `got 1`, `sent 2`, `got 2` |
+    | stderr | a panic message |
+    | Does it end | It ends |
+    | exit code | `101` |
+
+    ```text
+    thread 'main' panicked at src/main.rs:9:28:
+    called `Result::unwrap()` on an `Err` value: SendError { .. }
+    ```
+
+    The third `send` failed.
+
+    | Time | `sender` | `receiver` |
+    |---|---|---|
+    | 0 ms | Sends `1`. `sent 1`. Pauses | `got 1`. Pauses at `recv().await` |
+    | 50 ms | Sends `2`. `sent 2`. Pauses | `got 2`. The loop ends and **the block ends. `rx` is dropped** |
+    | 100 ms | Tries to send `3`. Nobody is there to receive. `send` is `Err`. `unwrap()` panics | Already done |
+
+    A channel closes from either end.
+
+    | Who is gone | What the other side sees |
+    |---|---|
+    | Every `Sender` | `rx.recv().await` is `None` |
+    | The `Receiver` | `tx.send(v)` is `Err(SendError(v))` |
+
+    `receiver` is an `async move`, so it took `rx`, and when the block ended at 50 ms `rx` went with it. `join` cleans up a finished future on the spot: what `receiver` was holding goes first even though `sender` is still running.
+
+    `SendError` gives back the value that was to be sent. The `3` that nobody received is inside it, as with `send` in 16.2.
+
+    The thread that panicked is `'main'`. `sender` is a future joined with `join`, and as 17.2 showed, a panic inside it is a panic of the thread that called `block_on`. `done` does not appear.
+
+    **Without the `move` on `receiver`** the result changes. `rx` stays in the outer block, so the third `send` succeeds. `sent 3` and then `done` appear, and the exit code is `0`. The `3` is left in the queue, never taken out, and then gone. There is no error, and **one message was silently thrown away.**
+
+    | `receiver` | The third `send` | Result |
+    |---|---|---|
+    | `async move` | `Err` | A panic. Exit code `101` |
+    | `async` | `Ok` | `done`. `3` was never handled |
+
+    Which is better depends on the program, but the silent one is harder to find. Real code uses the `Err` as a signal instead of `unwrap()`.
+
+    ```rust
+    for n in 1..=3 {
+        if tx.send(n).is_err() {
+            break;                  // the receiver stopped. No need to make more
+        }
+        trpl::sleep(Duration::from_millis(50)).await;
+    }
+    ```
+
+    When the receiving side ends with "that is enough", the sending side stops working too. At a `send(..).unwrap()` in a review, check **whether the receiver can end first.** If there is even one path on which the receiver leaves early with an error, that `unwrap()` makes a second panic.

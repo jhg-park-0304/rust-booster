@@ -1,0 +1,14 @@
+id: ch17-review-lab
+title:
+  ko: 리뷰 실습
+  en: Review lab
+kind: lab
+book:
+  section: "17"
+  url: https://doc.rust-lang.org/book/ch17-00-async-await.html
+problems:
+  - alab-compare-load-dashboard
+  - alab-compare-cache-lock
+  - alab-review-ledger-transfers
+  - alab-design-event-queue
+  - alab-design-worker-shutdown

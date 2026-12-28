@@ -1,0 +1,137 @@
+id: yield-trace-timeout-either
+kind: trace
+title:
+  ko: select와 sleep으로 만든 timeout
+  en: A timeout made of select and sleep
+prompt:
+  ko: |-
+    Book의 `timeout`입니다. 넘겨받은 future와 타이머(`trpl::sleep`)를 `trpl::select`로 경주시킵니다. `select`는 먼저 끝난 쪽에 따라 `Either::Left(첫 번째 future의 값)` 또는 `Either::Right(두 번째 future의 값)`를 돌려줍니다.
+
+    두 조회에 200ms의 제한을 걸었습니다. 출력을 예측하세요.
+  en: |-
+    This is the `timeout` of the Book. It races the future it is given against a timer (`trpl::sleep`) with `trpl::select`. Depending on which finishes first, `select` returns `Either::Left(the value of the first future)` or `Either::Right(the value of the second future)`.
+
+    Two lookups get a limit of 200 ms. Predict the output.
+code: |
+  use std::time::Duration;
+  use trpl::Either;
+
+  async fn timeout<F: Future>(
+      future_to_try: F,
+      max_time: Duration,
+  ) -> Result<F::Output, Duration> {
+      match trpl::select(future_to_try, trpl::sleep(max_time)).await {
+          Either::Left(output) => Ok(output),
+          Either::Right(_) => Err(max_time),
+      }
+  }
+
+  async fn fetch(name: &str, ms: u64) -> String {
+      println!("{name}: start");
+      trpl::sleep(Duration::from_millis(ms)).await;
+      println!("{name}: end");
+      format!("{name} data")
+  }
+
+  fn main() {
+      trpl::block_on(async {
+          let limit = Duration::from_millis(200);
+
+          for (name, ms) in [("cache", 50), ("db", 500)] {
+              match timeout(fetch(name, ms), limit).await {
+                  Ok(data) => println!("got {data}"),
+                  Err(waited) => println!("{name}: gave up after {}ms", waited.as_millis()),
+              }
+          }
+          println!("done");
+      });
+  }
+expect:
+  stdout: |
+    cache: start
+    cache: end
+    got cache data
+    db: start
+    db: gave up after 200ms
+    done
+explain:
+  ko: |-
+    ```text
+    cache: start
+    cache: end
+    got cache data
+    db: start
+    db: gave up after 200ms
+    done
+    ```
+
+    | 조회 | 걸리는 시간 | 200ms 타이머와의 경주 | `select`의 결과 | `timeout`의 결과 |
+    |---|---|---|---|---|
+    | `cache` | 50ms | `fetch`가 이긴다 | `Either::Left("cache data")` | `Ok("cache data")` |
+    | `db` | 500ms | 타이머가 이긴다 | `Either::Right(())` | `Err(200ms)` |
+
+    **`db: end`는 나오지 않습니다.** `db`의 `fetch`는 16번 줄의 `.await`에서 500ms를 기다리는 중이었습니다. 200ms에 타이머가 끝나자 `select`가 돌아왔고, 진 쪽인 `fetch` future는 **그 자리에서 drop되었습니다.** 17번 줄과 18번 줄은 실행되지 않습니다. 300ms 뒤에 뒤늦게 출력되는 일도 없습니다. future는 poll해 주는 쪽이 있어야 진행하는데, 그 future는 이미 없습니다.
+
+    이것이 async의 **취소**입니다. 따로 취소 명령이 있는 것이 아닙니다. future를 drop하는 것이 취소입니다. 취소된 future의 코드는 마지막으로 멈춰 있던 `.await`에서 끝납니다.
+
+    | | 끝나는 자리 |
+    |---|---|
+    | 정상 종료 | 함수의 끝, 또는 `return` |
+    | 취소 | **아무 `.await`에서나** |
+
+    리뷰에서 중요한 점입니다. timeout으로 감싸는 함수는 어느 `.await`에서 끊겨도 괜찮아야 합니다. "잔액을 빼고 `.await`, 그다음 상대 계좌에 더하기" 같은 코드가 timeout 안에 있으면, 빼기만 하고 끝날 수 있습니다.
+
+    `timeout`의 signature를 읽어 봅니다.
+
+    | 부분 | 뜻 |
+    |---|---|
+    | `async fn` | `timeout` 자체가 future를 만든다. 그래서 `.await`할 수 있다 |
+    | `F: Future` | 어떤 future든 받는다 |
+    | `Result<F::Output, Duration>` | 성공하면 그 future가 내놓는 값(`F::Output`), 실패하면 기다린 시간 |
+    | `Either::Right(_)` | `trpl::sleep`의 값은 `()`이므로 버린다 |
+
+    `fetch(name, ms)`는 부르는 순간에는 아무 일도 하지 않는 future였습니다(17.1). 그래서 `timeout`에 **값으로 넘길 수 있습니다.** `timeout`이 그것을 `select`에 넣고, `select`가 poll하기 시작해야 비로소 `db: start`가 나옵니다. 함수 호출을 "아직 하지 않은 일"로 들고 다닐 수 있다는 점이 future를 조립할 수 있게 해 줍니다.
+
+    `select`에 넘기는 순서도 정해져 있습니다. `trpl::select`는 언제나 첫 번째 인자를 먼저 poll합니다. 시도할 future를 앞에 두었으므로, 제한 시간이 아주 짧아도 그 future가 적어도 한 번은 달릴 기회를 얻습니다.
+
+    실제 프로젝트에서는 `tokio::time::timeout(limit, fetch(..)).await`을 씁니다. 인자 순서가 반대이고 실패 값이 `Elapsed`라는 것만 다릅니다.
+  en: |-
+    ```text
+    cache: start
+    cache: end
+    got cache data
+    db: start
+    db: gave up after 200ms
+    done
+    ```
+
+    | Lookup | Time it takes | The race against the 200 ms timer | Result of `select` | Result of `timeout` |
+    |---|---|---|---|---|
+    | `cache` | 50 ms | `fetch` wins | `Either::Left("cache data")` | `Ok("cache data")` |
+    | `db` | 500 ms | The timer wins | `Either::Right(())` | `Err(200ms)` |
+
+    **`db: end` does not appear.** The `fetch` of `db` was waiting out its 500 ms at the `.await` on line 16. When the timer finished at 200 ms, `select` returned, and the loser, the `fetch` future, **was dropped right there.** Lines 17 and 18 do not run. Nor are they printed late, 300 ms afterwards. A future progresses only while somebody polls it, and that future no longer exists.
+
+    This is **cancellation** in async. There is no separate cancel command. Dropping a future is cancelling it. The code of a cancelled future ends at the `.await` where it was last paused.
+
+    | | Where it ends |
+    |---|---|
+    | A normal end | The end of the function, or a `return` |
+    | Cancellation | **At any `.await`** |
+
+    This matters in a review. A function wrapped in a timeout has to be all right with being cut off at any `.await`. If code like "take the amount off the balance, `.await`, then add it to the other account" sits inside a timeout, it can end with only the taking off done.
+
+    Read the signature of `timeout`.
+
+    | Part | Meaning |
+    |---|---|
+    | `async fn` | `timeout` itself makes a future. That is why it can be awaited |
+    | `F: Future` | Takes any future |
+    | `Result<F::Output, Duration>` | On success, the value that future produces (`F::Output`). On failure, the time waited |
+    | `Either::Right(_)` | The value of `trpl::sleep` is `()`, so it is thrown away |
+
+    `fetch(name, ms)` was a future that does nothing at the moment of the call (17.1). That is why it **can be passed as a value** to `timeout`. `timeout` puts it in `select`, and `db: start` only appears once `select` starts polling it. Being able to carry a function call around as "work not done yet" is what makes it possible to build things out of futures.
+
+    The order of the arguments to `select` is also deliberate. `trpl::select` always polls its first argument first. The future to try is in front, so even with a very short limit that future gets at least one chance to run.
+
+    In a real project you use `tokio::time::timeout(limit, fetch(..)).await`. Only the argument order is the other way round, and the failure value is an `Elapsed`.

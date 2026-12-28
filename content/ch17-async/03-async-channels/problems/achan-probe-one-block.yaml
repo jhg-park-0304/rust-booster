@@ -1,0 +1,93 @@
+id: achan-probe-one-block
+kind: trace
+title:
+  ko: 한 block 안에서 보내고 받기
+  en: Sending and receiving in one block
+prompt:
+  ko: |-
+    `trpl::channel()`은 16.2의 channel의 async 판입니다. `tx.send`로 보내고 `rx.recv().await`으로 받습니다. 이 코드는 100ms 간격으로 세 단어를 보내고, 받을 때마다 **시작한 뒤 흐른 시간**을 100ms 단위로 내려서 함께 출력합니다. 출력을 예측하세요.
+  en: |-
+    `trpl::channel()` is the async version of the channel of 16.2: send with `tx.send`, receive with `rx.recv().await`. This code sends three words 100 ms apart, and with each word it receives it prints **the time since the start**, rounded down to 100 ms. Predict the output.
+code: |
+  use std::time::{Duration, Instant};
+
+  fn main() {
+      trpl::block_on(async {
+          let started = Instant::now();
+          let (tx, mut rx) = trpl::channel();
+
+          for word in ["one", "two", "three"] {
+              tx.send(word).unwrap();
+              trpl::sleep(Duration::from_millis(100)).await;
+          }
+          drop(tx);
+
+          while let Some(word) = rx.recv().await {
+              println!("{word} at {}ms", started.elapsed().as_millis() / 100 * 100);
+          }
+      });
+  }
+expect:
+  stdout: |
+    one at 300ms
+    two at 300ms
+    three at 300ms
+explain:
+  ko: |-
+    ```text
+    one at 300ms
+    two at 300ms
+    three at 300ms
+    ```
+
+    세 단어는 0ms, 100ms, 200ms에 **보내졌습니다.** 그런데 셋 다 300ms에 **받았습니다.**
+
+    | 시각 | 일어나는 일 |
+    |---|---|
+    | 0ms | `one`을 보낸다. 10번 줄의 `.await`에서 멈춘다 |
+    | 100ms | `two`를 보낸다. 멈춘다 |
+    | 200ms | `three`를 보낸다. 멈춘다 |
+    | 300ms | loop가 끝난다. `tx`를 drop한다. 이제야 14번 줄에 도착한다 |
+    | 300ms | queue에 쌓여 있던 셋을 연달아 꺼낸다. `Sender`가 없으므로 그다음 `recv`는 `None` |
+
+    **한 async block 안의 코드는 적힌 순서대로 실행됩니다.** 10번 줄의 `.await`에서 멈추는 것은 "보내는 loop"가 아니라 **이 async block 전체**입니다. 멈춘 동안 14번 줄의 loop가 대신 돌지 않습니다. 14번 줄은 8~11번 줄의 loop가 완전히 끝난 뒤에야 실행됩니다.
+
+    async를 쓰면 코드가 알아서 동시에 돈다고 생각하기 쉽습니다. 그렇지 않습니다. `.await`은 **다른 future에게** 차례를 넘기는 자리이고, 여기에는 넘겨받을 다른 future가 없습니다. `block_on`에 넘긴 future는 이 block 하나뿐입니다.
+
+    | 함께 진행되려면 | 필요한 것 |
+    |---|---|
+    | 보내기와 받기 | 서로 다른 future 두 개 |
+    | 그 둘을 함께 돌리는 것 | `join`, 또는 `spawn_task` |
+
+    12번 줄의 `drop(tx)`는 16.2에서 본 그 줄입니다. 지우면 `tx`가 block의 끝까지 살아 있고, 세 단어를 받은 뒤 네 번째 `recv().await`이 영원히 기다립니다. `Sender`가 하나라도 살아 있으면 channel은 닫히지 않습니다.
+
+    `tx.send(word)`에 `.await`이 없다는 점도 봐 두세요. `trpl::channel`은 크기 제한이 없는 channel이라서 보내는 쪽은 기다릴 일이 없습니다. 받는 쪽이 한 번도 돌지 않았는데 세 번의 `send`가 모두 곧바로 성공한 이유입니다. 메시지는 queue에 쌓여 있었습니다. 보내는 쪽이 훨씬 빠른 실제 프로그램이라면 그 queue가 메모리를 계속 먹습니다.
+  en: |-
+    ```text
+    one at 300ms
+    two at 300ms
+    three at 300ms
+    ```
+
+    The three words were **sent** at 0 ms, 100 ms and 200 ms. And all three were **received** at 300 ms.
+
+    | Time | What happens |
+    |---|---|
+    | 0 ms | `one` is sent. The code pauses at the `.await` on line 10 |
+    | 100 ms | `two` is sent. Pauses |
+    | 200 ms | `three` is sent. Pauses |
+    | 300 ms | The loop ends. `tx` is dropped. Only now does it reach line 14 |
+    | 300 ms | The three piled up in the queue are taken out one after another. No `Sender` is left, so the next `recv` is `None` |
+
+    **The code inside one async block runs in the order it is written.** What pauses at the `.await` on line 10 is not "the sending loop" but **this whole async block.** While it is paused, the loop on line 14 does not run in its place. Line 14 runs only once the loop on lines 8–11 is completely over.
+
+    It is easy to think that async makes code run concurrently by itself. It does not. An `.await` is a place to give **another future** its turn, and here there is no other future to take it. The block is the only future given to `block_on`.
+
+    | To progress together | What is needed |
+    |---|---|
+    | Sending and receiving | Two different futures |
+    | Something to run both together | `join`, or `spawn_task` |
+
+    The `drop(tx)` on line 12 is the line from 16.2. Remove it and `tx` lives to the end of the block, and after three words the fourth `recv().await` waits for ever. A channel does not close while even one `Sender` is alive.
+
+    Note also that `tx.send(word)` has no `.await`. `trpl::channel` is a channel with no size limit, so the sending side never has to wait. That is why all three `send`s succeeded at once although the receiving side had not run at all. The messages were piling up in the queue. In a real program whose sender is much faster, that queue keeps eating memory.

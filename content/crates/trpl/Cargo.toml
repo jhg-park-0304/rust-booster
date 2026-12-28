@@ -1,0 +1,19 @@
+[package]
+name = "trpl"
+version = "0.3.0"
+edition = "2024"
+description = "The support crate of The Rust Programming Language book, without its HTTP helpers"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/rust-lang/book"
+publish = false
+
+[dependencies]
+futures = "0.3"
+# `macros` is not used by trpl itself. It is on for problems that are written
+# against tokio directly: `#[tokio::main]`, `tokio::join!`, `tokio::select!`.
+tokio = { version = "1", default-features = false, features = ["fs", "macros", "rt-multi-thread", "sync", "time"] }
+tokio-stream = "0.1"
+
+# Problems are built without debug information, so these are too.
+[profile.dev]
+debug = false

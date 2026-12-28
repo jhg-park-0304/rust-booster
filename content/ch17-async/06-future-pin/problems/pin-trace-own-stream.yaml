@@ -1,0 +1,128 @@
+id: pin-trace-own-stream
+kind: trace
+title:
+  ko: 손으로 쓴 stream
+  en: A stream written by hand
+prompt:
+  ko: |-
+    `Stream` trait을 직접 구현했습니다. 구현한 method는 `poll_next` 하나입니다. `main`은 그 stream에 `filter`를 붙이고 `next().await`으로 돕니다. `filter`와 `next`는 `Descending`에 구현한 적이 없습니다. 출력을 예측하세요.
+  en: |-
+    The `Stream` trait is implemented by hand here. The one method implemented is `poll_next`. `main` puts a `filter` on that stream and goes over it with `next().await`. `filter` and `next` were never implemented for `Descending`. Predict the output.
+code: |
+  use std::pin::Pin;
+  use std::task::{Context, Poll};
+  use trpl::{Stream, StreamExt};
+
+  struct Descending {
+      left: u32,
+  }
+
+  impl Stream for Descending {
+      type Item = u32;
+
+      fn poll_next(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<u32>> {
+          if self.left == 0 {
+              return Poll::Ready(None);
+          }
+          self.left -= 1;
+          Poll::Ready(Some(self.left + 1))
+      }
+  }
+
+  fn main() {
+      trpl::block_on(async {
+          let mut odd = Descending { left: 5 }.filter(|n| n % 2 == 1);
+
+          while let Some(n) = odd.next().await {
+              println!("{n}");
+          }
+          println!("liftoff");
+      });
+  }
+expect:
+  stdout: |
+    5
+    3
+    1
+    liftoff
+explain:
+  ko: |-
+    ```text
+    5
+    3
+    1
+    liftoff
+    ```
+
+    `Descending`은 5, 4, 3, 2, 1을 차례로 내고 끝납니다. `filter`가 홀수만 통과시킵니다.
+
+    **`poll_next`의 반환 타입이 두 겹입니다.**
+
+    | 돌려주는 값 | 뜻 | `next().await`이 받는 것 |
+    |---|---|---|
+    | `Poll::Ready(Some(n))` | 다음 값이 준비되었다 | `Some(n)` |
+    | `Poll::Ready(None)` | stream이 끝났다 | `None` |
+    | `Poll::Pending` | 다음 값이 **아직** 없다. 끝난 것은 아니다 | 아무것도 받지 않는다. 계속 기다린다 |
+
+    바깥의 `Poll`은 `Future`에서 온 것이고("준비되었는가"), 안쪽의 `Option`은 `Iterator`에서 온 것입니다("더 있는가"). stream은 그 둘을 합친 것입니다.
+
+    | trait | method | 돌려주는 것 |
+    |---|---|---|
+    | `Iterator` | `next` | `Option<Item>` |
+    | `Future` | `poll` | `Poll<Output>` |
+    | `Stream` | `poll_next` | `Poll<Option<Item>>` |
+
+    이 stream은 값을 계산으로 만들므로 기다릴 일이 없고, `Pending`을 돌려주지 않습니다. 그래서 `_cx`를 쓰지 않아도 됩니다. 앞에서 본 규칙은 "**`Pending`을 돌려준다면** waker를 맡겨야 한다"였습니다. channel이나 socket에서 값을 받는 stream이라면 값이 없을 때 `Pending`을 돌려주고, 그때는 waker가 필요합니다.
+
+    **`filter`와 `next`는 어디서 왔는가.** `Descending`에 구현한 것은 `poll_next`뿐입니다. 나머지는 `StreamExt`가 줍니다.
+
+    | trait | 누가 구현하는가 | 가진 것 |
+    |---|---|---|
+    | `Stream` | stream을 만드는 사람이 타입마다 | `poll_next` 하나 |
+    | `StreamExt` | 아무도. `Stream`인 모든 타입에 자동으로 붙는다 | `next`, `filter`, `map`, `take`, `collect` ... |
+
+    10.2에서 본 blanket implementation(`impl<T: Display> ToString for T`)과 같은 방식입니다. `StreamExt`는 "`Stream`을 구현한 모든 타입"에 대해 한 번 구현되어 있습니다. 그래서 `Stream`만 구현하면 `use trpl::StreamExt;` 한 줄로 수십 개의 method가 따라옵니다. `Iterator`에서 `next` 하나만 구현하면 `map`, `filter`, `sum`이 따라오던 것과 같은 설계이고, 그 둘을 두 trait으로 나누었을 뿐입니다.
+
+    `next`가 하는 일은 `poll_next`를 future로 감싸는 것입니다. `odd.next()`는 "poll되면 `poll_next`를 한 번 부르는 future"를 돌려주고, `.await`이 그 future를 poll합니다. `Ready(값)`이 나오면 그 값이 `.await`의 결과입니다.
+
+    12번 줄의 `mut self: Pin<&mut Self>`에서 `self.left -= 1`이 되는 이유도 봐 둡니다. `Descending`은 필드가 `u32` 하나뿐인 보통 struct이고, 그런 타입은 자동으로 `Unpin`입니다. `Unpin`인 타입은 `Pin` 안에 있어도 `&mut`처럼 자유롭게 고칠 수 있습니다. `Pin`이 실제로 제약이 되는 것은 `Unpin`이 아닌 타입, 곧 async block이 만든 future 같은 것뿐입니다.
+  en: |-
+    ```text
+    5
+    3
+    1
+    liftoff
+    ```
+
+    `Descending` gives 5, 4, 3, 2, 1 in turn and ends. `filter` lets only the odd ones through.
+
+    **The return type of `poll_next` has two layers.**
+
+    | Value returned | Meaning | What `next().await` gets |
+    |---|---|---|
+    | `Poll::Ready(Some(n))` | The next value is ready | `Some(n)` |
+    | `Poll::Ready(None)` | The stream has ended | `None` |
+    | `Poll::Pending` | There is no next value **yet.** It has not ended | Nothing. It goes on waiting |
+
+    The outer `Poll` comes from `Future` ("is it ready") and the inner `Option` from `Iterator` ("is there more"). A stream is the two put together.
+
+    | Trait | Method | What it returns |
+    |---|---|---|
+    | `Iterator` | `next` | `Option<Item>` |
+    | `Future` | `poll` | `Poll<Output>` |
+    | `Stream` | `poll_next` | `Poll<Option<Item>>` |
+
+    This stream makes its values by computing them, so it never has to wait and never returns `Pending`. That is why it need not use `_cx`. The rule seen earlier was "**if it returns `Pending`**, it has to leave the waker somewhere". A stream that gets its values from a channel or a socket returns `Pending` when there is no value, and then it needs the waker.
+
+    **Where did `filter` and `next` come from?** Only `poll_next` was implemented for `Descending`. `StreamExt` gives the rest.
+
+    | Trait | Who implements it | What it has |
+    |---|---|---|
+    | `Stream` | Whoever makes a stream, for each type | One method, `poll_next` |
+    | `StreamExt` | Nobody. It attaches itself to every type that is a `Stream` | `next`, `filter`, `map`, `take`, `collect` ... |
+
+    It is the way of the blanket implementation seen in 10.2 (`impl<T: Display> ToString for T`). `StreamExt` is implemented once, for "every type that implements `Stream`". So implement only `Stream`, and with the one line `use trpl::StreamExt;` dozens of methods come along. It is the same design as `Iterator`, where implementing only `next` brought `map`, `filter` and `sum` along, only split into two traits.
+
+    What `next` does is wrap `poll_next` in a future. `odd.next()` returns "a future that calls `poll_next` once when polled", and the `.await` polls that future. When `Ready(value)` comes out, that value is the result of the `.await`.
+
+    Note also why `self.left -= 1` works with the `mut self: Pin<&mut Self>` of line 12. `Descending` is an ordinary struct whose only field is a `u32`, and such a type is automatically `Unpin`. A type that is `Unpin` can be changed freely inside a `Pin`, as through a `&mut`. `Pin` is a real restriction only for types that are not `Unpin`, such as the futures made by async blocks.

@@ -1,0 +1,120 @@
+id: fut-cli-never-awaited
+kind: cli
+title:
+  ko: await되지 않은 future
+  en: A future that is never awaited
+prompt:
+  ko: |-
+    `check`는 음수를 받으면 panic하는 `async fn`입니다. 10번 줄에서 `check(-1)`을 부르고, 13번 줄에서 그 결과를 `drop`합니다. 이 프로그램은 **경고 없이 컴파일됩니다.** 인자 없이 실행했을 때의 결과를 예측하세요.
+  en: |-
+    `check` is an `async fn` that panics when given a negative number. Line 10 calls `check(-1)`, and line 13 `drop`s what it returned. This program **compiles with no warning.** Predict the results of running it with no arguments.
+code: |
+  async fn check(n: i32) -> i32 {
+      if n < 0 {
+          panic!("negative input: {n}");
+      }
+      n * 2
+  }
+
+  fn main() {
+      trpl::block_on(async {
+          let bad = check(-1);
+          let good = check(5).await;
+          println!("good {good}");
+          drop(bad);
+      });
+      println!("done");
+  }
+run:
+  args: []
+expect:
+  stdout: |
+    good 10
+    done
+  stderr: none
+  exit: 0
+explain:
+  ko: |-
+    | 남기는 것 | 값 |
+    |---|---|
+    | stdout | `good 10`, `done` |
+    | stderr | 없음 |
+    | exit code | `0` |
+
+    panic하지 않습니다. `check(-1)`의 본문은 **한 번도 실행되지 않았습니다.**
+
+    | 줄 | 일어나는 일 |
+    |---|---|
+    | 10 | `check(-1)`이 future를 만든다. `n`에 `-1`이 담겼을 뿐, `if n < 0`은 실행되지 않았다 |
+    | 11 | `check(5)`를 만들고 곧바로 `.await`한다. 본문이 실행되어 `10` |
+    | 12 | `good 10` |
+    | 13 | `bad`를 drop한다. 실행되지 않은 future가 그대로 사라진다 |
+    | 15 | `done` |
+
+    future는 "앞으로 할 일을 적어 둔 값"입니다. `.await`하지 않고 버리면 그 일은 일어나지 않은 것입니다. panic도, 출력도, 부수 효과도 없습니다.
+
+    13번 줄을 `bad.await;`으로 바꾸면 그제야 본문이 실행됩니다.
+
+    ```text
+    thread 'main' panicked at src/main.rs:3:9:
+    negative input: -1
+    ```
+
+    이때 stdout에는 `good 10`만 남고, exit code는 `101`입니다. panic한 thread가 `'main'`이라는 점을 봐 두세요. `block_on`은 넘겨받은 future를 **자기를 부른 thread에서** 실행합니다. 그래서 그 안의 panic은 16장의 thread 안 panic처럼 갇히지 않고 `main`의 panic이 됩니다.
+
+    | 13번 줄 | stdout | stderr | exit code |
+    |---|---|---|---|
+    | `drop(bad);` | `good 10`, `done` | 없음 | `0` |
+    | `bad.await;` | `good 10` | panic 메시지 | `101` |
+    | 줄을 지운다 | `good 10`, `done` | 없음. 컴파일할 때 `unused variable` 경고 | `0` |
+
+    이 문제의 코드가 경고 없이 컴파일된 것은 `drop(bad)`가 `bad`를 "쓴" 것으로 치기 때문입니다. 실제 코드에서는 이런 모양으로 나타납니다.
+
+    ```rust
+    let validation = check(input);      // 검증했다고 생각한다
+    let saved = save(input).await;      // 검증 결과와 상관없이 저장된다
+    ```
+
+    검증 함수가 async로 바뀌었는데 부르는 쪽에 `.await`을 붙이지 않으면, **검증이 통째로 빠진 채** 다음 줄이 실행됩니다. `validation`을 나중에 어딘가에 넘기기라도 하면 경고도 나오지 않습니다. 리뷰에서 async 함수의 호출을 볼 때마다 "이 future는 어디서 `.await`되는가"를 확인하는 이유입니다.
+  en: |-
+    | What is left | Value |
+    |---|---|
+    | stdout | `good 10`, `done` |
+    | stderr | nothing |
+    | exit code | `0` |
+
+    It does not panic. The body of `check(-1)` **never ran.**
+
+    | Line | What happens |
+    |---|---|
+    | 10 | `check(-1)` makes a future. `-1` is stored as `n`, and `if n < 0` has not run |
+    | 11 | `check(5)` is made and `.await`ed at once. The body runs and gives `10` |
+    | 12 | `good 10` |
+    | 13 | `bad` is dropped. A future that never ran is gone |
+    | 15 | `done` |
+
+    A future is "a value that describes work to be done". Drop it without an `.await` and that work did not happen: no panic, no output, no side effect.
+
+    Change line 13 to `bad.await;` and only then does the body run.
+
+    ```text
+    thread 'main' panicked at src/main.rs:3:9:
+    negative input: -1
+    ```
+
+    Then stdout holds only `good 10`, and the exit code is `101`. Note that the thread that panicked is `'main'`. `block_on` runs the future it is given **on the thread that called it.** So a panic in there is not contained the way a panic in a thread of chapter 16 was: it is `main`'s panic.
+
+    | Line 13 | stdout | stderr | exit code |
+    |---|---|---|---|
+    | `drop(bad);` | `good 10`, `done` | nothing | `0` |
+    | `bad.await;` | `good 10` | a panic message | `101` |
+    | the line removed | `good 10`, `done` | nothing. An `unused variable` warning at compile time | `0` |
+
+    This problem's code compiled with no warning because `drop(bad)` counts as "using" `bad`. In real code it shows up in this shape.
+
+    ```rust
+    let validation = check(input);      // looks like validation happened
+    let saved = save(input).await;      // saved, whatever the validation would say
+    ```
+
+    When a validation function is turned async and its caller gets no `.await`, the next line runs **with the validation missing altogether.** If `validation` is later handed to something, there is not even a warning. That is why, at every call of an async function in a review, you check "where is this future `.await`ed?"

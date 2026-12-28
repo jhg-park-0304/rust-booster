@@ -1,0 +1,21 @@
+id: ch17
+number: 17
+title:
+  ko: Async 프로그래밍의 기초
+  en: "Fundamentals of Asynchronous Programming"
+summary:
+  ko: async 코드를 읽는다. future가 언제 실행되고 언제 버려지는지, `.await`마다 무엇이 멈추고 무엇이 계속 도는지, task와 `join`과 `select`가 순서에 대해 보장하는 것, async channel이 닫히는 때, runtime을 막아 버리는 blocking 코드, stream, `Pin`이 요구되는 자리를 예측하고, thread와 task 중 무엇을 쓸지 판단한다.
+  en: Read async code. Predict when a future runs and when it is dropped, what stops and what keeps going at each `.await`, what tasks, `join` and `select` guarantee about order, when an async channel closes, the blocking code that stalls a runtime, streams, and where `Pin` is asked for, and judge whether a thread or a task is the right tool.
+crates:
+  - trpl
+  - tokio
+  - futures
+lessons:
+  - 01-futures-async
+  - 02-tasks-join
+  - 03-async-channels
+  - 04-yield-timeout
+  - 05-streams
+  - 06-future-pin
+  - 07-tasks-threads
+  - 08-review-lab

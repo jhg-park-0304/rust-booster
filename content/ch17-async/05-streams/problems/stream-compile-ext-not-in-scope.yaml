@@ -1,0 +1,123 @@
+id: stream-compile-ext-not-in-scope
+kind: compile
+title:
+  ko: use 한 줄을 지운 코드
+  en: The code with one use line removed
+prompt:
+  ko: |-
+    앞 문제의 코드에서 첫 줄의 `use trpl::StreamExt;`를 지웠습니다. `StreamExt`라는 이름은 코드의 다른 곳에 나오지 않습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    The `use trpl::StreamExt;` on the first line of the previous code has been removed. The name `StreamExt` appears nowhere else in the code. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn main() {
+      trpl::block_on(async {
+          let values = [1, 2, 3];
+          let iter = values.iter().map(|n| n * 2);
+          let mut stream = trpl::stream_from_iter(iter);
+
+          while let Some(value) = stream.next().await {
+              println!("value {value}");
+          }
+      });
+  }
+expect:
+  compiles: false
+  error: E0599
+  line: 7
+explain:
+  ko: |-
+    컴파일되지 않습니다. 7번 줄에서 `E0599`입니다.
+
+    ```text
+    error[E0599]: no method named `next` found for struct `tokio_stream::iter::Iter<I>` in the current scope
+    ```
+
+    ```text
+    7 |         while let Some(value) = stream.next().await {
+      |                                        ^^^^
+      |
+      = help: items from traits can only be used if the trait is in scope
+    ```
+
+    stream에 `next`가 없다고 합니다. stream을 만드는 5번 줄은 문제가 없습니다. 막히는 곳은 `next`를 **부르는** 줄입니다.
+
+    | trait | 가진 것 | 누가 구현하는가 |
+    |---|---|---|
+    | `Stream` | 낮은 수준의 method 하나. 17.5에서 본다 | stream 타입 각각 |
+    | `StreamExt` | `next`, `map`, `filter`, `take`, `collect` ... | `Stream`인 모든 타입에 자동으로 |
+
+    `next`는 `StreamExt` trait의 method입니다. 그리고 **trait의 method는 그 trait이 scope에 있을 때만 부를 수 있습니다**(10.2). `use trpl::StreamExt;`는 이름 `StreamExt`를 쓰려고 적은 줄이 아니라, 그 trait의 method들을 보이게 하려고 적은 줄입니다.
+
+    help의 뒷부분이 고치는 방법을 알려 줍니다.
+
+    ```text
+    help: the following traits which provide `next` are implemented but not in scope; perhaps you want to import one of them
+      |
+    1 + use futures_util::stream::stream::StreamExt;
+      |
+    1 + use trpl::StreamExt;
+    ```
+
+    후보가 둘입니다. `Stream`과 `StreamExt`는 아직 표준 라이브러리에 없어서, `futures`와 `tokio_stream`이 각자 `StreamExt`를 정의합니다. `trpl::StreamExt`는 `tokio_stream`의 것을 다시 내보낸 이름입니다. 한 프로젝트에서는 한쪽으로 통일합니다.
+
+    마지막 help는 따르면 안 됩니다.
+
+    ```text
+    help: there is a method `try_next` with a similar name
+    ```
+
+    이름이 비슷한 method를 찾아 준 것일 뿐입니다. 고칠 곳은 7번 줄이 아니라 import입니다.
+
+    이름 끝의 `Ext`는 extension의 줄임입니다. 핵심 trait은 작게 두고, 그 위에 편의 method를 얹는 trait을 따로 두는 관례입니다. `Stream`을 구현하는 쪽은 method 하나만 쓰면 되고, 쓰는 쪽은 `StreamExt`를 import해서 수십 개의 method를 얻습니다. `Iterator`는 한 trait 안에 `next`와 adapter가 다 들어 있어서 이런 일이 없었습니다.
+
+    10.2에서 본 규칙 그대로입니다. 다른 module에 정의된 trait의 method를 부르려면 그 trait을 `use`해야 했습니다. 표준 라이브러리에서도 같은 일이 생깁니다. `use std::io::Read;`가 없으면 `File`에 `read_to_string`을 부를 수 없습니다.
+
+    **리뷰에서 찾는 방법.** "method가 없다"는 `E0599`를 보면 help의 첫 줄을 읽습니다. `items from traits can only be used if the trait is in scope`가 있으면 타입은 맞고 import가 빠진 것입니다.
+  en: |-
+    It does not compile: `E0599` on line 7.
+
+    ```text
+    error[E0599]: no method named `next` found for struct `tokio_stream::iter::Iter<I>` in the current scope
+    ```
+
+    ```text
+    7 |         while let Some(value) = stream.next().await {
+      |                                        ^^^^
+      |
+      = help: items from traits can only be used if the trait is in scope
+    ```
+
+    It says the stream has no `next`. Line 5, which makes the stream, is fine. What is refused is the line that **calls** `next`.
+
+    | Trait | What it has | Who implements it |
+    |---|---|---|
+    | `Stream` | One low-level method. See 17.5 | Each stream type |
+    | `StreamExt` | `next`, `map`, `filter`, `take`, `collect` ... | Automatically, every type that is a `Stream` |
+
+    `next` is a method of the `StreamExt` trait. And **a method of a trait can be called only while that trait is in scope** (10.2). `use trpl::StreamExt;` is not there to use the name `StreamExt`. It is there to make the methods of that trait visible.
+
+    The later part of the help says how to fix it.
+
+    ```text
+    help: the following traits which provide `next` are implemented but not in scope; perhaps you want to import one of them
+      |
+    1 + use futures_util::stream::stream::StreamExt;
+      |
+    1 + use trpl::StreamExt;
+    ```
+
+    There are two candidates. `Stream` and `StreamExt` are not in the standard library yet, so `futures` and `tokio_stream` each define a `StreamExt`. `trpl::StreamExt` is the one of `tokio_stream`, re-exported. One project settles on one of them.
+
+    The last help must not be followed.
+
+    ```text
+    help: there is a method `try_next` with a similar name
+    ```
+
+    It only found a method with a similar name. The place to fix is the import, not line 7.
+
+    The `Ext` at the end of the name is short for extension. It is a convention: keep the core trait small, and have a separate trait that puts convenience methods on top of it. Whoever implements `Stream` writes one method, and whoever uses it imports `StreamExt` and gets dozens of methods. `Iterator` has `next` and the adapters all in one trait, so this never came up.
+
+    It is the rule of 10.2 unchanged: to call a method of a trait defined in another module, that trait had to be `use`d. The same thing happens in the standard library. Without `use std::io::Read;`, `read_to_string` cannot be called on a `File`.
+
+    **How to find this in a review.** At an `E0599` saying "no method", read the first line of the help. If `items from traits can only be used if the trait is in scope` is there, the type is right and an import is missing.

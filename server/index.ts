@@ -4,6 +4,7 @@ import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { createApp } from './app.ts';
 import { ContentError, loadContent, loadFacts, ROOT } from './content.ts';
+import { buildCrates, CratesError } from './crates.ts';
 import { rustcVersion } from './rust.ts';
 
 const PORT = Number(process.env.PORT ?? 4317);
@@ -52,3 +53,8 @@ serve({ fetch: app.fetch, port: PORT, hostname: '127.0.0.1' }, () => {
     console.log(`  your toolchain is ${rustc}; error messages may differ slightly from the verified ones`);
   console.log('');
 });
+
+// A chapter that uses crates needs them built before its code can run. Doing it
+// now means the first submission does not wait for it. The server works meanwhile.
+if (rustc && content.chapters.some((chapter) => chapter.def.crates.length > 0))
+  buildCrates().catch((err) => console.error(err instanceof CratesError ? `${err.message}\n` : err));

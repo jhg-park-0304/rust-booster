@@ -1,0 +1,142 @@
+id: mix-trace-blocking-join-vs-task
+kind: trace
+title:
+  ko: 같은 blocking 코드, join과 task
+  en: The same blocking code, in join and in a task
+prompt:
+  ko: |-
+    `crunch`는 300ms 동안 thread를 붙드는 계산을 흉내 냅니다. `tick`은 100ms를 기다린 뒤, 시작한 뒤 흐른 시간을 100ms 단위로 내려서 출력합니다.
+
+    같은 일을 두 번 합니다. 처음에는 `crunch`를 부르는 future를 `tick`과 함께 `join`하고, 다음에는 `spawn_task`로 task에 넘깁니다. 출력을 예측하세요.
+  en: |-
+    `crunch` imitates a computation that holds the thread for 300 ms. `tick` waits 100 ms and then prints the time since the start, rounded down to 100 ms.
+
+    The same thing is done twice. First the future that calls `crunch` is joined with `tick`, and then it is handed to a task with `spawn_task`. Predict the output.
+code: |
+  use std::thread;
+  use std::time::{Duration, Instant};
+
+  fn crunch() -> &'static str {
+      thread::sleep(Duration::from_millis(300));
+      "crunched"
+  }
+
+  async fn tick(started: Instant) {
+      trpl::sleep(Duration::from_millis(100)).await;
+      println!("tick at {}ms", started.elapsed().as_millis() / 100 * 100);
+  }
+
+  fn main() {
+      trpl::block_on(async {
+          let started = Instant::now();
+          let work = async { crunch() };
+          let (_, result) = trpl::join(tick(started), work).await;
+          println!("join: {result}");
+
+          let started = Instant::now();
+          let work = trpl::spawn_task(async { crunch() });
+          tick(started).await;
+          println!("task: {}", work.await.unwrap());
+      });
+  }
+expect:
+  stdout: |
+    tick at 300ms
+    join: crunched
+    tick at 100ms
+    task: crunched
+explain:
+  ko: |-
+    ```text
+    tick at 300ms
+    join: crunched
+    tick at 100ms
+    task: crunched
+    ```
+
+    같은 `crunch`, 같은 `tick`인데 tick이 나오는 시각이 다릅니다.
+
+    **첫 번째: `join`.** 두 future는 한 task 안에 있고, 한 thread가 번갈아 poll합니다.
+
+    | 시각 | 일어나는 일 |
+    |---|---|
+    | 0ms | `join`이 `tick`을 poll한다. 100ms 타이머를 걸고 `Pending` |
+    | 0ms | `join`이 `work`를 poll한다. `crunch`가 thread를 300ms 붙든다 |
+    | 100ms | 타이머는 끝났다. 그러나 `tick`을 poll해 줄 thread가 `crunch` 안에 있다 |
+    | 300ms | `crunch`가 돌아온다. 이제야 `tick`이 poll된다. `tick at 300ms` |
+
+    17.3에서 본 starvation입니다. `tick`은 100ms만 기다리면 되는데 300ms에 깨어났습니다.
+
+    **두 번째: `spawn_task`.** `work`는 별도의 task가 되고, runtime이 그것을 **자기 worker thread 중 하나**에서 돌립니다.
+
+    | 시각 | `main`의 thread | worker thread |
+    |---|---|---|
+    | 0ms | task를 넘기고, `tick`의 타이머를 걸고 기다린다 | `crunch`가 300ms 붙든다 |
+    | 100ms | `tick at 100ms` | 아직 `crunch` 안이다 |
+    | 100ms | `work.await`에서 기다린다 | |
+    | 300ms | `task: crunched` | `crunch`가 끝난다 |
+
+    `trpl`의 runtime(tokio)은 **thread 여러 개로** task를 돌립니다. `block_on`에 넘긴 future는 `main`의 thread에서, `spawn_task`로 만든 task는 worker thread에서 돕니다. 그래서 task 안의 blocking 코드는 `main` 쪽의 `tick`을 막지 못했습니다.
+
+    | 단위 | blocking 코드가 세우는 것 |
+    |---|---|
+    | `join`, `select`로 묶은 future | 같은 task의 다른 future 전부 |
+    | task | 그 task를 돌리던 worker thread. 다른 thread의 task는 계속 돈다 |
+    | thread | 자기 자신뿐 |
+
+    **그렇다고 `spawn_task`가 blocking 코드의 해결책인 것은 아닙니다.** worker thread는 300ms 동안 다른 task를 하나도 돌리지 못했습니다. worker의 수는 기본으로 CPU 코어 수이고, 더 늘지 않습니다. blocking하는 task가 코어 수만큼 동시에 돌면 모든 worker가 붙들리고, 그동안 runtime의 다른 task는 전부 섭니다. 부하가 적을 때는 멀쩡하다가 요청이 몰리는 순간에 전체가 굳는 종류의 버그입니다.
+
+    | blocking 일을 맡기는 곳 | 평가 |
+    |---|---|
+    | `join` 안의 future | 같은 task를 굶긴다 |
+    | `spawn_task` | 호출한 쪽은 풀려나지만 worker를 붙든다 |
+    | `thread::spawn`, `tokio::task::spawn_blocking` | 맞다. blocking 전용 thread에서 돈다 |
+
+    두 번째 절반의 순서도 봐 두세요. 22번 줄에서 `spawn_task`를 부른 순간 task가 시작합니다(17.2). 23번 줄에서 `tick`을 기다리는 100ms 동안 `crunch`는 이미 돌고 있었고, 그래서 전체가 400ms가 아니라 300ms에 끝납니다.
+  en: |-
+    ```text
+    tick at 300ms
+    join: crunched
+    tick at 100ms
+    task: crunched
+    ```
+
+    The same `crunch` and the same `tick`, and the tick comes at a different time.
+
+    **First: `join`.** The two futures are inside one task, and one thread polls them in turn.
+
+    | Time | What happens |
+    |---|---|
+    | 0 ms | `join` polls `tick`. It sets a 100 ms timer and is `Pending` |
+    | 0 ms | `join` polls `work`. `crunch` holds the thread for 300 ms |
+    | 100 ms | The timer is over. But the thread that would poll `tick` is inside `crunch` |
+    | 300 ms | `crunch` returns. Only now is `tick` polled. `tick at 300ms` |
+
+    It is the starvation of 17.3. `tick` only had to wait 100 ms and woke at 300 ms.
+
+    **Second: `spawn_task`.** `work` becomes a task of its own, and the runtime runs it on **one of its worker threads.**
+
+    | Time | The thread of `main` | A worker thread |
+    |---|---|---|
+    | 0 ms | Hands the task over, sets the timer of `tick` and waits | `crunch` holds it for 300 ms |
+    | 100 ms | `tick at 100ms` | Still inside `crunch` |
+    | 100 ms | Waits at `work.await` | |
+    | 300 ms | `task: crunched` | `crunch` ends |
+
+    The runtime of `trpl` (tokio) runs tasks **on several threads.** The future given to `block_on` runs on the thread of `main`, and a task made with `spawn_task` runs on a worker thread. That is why the blocking code inside the task could not hold up `tick` on the side of `main`.
+
+    | Unit | What blocking code stops |
+    |---|---|
+    | Futures bundled with `join`, `select` | Every other future of the same task |
+    | A task | The worker thread that was running it. Tasks on other threads go on |
+    | A thread | Only itself |
+
+    **That does not make `spawn_task` the answer to blocking code.** For 300 ms the worker thread could run no other task at all. The number of workers is, by default, the number of CPU cores, and it does not grow. If as many blocking tasks as there are cores run at once, every worker is held, and every other task of the runtime stops for that time. It is the kind of bug that is fine under light load and freezes everything the moment requests pile up.
+
+    | Where blocking work is put | Verdict |
+    |---|---|
+    | A future inside `join` | Starves the same task |
+    | `spawn_task` | The caller is set free, and a worker is held |
+    | `thread::spawn`, `tokio::task::spawn_blocking` | Right. It runs on a thread meant for blocking |
+
+    Note the order in the second half too. The task starts the moment `spawn_task` is called on line 22 (17.2). During the 100 ms that line 23 waits for `tick`, `crunch` was already running, so the whole thing ends at 300 ms and not at 400 ms.

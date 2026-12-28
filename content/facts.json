@@ -2,6 +2,78 @@
   "rustc": "rustc 1.96.1 (31fca3adb 2026-06-26)",
   "edition": "2024",
   "problems": {
+    "achan-cli-receiver-gone": {
+      "hash": "c6cce2dea2584d0b",
+      "facts": {
+        "kind": "cli",
+        "stdout": "sent 1\ngot 1\nsent 2\ngot 2",
+        "stderr": "\nthread 'main' panicked at src/main.rs:9:28:\ncalled `Result::unwrap()` on an `Err` value: SendError { .. }\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
+        "stderrKind": "panic",
+        "exit": 101
+      }
+    },
+    "achan-cli-sender-kept": {
+      "hash": "52b0aae967f9fc41",
+      "facts": {
+        "kind": "cli",
+        "stdout": "received one\nreceived two\nreceived three",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": null
+      }
+    },
+    "achan-compile-clone-after-move": {
+      "hash": "1472b91feeb2b200",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 9,
+        "relatedLines": [
+          {
+            "line": 5,
+            "label": "value moved here"
+          },
+          {
+            "line": 6,
+            "label": "variable moved due to use in coroutine"
+          },
+          {
+            "line": 3,
+            "label": "move occurs because `tx` has type `trpl::Sender<&str>`, which does not implement the `Copy` trait"
+          }
+        ],
+        "rendered": "error[E0382]: borrow of moved value: `tx`\n --> main.rs:9:25\n  |\n3 |         let (tx, mut rx) = trpl::channel();\n  |              -- move occurs because `tx` has type `trpl::Sender<&str>`, which does not implement the `Copy` trait\n4 |\n5 |         let first = async move {\n  |                     ---------- value moved here\n6 |             tx.send(\"from first\").unwrap();\n  |             -- variable moved due to use in coroutine\n...\n9 |         let second_tx = tx.clone();\n  |                         ^^ value borrowed here after move\n  |\nhelp: consider cloning the value before moving it into the closure\n  |\n5 ~         let value = tx.clone();\n6 ~         let first = async move {\n7 ~             value.send(\"from first\").unwrap();\n  |"
+      }
+    },
+    "achan-fix-producers-never-end": {
+      "hash": "6d1d27422e525fc4",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "$ cargo run\nsmall.log: 3\nbig.log: 12\n(still running after 5 seconds: stopped)"
+      }
+    },
+    "achan-probe-one-block": {
+      "hash": "185641971a3e0680",
+      "facts": {
+        "kind": "trace",
+        "stdout": "one at 300ms\ntwo at 300ms\nthree at 300ms"
+      }
+    },
+    "achan-trace-many-producers": {
+      "hash": "372e8815e17f40ce",
+      "facts": {
+        "kind": "trace",
+        "stdout": "a\na1\na1b\na1b2\nclosed\ndone"
+      }
+    },
+    "achan-trace-two-blocks": {
+      "hash": "8f61adf13ab24f77",
+      "facts": {
+        "kind": "trace",
+        "stdout": "one at 0ms\ntwo at 100ms\nthree at 200ms\nclosed at 300ms"
+      }
+    },
     "adp-compile-collect-type": {
       "hash": "bfdc2de6ee23d164",
       "facts": {
@@ -57,6 +129,36 @@
       "facts": {
         "kind": "trace",
         "stdout": "squaring 1\nsquaring 2\nSome(1) Some(4)"
+      }
+    },
+    "alab-compare-cache-lock": {
+      "hash": "73ccef379b33a0e4",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "alab-compare-load-dashboard": {
+      "hash": "4905b75c72dd1a3a",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "alab-design-event-queue": {
+      "hash": "31736b96c19eb866",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "alab-design-worker-shutdown": {
+      "hash": "cb096c409fd30fdb",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "alab-review-ledger-transfers": {
+      "hash": "b71391479388376e",
+      "facts": {
+        "kind": "review"
       }
     },
     "api-cli-two-paths-one-type": {
@@ -1896,6 +1998,82 @@
         "stdout": "6 [2, 4, 6]"
       }
     },
+    "fut-cli-never-awaited": {
+      "hash": "1c49157d55f15f25",
+      "facts": {
+        "kind": "cli",
+        "stdout": "good 10\ndone",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": 0
+      }
+    },
+    "fut-compile-async-main": {
+      "hash": "6c2f4a6b4cb82a45",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0752",
+        "primaryLine": 5,
+        "relatedLines": [],
+        "rendered": "error[E0752]: `main` function is not allowed to be `async`\n --> main.rs:5:1\n  |\n5 | async fn main() {\n  | ^^^^^^^^^^^^^^^ `main` function is not allowed to be `async`"
+      }
+    },
+    "fut-compile-await-outside": {
+      "hash": "909a9a2c4e2b9317",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0728",
+        "primaryLine": 6,
+        "relatedLines": [
+          {
+            "line": 5,
+            "label": "this is not `async`"
+          }
+        ],
+        "rendered": "error[E0728]: `await` is only allowed inside `async` functions and blocks\n --> main.rs:6:34\n  |\n5 | fn with_tax(item: &str) -> u32 {\n  | ------------------------------ this is not `async`\n6 |     let price = load_price(item).await;\n  |                                  ^^^^^ only allowed inside `async` functions and blocks"
+      }
+    },
+    "fut-compile-missing-await": {
+      "hash": "220f6dbf3a54b5e0",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 6,
+        "relatedLines": [],
+        "rendered": "error[E0308]: mismatched types\n --> main.rs:6:22\n  |\n6 |     let price: u32 = load_price(item);\n  |                ---   ^^^^^^^^^^^^^^^^ expected `u32`, found future\n  |                |\n  |                expected due to this\n  |\nnote: calling an async function returns a future\n --> main.rs:6:22\n  |\n6 |     let price: u32 = load_price(item);\n  |                      ^^^^^^^^^^^^^^^^\nhelp: consider `await`ing on the `Future`\n  |\n6 |     let price: u32 = load_price(item).await;\n  |                                      ++++++"
+      }
+    },
+    "fut-fix-async-main": {
+      "hash": "a0e4bebc636df63f",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0752]: `main` function is not allowed to be `async`\n  --> main.rs:13:1\n   |\n13 | async fn main() {\n   | ^^^^^^^^^^^^^^^ `main` function is not allowed to be `async`"
+      }
+    },
+    "fut-probe-lazy-call": {
+      "hash": "c429c62b06618d29",
+      "facts": {
+        "kind": "trace",
+        "stdout": "start\nmade the future\ngreeting ferris\nhello, ferris\nend"
+      }
+    },
+    "fut-trace-await-order": {
+      "hash": "0e595e4c4563dc30",
+      "facts": {
+        "kind": "trace",
+        "stdout": "two futures\nmeasuring be\nmeasuring alpha\n52"
+      }
+    },
+    "fut-trace-select-loser": {
+      "hash": "edb2e930ce7b15d6",
+      "facts": {
+        "kind": "trace",
+        "stdout": "slow start\nfast start\nfast end\nwinner fast\ndone"
+      }
+    },
     "gen-compile-first": {
       "hash": "cccd44c590794422",
       "facts": {
@@ -2742,6 +2920,56 @@
         "stdout": "4 6\n6 8"
       }
     },
+    "mix-cli-nested-block-on": {
+      "hash": "c068dc8d125d2ace",
+      "facts": {
+        "kind": "cli",
+        "stdout": "sync caller: 8080\nasync caller starts",
+        "stderr": "\nthread 'main' panicked at <crates>/tokio-1.55.1/src/runtime/scheduler/multi_thread/mod.rs:89:9:\nCannot start a runtime from within a runtime. This happens because a function (like `block_on`) attempted to block the current thread while the thread is being used to drive asynchronous tasks. If you are in an async function, use `.await` on the future instead of blocking on it.\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
+        "stderrKind": "panic",
+        "exit": 101
+      }
+    },
+    "mix-compile-rc-in-join": {
+      "hash": "286b6b6dffc16dba",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "other done\njob done"
+      }
+    },
+    "mix-compile-spawn-not-send": {
+      "hash": "6ea56cb4c6ca9a71",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "primaryLine": 6,
+        "relatedLines": [],
+        "rendered": "error: future cannot be sent between threads safely\n   --> main.rs:6:22\n    |\n  6 |           let handle = trpl::spawn_task(async {\n    |  ______________________^\n  7 | |             let label = Rc::new(String::from(\"job\"));\n  8 | |             trpl::sleep(Duration::from_millis(10)).await;\n  9 | |             println!(\"{label} done\");\n 10 | |         });\n    | |__________^ future created by async block is not `Send`\n    |\n    = help: within `{async block@main.rs:6:39: 6:44}`, the trait `Send` is not implemented for `Rc<String>`\nnote: future is not `Send` as this value is used across an await\n   --> main.rs:8:52\n    |\n  7 |             let label = Rc::new(String::from(\"job\"));\n    |                 ----- has type `Rc<String>` which is not `Send`\n  8 |             trpl::sleep(Duration::from_millis(10)).await;\n    |                                                    ^^^^^ await occurs here, with `label` maybe used later\nnote: required by a bound in `spawn_task`\n   --> <crates>/tokio-1.55.1/src/task/spawn.rs:176:21\n    |\n174 |     pub fn spawn<F>(future: F) -> JoinHandle<F::Output>\n    |            ----- required by a bound in this function\n175 |     where\n176 |         F: Future + Send + 'static,\n    |                     ^^^^ required by this bound in `spawn`"
+      }
+    },
+    "mix-fix-encode-on-thread": {
+      "hash": "1988c36e1f856f60",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "$ cargo run\nframe 1 ready at 400ms\nframe 2 ready at 400ms\nframe 3 ready at 400ms\nall frames ready\n(exit code 0)"
+      }
+    },
+    "mix-probe-thread-feeds-async": {
+      "hash": "842b4e3839ad4c5e",
+      "facts": {
+        "kind": "trace",
+        "stdout": "got 1\ngot 2\ngot 3\nthread done\nclosed"
+      }
+    },
+    "mix-trace-blocking-join-vs-task": {
+      "hash": "94dc76b1df8d18f1",
+      "facts": {
+        "kind": "trace",
+        "stdout": "tick at 300ms\njoin: crunched\ntick at 100ms\ntask: crunched"
+      }
+    },
     "mods-lab-compare-facade": {
       "hash": "1e084cbc3b37c815",
       "facts": {
@@ -3558,6 +3786,66 @@
       "facts": {
         "kind": "trace",
         "stdout": "main\nkitchen\noven oven kitchen main"
+      }
+    },
+    "pin-cli-forgot-waker": {
+      "hash": "7e9c078f60b99737",
+      "facts": {
+        "kind": "cli",
+        "stdout": "before\npoll: 2 left",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": null
+      }
+    },
+    "pin-compile-same-fn-futures": {
+      "hash": "774814243309e405",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "fetched 1\nfetched 2\nfetched 3\n[30, 10, 20]"
+      }
+    },
+    "pin-compile-vec-of-async-blocks": {
+      "hash": "7601a9a6360f892f",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 10,
+        "relatedLines": [
+          {
+            "line": 3,
+            "label": "the expected `async` block"
+          },
+          {
+            "line": 6,
+            "label": "the found `async` block"
+          }
+        ],
+        "rendered": "error[E0308]: mismatched types\n  --> main.rs:10:32\n   |\n 3 |         let first = async {\n   |                     ----- the expected `async` block\n...\n 6 |         let second = async {\n   |                      ----- the found `async` block\n...\n10 |         let both = vec![first, second];\n   |                                ^^^^^^ expected `async` block, found a different `async` block\n   |\n   = note: expected `async` block `{async block@main.rs:3:21: 3:26}`\n              found `async` block `{async block@main.rs:6:22: 6:27}`\n   = note: no two async blocks, even if identical, have the same type\n   = help: consider pinning your async block and casting it to a trait object"
+      }
+    },
+    "pin-fix-boxed-future-unpinned": {
+      "hash": "a3a9fcf8a5eeb16b",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0277]: `dyn Future<Output = String>` cannot be unpinned\n  --> main.rs:23:43\n   |\n23 |             let user = lookup(id, cached).await;\n   |                        ------------------ ^^^^^ the trait `Unpin` is not implemented for `dyn Future<Output = String>`\n   |                        |\n   |                        this call returns `dyn Future<Output = String>`\n   |\n   = note: consider using the `pin!` macro\n           consider using `Box::pin` if you need to access the pinned value outside of the current scope\n   = note: required for `Box<dyn Future<Output = String>>` to implement `Future`\n   = note: required for `Box<dyn Future<Output = String>>` to implement `IntoFuture`\nhelp: remove the `.await`\n   |\n23 -             let user = lookup(id, cached).await;\n23 +             let user = lookup(id, cached);\n   |\nhelp: alternatively, consider making `fn lookup` asynchronous\n   |\n12 | async fn lookup(id: u32, cached: bool) -> Box<dyn Future<Output = String>> {\n   | +++++"
+      }
+    },
+    "pin-probe-poll-by-hand": {
+      "hash": "de5950442764e013",
+      "facts": {
+        "kind": "trace",
+        "stdout": "before\npoll: 2 left\npoll: 1 left\npoll: ready\nliftoff"
+      }
+    },
+    "pin-trace-own-stream": {
+      "hash": "443f2b8faefadf78",
+      "facts": {
+        "kind": "trace",
+        "stdout": "5\n3\n1\nliftoff"
       }
     },
     "pkg-locate-bin-declaration": {
@@ -5052,6 +5340,55 @@
         "stdout": "1 3\n3 9\nfalse"
       }
     },
+    "stream-cli-interval-take": {
+      "hash": "9f12945143dacb78",
+      "facts": {
+        "kind": "cli",
+        "stdout": "tick 1\ntick 2\ntick 3\nstopped after 3",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": 0
+      }
+    },
+    "stream-compile-ext-not-in-scope": {
+      "hash": "75b9261608cc0422",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0599",
+        "primaryLine": 7,
+        "relatedLines": [],
+        "rendered": "error[E0599]: no method named `next` found for struct `tokio_stream::iter::Iter<I>` in the current scope\n --> main.rs:7:40\n  |\n7 |         while let Some(value) = stream.next().await {\n  |                                        ^^^^\n  |\n  = help: items from traits can only be used if the trait is in scope\nhelp: the following traits which provide `next` are implemented but not in scope; perhaps you want to import one of them\n  |\n1 + use futures_util::stream::stream::StreamExt;\n  |\n1 + use trpl::StreamExt;\n  |\nhelp: there is a method `try_next` with a similar name\n  |\n7 |         while let Some(value) = stream.try_next().await {\n  |                                        ++++"
+      }
+    },
+    "stream-fix-for-over-stream": {
+      "hash": "f9eee1a267d26edb",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0277]: `impl Stream<Item = u32>` is not an iterator\n  --> main.rs:12:24\n   |\n12 |         for celsius in hot {\n   |                        ^^^ `impl Stream<Item = u32>` is not an iterator\n   |\n   = help: the trait `Iterator` is not implemented for `impl Stream<Item = u32>`\n   = note: required for `impl Stream<Item = u32>` to implement `IntoIterator`"
+      }
+    },
+    "stream-probe-next-await": {
+      "hash": "e4888e80d2dc544c",
+      "facts": {
+        "kind": "trace",
+        "stdout": "value 2\nvalue 4\nvalue 6\nafter: None"
+      }
+    },
+    "stream-trace-lazy-adapters": {
+      "hash": "822009e4208a7438",
+      "facts": {
+        "kind": "trace",
+        "stdout": "built\ncheck 1\ncheck 2\ngot 20\ncheck 3\ncheck 4\ngot 40\ndone"
+      }
+    },
+    "stream-trace-receiver-stream": {
+      "hash": "55edf7df46295228",
+      "facts": {
+        "kind": "trace",
+        "stdout": "20 at 200ms\n40 at 400ms\nclosed at 400ms"
+      }
+    },
     "struct-compile-missing-field": {
       "hash": "023aa8c1f522e5d8",
       "facts": {
@@ -5228,6 +5565,69 @@
         "primaryLine": 9,
         "relatedLines": [],
         "rendered": "error[E0277]: `RefCell<Vec<&str>>` cannot be shared between threads safely\n   --> main.rs:9:32\n    |\n  9 |       let worker = thread::spawn(move || {\n    |  __________________-------------_^\n    | |                  |\n    | |                  required by a bound introduced by this call\n 10 | |         worker_log.borrow_mut().push(\"worker\");\n 11 | |     });\n    | |_____^ `RefCell<Vec<&str>>` cannot be shared between threads safely\n    |\n    = help: the trait `Sync` is not implemented for `RefCell<Vec<&str>>`\n    = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::RwLock` instead\n    = note: required for `Arc<RefCell<Vec<&str>>>` to implement `Send`\nnote: required because it's used within this closure\n   --> main.rs:9:32\n    |\n  9 |     let worker = thread::spawn(move || {\n    |                                ^^^^^^^\nnote: required by a bound in `spawn`\n   --> <rust-src>/library/std/src/thread/functions.rs:128:8\n    |\n125 | pub fn spawn<F, T>(f: F) -> JoinHandle<T>\n    |        ----- required by a bound in this function\n...\n128 |     F: Send + 'static,\n    |        ^^^^ required by this bound in `spawn`"
+      }
+    },
+    "task-cli-join-panics": {
+      "hash": "24714503f6ef2c36",
+      "facts": {
+        "kind": "cli",
+        "stdout": "tick 1\ntick 2\nloaded",
+        "stderr": "\nthread 'main' panicked at src/main.rs:9:17:\nindex out of bounds: the len is 0 but the index is 0\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
+        "stderrKind": "panic",
+        "exit": 101
+      }
+    },
+    "task-compile-join-borrows": {
+      "hash": "769e499b34720fea",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "writing report\nreport 6 true"
+      }
+    },
+    "task-compile-spawn-borrows": {
+      "hash": "f1288c5ad75bd334",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0373",
+        "primaryLine": 5,
+        "relatedLines": [
+          {
+            "line": 6,
+            "label": "`name` is borrowed here"
+          }
+        ],
+        "rendered": "error[E0373]: async block may outlive the current function, but it borrows `name`, which is owned by the current function\n --> main.rs:5:39\n  |\n5 |         let handle = trpl::spawn_task(async {\n  |                                       ^^^^^ may outlive borrowed value `name`\n6 |             println!(\"writing {name}\");\n  |                                ---- `name` is borrowed here\n  |\n  = note: async blocks are not executed immediately and must either take a reference or ownership of outside variables they use\nhelp: to force the async block to take ownership of `name` (and any other referenced variables), use the `move` keyword\n  |\n5 |         let handle = trpl::spawn_task(async move {\n  |                                             ++++"
+      }
+    },
+    "task-fix-concurrent-lookups": {
+      "hash": "11b177e1bbe0b3f1",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "$ cargo run\ntotal 1400\nwaited 3 time(s)\n(exit code 0)"
+      }
+    },
+    "task-probe-main-ends": {
+      "hash": "50a68a65262b727d",
+      "facts": {
+        "kind": "trace",
+        "stdout": "task 1\ntask 2\nmain finished"
+      }
+    },
+    "task-trace-await-handle": {
+      "hash": "8ea1d94427242f06",
+      "facts": {
+        "kind": "trace",
+        "stdout": "task 1\nmain waits\ntask 2\ntask returned 7"
+      }
+    },
+    "task-trace-join-fair": {
+      "hash": "97cd9da547ca96fa",
+      "facts": {
+        "kind": "trace",
+        "stdout": "first 1\nsecond 1\nfirst 2\nsecond 2\nfirst 3\nboth done"
       }
     },
     "tdd-compile-borrows-contents": {
@@ -6492,6 +6892,60 @@
           }
         ],
         "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 4 tests\ntest tests::halves ... ok\ntest tests::nothing ... ok\ntest tests::tenths ... FAILED\ntest tests::tenths_close_enough ... ok\n\nfailures:\n\n---- tests::tenths stdout ----\n\nthread 'tests::tenths' panicked at src/lib.rs:20:9:\nassertion `left == right` failed\n  left: 0.30000000000000004\n right: 0.3\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    tests::tenths\n\ntest result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`"
+      }
+    },
+    "yield-cli-timeout-never-fires": {
+      "hash": "28229ef0e134deaf",
+      "facts": {
+        "kind": "cli",
+        "stdout": "waiting",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": null
+      }
+    },
+    "yield-compile-timeout-returns-future": {
+      "hash": "00a7e04706f2d2a0",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 9,
+        "relatedLines": [
+          {
+            "line": 4,
+            "label": "expected this type parameter"
+          }
+        ],
+        "rendered": "error[E0308]: mismatched types\n   --> main.rs:9:36\n    |\n  4 | async fn timeout<F: Future>(\n    |                  - expected this type parameter\n...\n  9 |         Either::Left(output) => Ok(output),\n    |                                 -- ^^^^^^ expected type parameter `F`, found associated type\n    |                                 |\n    |                                 arguments to this enum variant are incorrect\n    |\n    = note: expected type parameter `F`\n              found associated type `<F as Future>::Output`\nhelp: the type constructed contains `<F as Future>::Output` due to the type of the argument passed\n   --> main.rs:9:33\n    |\n  9 |         Either::Left(output) => Ok(output),\n    |                                 ^^^------^\n    |                                    |\n    |                                    this argument influences the type of `Ok`\nnote: tuple variant defined here\n   --> <rust-src>/library/core/src/result.rs:561:5\n    |\n561 |     Ok(#[stable(feature = \"rust1\", since = \"1.0.0\")] T),\n    |     ^^\nhelp: consider further restricting this bound\n    |\n  4 | async fn timeout<F: Future<Output = F>>(\n    |                           ++++++++++++"
+      }
+    },
+    "yield-fix-heartbeat-starved": {
+      "hash": "11922caa0a82a754",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "$ cargo run\nbeat 1\nchunk 1\nchunk 2\nchunk 3\nbeat 2\nbeat 3\n(exit code 0)"
+      }
+    },
+    "yield-probe-no-await-point": {
+      "hash": "2d3904d39af08412",
+      "facts": {
+        "kind": "trace",
+        "stdout": "a started\na ran 30ms\na ran 10ms\na finished\nb started\nb ran 20ms\nb finished"
+      }
+    },
+    "yield-trace-timeout-either": {
+      "hash": "7cbf5023d147a5f7",
+      "facts": {
+        "kind": "trace",
+        "stdout": "cache: start\ncache: end\ngot cache data\ndb: start\ndb: gave up after 200ms\ndone"
+      }
+    },
+    "yield-trace-yield-now": {
+      "hash": "014ee46b74c59ca9",
+      "facts": {
+        "kind": "trace",
+        "stdout": "a started\na ran 30ms\na ran 10ms\nb started\nb ran 40ms\na ran 20ms\na finished\nb ran 15ms\nb finished"
       }
     }
   }

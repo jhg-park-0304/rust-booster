@@ -1,0 +1,134 @@
+id: achan-cli-sender-kept
+kind: cli
+title:
+  ko: move가 없는 sender
+  en: A sender without move
+prompt:
+  ko: |-
+    앞 문제와 같은 구조에서 `sender`의 `move`만 뺐습니다. 이 프로그램은 **경고 없이 컴파일됩니다.** 인자 없이 실행했을 때의 결과를 예측하세요.
+
+    프로그램이 끝나지 않는다고 예측한다면 "끝나지 않는다"를 고르고, stdout과 stderr에는 **멈추기 전까지** 나오는 내용을 적으세요.
+  en: |-
+    The same structure as the previous problem, with only the `move` of `sender` taken away. This program **compiles with no warning.** Predict the results of running it with no arguments.
+
+    If you predict that the program never ends, choose "It never ends", and give for stdout and stderr what comes out **before it gets stuck.**
+code: |
+  use std::time::Duration;
+
+  fn main() {
+      trpl::block_on(async {
+          let (tx, mut rx) = trpl::channel();
+
+          let sender = async {
+              for word in ["one", "two", "three"] {
+                  tx.send(word).unwrap();
+                  trpl::sleep(Duration::from_millis(50)).await;
+              }
+          };
+
+          let receiver = async {
+              while let Some(word) = rx.recv().await {
+                  println!("received {word}");
+              }
+          };
+
+          trpl::join(sender, receiver).await;
+          println!("done");
+      });
+  }
+run:
+  args: []
+expect:
+  stdout: |
+    received one
+    received two
+    received three
+  stderr: none
+  ends: false
+explain:
+  ko: |-
+    | 남기는 것 | 값 |
+    |---|---|
+    | stdout | `received one`, `received two`, `received three` |
+    | stderr | 없음 |
+    | 끝나는가 | **끝나지 않는다** |
+    | exit code | 없음 |
+
+    세 줄을 출력한 뒤 멈춰 있습니다. `done`은 나오지 않습니다. 에러도 panic도 없고, CPU도 쓰지 않습니다.
+
+    7번 줄의 `async { ... }`에는 `move`가 없습니다. 이 block은 `tx.send(word)`를 부르는 데 `&tx`면 충분하므로 `tx`를 **빌립니다.** `tx`의 소유자는 여전히 바깥 async block입니다.
+
+    | 시각 | 살아 있는 `Sender` | `receiver` |
+    |---|---|---|
+    | 0~100ms | `tx` (바깥 block의 것. `sender`가 빌려 쓰는 중) | 세 단어를 받아 출력한다 |
+    | 150ms | `tx`. `sender`는 끝났지만 `tx`는 바깥 block에 그대로 있다 | 네 번째 `recv().await`에서 기다린다 |
+    | 그 뒤 | **`tx`** | 영원히 기다린다 |
+
+    기다림이 고리를 이룹니다.
+
+    | 누가 | 무엇을 기다리는가 |
+    |---|---|
+    | `receiver`의 loop | `tx`가 drop되기를 |
+    | `tx` | 바깥 async block이 끝나기를 (block의 끝에서 drop된다) |
+    | 바깥 block | 20번 줄의 `join`이 돌아오기를 |
+    | `join` | `receiver`가 끝나기를 |
+
+    16.2에서 `tx.clone()`을 thread에 넘기고 원본을 쥔 채 `for value in rx`를 돌린 프로그램과 같은 버그입니다. 그때는 thread가 멈춰 섰고, 여기서는 task가 멈춰 있습니다. **컴파일러는 이것을 잡지 못합니다.** 타입으로 보면 모든 것이 맞습니다. `tx`는 유효한 `Sender`이고, 빌린 것은 제때 돌려주었습니다.
+
+    고치는 방법은 `sender`가 `tx`를 **가져가게** 하는 것입니다.
+
+    ```rust
+    let sender = async move {
+        for word in ["one", "two", "three"] {
+            tx.send(word).unwrap();
+            trpl::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    ```
+
+    이제 `sender`가 끝나는 150ms에 `tx`도 사라지고, `receiver`의 loop가 끝나고, `join`이 돌아와 `done`이 나옵니다. `move`를 쓰지 않고 block의 마지막 줄에 `drop(tx);`를 적어도 같은 결과입니다. `drop(tx)`는 `tx`를 값으로 쓰므로, 그 block이 `tx`를 가져가게 됩니다.
+
+    **리뷰에서 찾는 방법.** `while let Some(..) = rx.recv().await`를 보면 그 loop가 **무엇 때문에 끝나는지**를 찾습니다. 답은 언제나 "모든 `Sender`가 drop될 때"입니다. 그다음 `Sender`를 하나씩 따라갑니다. 보내는 block에 `move`가 없다면, 그 `Sender`는 그 block의 것이 아닙니다.
+  en: |-
+    | What is left | Value |
+    |---|---|
+    | stdout | `received one`, `received two`, `received three` |
+    | stderr | nothing |
+    | Does it end | **It never ends** |
+    | exit code | none |
+
+    It prints three lines and is stuck. `done` does not appear. There is no error and no panic, and it uses no CPU.
+
+    The `async { ... }` on line 7 has no `move`. `&tx` is enough for calling `tx.send(word)`, so this block **borrows** `tx`. The owner of `tx` is still the outer async block.
+
+    | Time | `Sender`s alive | `receiver` |
+    |---|---|---|
+    | 0–100 ms | `tx` (owned by the outer block, borrowed by `sender`) | Receives three words and prints them |
+    | 150 ms | `tx`. `sender` is done, and `tx` is still there in the outer block | Waits at the fourth `recv().await` |
+    | After that | **`tx`** | Waits for ever |
+
+    The waiting forms a ring.
+
+    | Who | Waits for |
+    |---|---|
+    | The loop of `receiver` | `tx` to be dropped |
+    | `tx` | The outer async block to end (it is dropped at the end of the block) |
+    | The outer block | The `join` on line 20 to return |
+    | `join` | `receiver` to finish |
+
+    It is the same bug as the program in 16.2 that handed `tx.clone()` to a thread and ran `for value in rx` while holding the original. There a thread was stuck. Here a task is. **The compiler does not catch this.** By the types everything is right: `tx` is a valid `Sender`, and what was borrowed was given back in time.
+
+    The fix is to make `sender` **take** `tx`.
+
+    ```rust
+    let sender = async move {
+        for word in ["one", "two", "three"] {
+            tx.send(word).unwrap();
+            trpl::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    ```
+
+    Now `tx` goes when `sender` ends at 150 ms, the loop of `receiver` ends, `join` returns and `done` appears. Writing `drop(tx);` as the last line of the block, without `move`, has the same result: `drop(tx)` uses `tx` by value, so the block takes it.
+
+    **How to find this in a review.** At a `while let Some(..) = rx.recv().await`, look for **what makes that loop end.** The answer is always "every `Sender` being dropped". Then follow the `Sender`s one by one. If the sending block has no `move`, that `Sender` does not belong to that block.

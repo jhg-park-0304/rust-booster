@@ -1,0 +1,121 @@
+id: achan-trace-many-producers
+kind: trace
+title:
+  ko: 보내는 block 둘, 받는 block 하나
+  en: Two sending blocks, one receiving block
+prompt:
+  ko: |-
+    `letters`는 0ms부터 100ms 간격으로 `a`, `b`를 보냅니다. `digits`는 50ms를 기다린 뒤 100ms 간격으로 `1`, `2`를 보냅니다. `receiver`는 받은 것을 `seen`에 이어 붙이고 그때마다 `seen`을 출력합니다. 출력을 예측하세요.
+  en: |-
+    `letters` sends `a` and `b` 100 ms apart, starting at 0 ms. `digits` waits 50 ms and then sends `1` and `2` 100 ms apart. `receiver` appends what it receives to `seen` and prints `seen` each time. Predict the output.
+code: |
+  use std::time::Duration;
+
+  fn main() {
+      trpl::block_on(async {
+          let (tx, mut rx) = trpl::channel();
+          let letters_tx = tx.clone();
+
+          let letters = async move {
+              for letter in ["a", "b"] {
+                  letters_tx.send(letter).unwrap();
+                  trpl::sleep(Duration::from_millis(100)).await;
+              }
+          };
+
+          let digits = async move {
+              trpl::sleep(Duration::from_millis(50)).await;
+              for digit in ["1", "2"] {
+                  tx.send(digit).unwrap();
+                  trpl::sleep(Duration::from_millis(100)).await;
+              }
+          };
+
+          let receiver = async {
+              let mut seen = String::new();
+              while let Some(item) = rx.recv().await {
+                  seen.push_str(item);
+                  println!("{seen}");
+              }
+              println!("closed");
+          };
+
+          trpl::join!(letters, digits, receiver);
+          println!("done");
+      });
+  }
+expect:
+  stdout: |
+    a
+    a1
+    a1b
+    a1b2
+    closed
+    done
+explain:
+  ko: |-
+    ```text
+    a
+    a1
+    a1b
+    a1b2
+    closed
+    done
+    ```
+
+    | 시각 | `letters` | `digits` | `receiver` |
+    |---|---|---|---|
+    | 0ms | `a`를 보낸다 | 50ms sleep 시작 | `a` |
+    | 50ms | 자는 중 | `1`을 보낸다 | `a1` |
+    | 100ms | `b`를 보낸다 | 자는 중 | `a1b` |
+    | 150ms | 자는 중 | `2`를 보낸다 | `a1b2` |
+    | 200ms | 끝난다. **`letters_tx`가 drop된다** | 자는 중 | `recv().await`에서 기다린다 |
+    | 250ms | | 끝난다. **`tx`가 drop된다** | `None`. `closed` |
+
+    channel은 **보내진 순서대로** 내줍니다. 누가 보냈는지는 상관없습니다. 두 block이 50ms씩 어긋나게 보내므로 문자와 숫자가 번갈아 도착합니다. `receiver`는 한 곳에서 차례로 받으므로 `seen`을 lock 없이 바꿀 수 있습니다. 여러 곳에서 온 것을 **한 줄로 세워 주는 것**이 channel의 일입니다.
+
+    `closed`가 나오는 시각은 200ms가 아니라 **250ms**입니다. 200ms에 `letters`가 끝나 `letters_tx`가 사라졌지만 `tx`가 아직 `digits` 안에 살아 있습니다. `Sender`가 **모두** 사라져야 닫힙니다.
+
+    | `Sender` | 만들어진 곳 | 가져간 block | drop되는 때 |
+    |---|---|---|---|
+    | `tx` | 5번 줄 | `digits` (15번 줄의 `async move`) | 250ms |
+    | `letters_tx` | 6번 줄의 `clone()` | `letters` (8번 줄의 `async move`) | 200ms |
+
+    두 `Sender` 모두 주인이 있습니다. 6번 줄이 8번 줄과 15번 줄보다 **앞에** 있다는 것도 확인하세요. clone은 원본이 어딘가로 가기 전에 만들어야 합니다.
+
+    32번 줄의 `join!`은 macro입니다. `.await`을 붙이지 않고, 넘길 future의 개수에 제한이 없습니다. 세 future는 `letters`, `digits`, `receiver` 순서로 실행을 시작합니다. `receiver`가 맨 뒤에 있어도 문제없습니다. 0ms에 `letters`가 `a`를 보내고 멈추면, 같은 차례 안에서 `receiver`가 실행되어 곧바로 받습니다.
+
+    이 프로그램에서 thread는 하나만 일합니다. task도 하나입니다. 그런데도 세 가지 일이 시간 축에서 겹쳐서 진행됩니다. 기다리는 일이 대부분인 프로그램(network에서 메시지를 받고, timer를 기다리고, 다른 곳으로 전달하는)이라면 이것으로 충분하고, thread를 여러 개 쓸 때의 lock과 `Arc`가 필요 없습니다.
+  en: |-
+    ```text
+    a
+    a1
+    a1b
+    a1b2
+    closed
+    done
+    ```
+
+    | Time | `letters` | `digits` | `receiver` |
+    |---|---|---|---|
+    | 0 ms | Sends `a` | Starts its 50 ms sleep | `a` |
+    | 50 ms | Asleep | Sends `1` | `a1` |
+    | 100 ms | Sends `b` | Asleep | `a1b` |
+    | 150 ms | Asleep | Sends `2` | `a1b2` |
+    | 200 ms | Ends. **`letters_tx` is dropped** | Asleep | Waits at `recv().await` |
+    | 250 ms | | Ends. **`tx` is dropped** | `None`. `closed` |
+
+    A channel gives things out **in the order they were sent**, whoever sent them. The two blocks send 50 ms out of step, so letters and digits arrive in turn. `receiver` receives them in one place, one at a time, so it can change `seen` with no lock. **Putting things from several places into one line** is what a channel is for.
+
+    `closed` comes at **250 ms**, not 200. At 200 ms `letters` ended and `letters_tx` went, but `tx` is still alive inside `digits`. The channel closes when **every** `Sender` is gone.
+
+    | `Sender` | Made on | Taken by | Dropped at |
+    |---|---|---|---|
+    | `tx` | Line 5 | `digits` (the `async move` on line 15) | 250 ms |
+    | `letters_tx` | The `clone()` on line 6 | `letters` (the `async move` on line 8) | 200 ms |
+
+    Both `Sender`s have an owner. Check also that line 6 comes **before** lines 8 and 15: a clone has to be made before the original goes anywhere.
+
+    The `join!` on line 32 is a macro. It takes no `.await`, and any number of futures. The three futures start in the order `letters`, `digits`, `receiver`. That `receiver` is last does not matter: at 0 ms `letters` sends `a` and pauses, and `receiver` runs in the same round and receives it at once.
+
+    Only one thread works in this program, and there is only one task. Even so three pieces of work overlap in time. For a program that mostly waits (receiving messages from a network, waiting for timers, passing things on), this is enough, and the locks and `Arc`s of several threads are not needed.

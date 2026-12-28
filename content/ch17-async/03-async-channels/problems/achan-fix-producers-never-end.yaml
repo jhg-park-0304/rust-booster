@@ -1,0 +1,211 @@
+id: achan-fix-producers-never-end
+kind: fix
+title:
+  ko: 합계가 나오지 않는 보고서
+  en: A report with no total
+prompt:
+  ko: |-
+    두 로그 파일의 줄 수를 세어 channel로 보내고, `report`가 받아서 출력한 뒤 합계를 냅니다. `count_lines`는 파일을 읽는 일을 흉내 냅니다(줄마다 10ms).
+
+    실행하면 `small.log: 3`과 `big.log: 12`까지 나오고 프로그램이 **끝나지 않습니다.** `total` 줄이 나오지 않습니다.
+
+    아래 출력을 내고 끝나게 고치세요.
+
+    - `count_lines`와 `report` block은 바꾸지 않습니다.
+    - `trpl::join!(big, small, report);`는 그대로 둡니다.
+    - loop를 `break`나 개수 세기로 끊지 않습니다. 파일이 몇 개든 동작해야 합니다.
+  en: |-
+    The program counts the lines of two log files and sends the counts through a channel. `report` receives them, prints them and then gives the total. `count_lines` imitates reading a file (10 ms per line).
+
+    When run, it prints `small.log: 3` and `big.log: 12` and then **never ends.** The `total` line does not come out.
+
+    Fix it so that it prints the output below and ends.
+
+    - Do not change `count_lines` or the `report` block.
+    - Leave `trpl::join!(big, small, report);` as it is.
+    - Do not cut the loop with `break` or by counting. It has to work for any number of files.
+code: |
+  use std::time::Duration;
+
+  async fn count_lines(name: &str, lines: u32) -> (String, u32) {
+      trpl::sleep(Duration::from_millis(u64::from(lines) * 10)).await;
+      (name.to_string(), lines)
+  }
+
+  fn main() {
+      trpl::block_on(async {
+          let (tx, mut rx) = trpl::channel();
+          let tx_small = tx.clone();
+
+          let big = async {
+              tx.send(count_lines("big.log", 12).await).unwrap();
+          };
+
+          let small = async move {
+              tx_small.send(count_lines("small.log", 3).await).unwrap();
+          };
+
+          let report = async {
+              let mut total = 0;
+              while let Some((name, lines)) = rx.recv().await {
+                  println!("{name}: {lines}");
+                  total += lines;
+              }
+              println!("total {total}");
+          };
+
+          trpl::join!(big, small, report);
+      });
+  }
+starter: {}
+runs:
+  - args: []
+    expect:
+      stdout: |
+        small.log: 3
+        big.log: 12
+        total 15
+      stderr: ""
+      exit: 0
+solution: |
+  use std::time::Duration;
+
+  async fn count_lines(name: &str, lines: u32) -> (String, u32) {
+      trpl::sleep(Duration::from_millis(u64::from(lines) * 10)).await;
+      (name.to_string(), lines)
+  }
+
+  fn main() {
+      trpl::block_on(async {
+          let (tx, mut rx) = trpl::channel();
+          let tx_small = tx.clone();
+
+          let big = async move {
+              tx.send(count_lines("big.log", 12).await).unwrap();
+          };
+
+          let small = async move {
+              tx_small.send(count_lines("small.log", 3).await).unwrap();
+          };
+
+          let report = async {
+              let mut total = 0;
+              while let Some((name, lines)) = rx.recv().await {
+                  println!("{name}: {lines}");
+                  total += lines;
+              }
+              println!("total {total}");
+          };
+
+          trpl::join!(big, small, report);
+      });
+  }
+require:
+  - pattern: 'async fn count_lines\(name: &str, lines: u32\) -> \(String, u32\) \{\s*trpl::sleep\(Duration::from_millis\(u64::from\(lines\) \* 10\)\)\.await;\s*\(name\.to_string\(\), lines\)\s*\}'
+    message:
+      ko: "`count_lines`는 그대로 둡니다."
+      en: "Leave `count_lines` as it is."
+  - pattern: 'let report = async \{\s*let mut total = 0;\s*while let Some\(\(name, lines\)\) = rx\.recv\(\)\.await \{\s*println!\("\{name\}: \{lines\}"\);\s*total \+= lines;\s*\}\s*println!\("total \{total\}"\);\s*\};'
+    message:
+      ko: "`report` block은 그대로 둡니다."
+      en: "Leave the `report` block as it is."
+  - pattern: 'trpl::join!\(big, small, report\);'
+    message:
+      ko: "`trpl::join!(big, small, report);`는 그대로 둡니다."
+      en: "Leave `trpl::join!(big, small, report);` as it is."
+  - pattern: 'send\(count_lines\("big\.log", 12\)\.await\)[\s\S]*send\(count_lines\("small\.log", 3\)\.await\)'
+    message:
+      ko: "두 파일의 결과는 `count_lines`를 불러 channel로 보냅니다."
+      en: "Send the results of both files through the channel by calling `count_lines`."
+forbid:
+  - pattern: '\bbreak\b|\breturn\b|process::exit'
+    message:
+      ko: "loop를 끊거나 프로그램을 강제로 끝내지 않습니다. 모든 `Sender`가 drop되면 loop는 스스로 끝납니다."
+      en: "Do not cut the loop or force the program to end. The loop ends by itself once every `Sender` is dropped."
+explain:
+  ko: |-
+    ```rust
+    let big = async move {
+        tx.send(count_lines("big.log", 12).await).unwrap();
+    };
+    ```
+
+    `big`에 `move`를 붙입니다. 한 단어입니다.
+
+    `report`의 loop는 `rx.recv().await`이 `None`을 줄 때 끝나고, `None`은 **모든 `Sender`가 drop되었을 때** 나옵니다. 이 프로그램의 `Sender`는 둘입니다. 하나씩 따라갑니다.
+
+    | `Sender` | 누구 것인가 | 언제 drop되는가 |
+    |---|---|---|
+    | `tx_small` | `small` (`async move`가 가져갔다) | `small`이 끝나는 30ms |
+    | `tx` (처음 코드) | **바깥 block.** `big`은 빌리기만 한다 | 바깥 block이 끝날 때. 오지 않는다 |
+    | `tx` (고친 코드) | `big` | `big`이 끝나는 120ms |
+
+    처음 코드에서 `big`은 120ms에 할 일을 마쳤지만 `tx`는 바깥 block에 남아 있었습니다. `report`는 `tx`가 사라지기를 기다리고, `tx`는 바깥 block이 끝나야 사라지고, 바깥 block은 `join!`이 돌아와야 끝나고, `join!`은 `report`를 기다립니다. 고리가 닫혀 있습니다.
+
+    **`small`이 맞게 쓰여 있어서 더 찾기 어렵습니다.** 두 block이 거의 같은 모양인데 한쪽에만 `move`가 있습니다. clone을 만든 쪽은 잘 넘기고 **원본**을 흘린 것입니다. 16.2의 "clone은 thread에 넘기고 원본은 손에 쥔 채"와 같은 실수입니다.
+
+    `move` 없이 고칠 수도 있습니다.
+
+    ```rust
+    let big = async {
+        tx.send(count_lines("big.log", 12).await).unwrap();
+        drop(tx);
+    };
+    ```
+
+    `drop(tx)`는 `tx`를 값으로 쓰므로 block이 `tx`를 가져갑니다. 결과는 같습니다. 다만 읽는 사람은 `drop` 줄을 보고서야 이 block이 `tx`의 주인임을 압니다. `async move`는 첫 줄에서 알려 줍니다.
+
+    통하지 않는 방법도 있습니다.
+
+    | 시도 | 결과 |
+    |---|---|
+    | `join!` 앞에 `drop(tx);` | 컴파일 에러(`E0505`). `big`이 `tx`를 빌리고 있는 동안 옮길 수 없다 |
+    | `join!` 뒤에 `drop(tx);` | 소용없다. `join!`이 돌아오지 않으므로 그 줄에 닿지 않는다 |
+    | `report`에서 두 개만 받고 끝내기 | 오늘은 동작한다. 파일이 셋이 되는 날 하나를 조용히 빠뜨린다 |
+
+    첫 줄이 눈여겨볼 만합니다. 컴파일러는 "빌린 동안 옮기지 못한다"는 잡지만, "아무도 drop하지 않아서 영원히 기다린다"는 잡지 못합니다. 앞의 것은 소유권 규칙이고, 뒤의 것은 프로그램의 논리이기 때문입니다.
+
+    **리뷰에서 찾는 방법.** channel을 받는 loop가 보이면 `Sender`의 개수를 셉니다. `channel()`이 하나를 만들고 `clone()`마다 하나가 늡니다. 그 하나하나가 **끝이 있는** block이나 task로 옮겨졌는지 확인합니다. `async` 뒤에 `move`가 없는 보내는 block이 있으면 거기서 멈춥니다.
+  en: |-
+    ```rust
+    let big = async move {
+        tx.send(count_lines("big.log", 12).await).unwrap();
+    };
+    ```
+
+    Add `move` to `big`. One word.
+
+    The loop of `report` ends when `rx.recv().await` gives `None`, and `None` comes **once every `Sender` has been dropped.** This program has two `Sender`s. Follow them one at a time.
+
+    | `Sender` | Whose it is | When it is dropped |
+    |---|---|---|
+    | `tx_small` | `small` (taken by `async move`) | At 30 ms, when `small` ends |
+    | `tx` (the first code) | **The outer block.** `big` only borrows it | When the outer block ends, which never comes |
+    | `tx` (the fixed code) | `big` | At 120 ms, when `big` ends |
+
+    In the first code `big` finished its work at 120 ms, and `tx` stayed behind in the outer block. `report` waits for `tx` to go, `tx` goes when the outer block ends, the outer block ends when `join!` returns, and `join!` waits for `report`. The ring is closed.
+
+    **It is harder to find because `small` is written correctly.** The two blocks look nearly the same, and only one has `move`. The clone was handed over properly and the **original** was left behind. It is the same mistake as in 16.2: "hand the clone to a thread and keep the original in hand".
+
+    It can also be fixed without `move`.
+
+    ```rust
+    let big = async {
+        tx.send(count_lines("big.log", 12).await).unwrap();
+        drop(tx);
+    };
+    ```
+
+    `drop(tx)` uses `tx` by value, so the block takes `tx`. The result is the same. But a reader learns that this block owns `tx` only at the `drop` line. `async move` says so on the first line.
+
+    Some attempts do not work.
+
+    | Attempt | Result |
+    |---|---|
+    | `drop(tx);` before `join!` | A compile error (`E0505`). `tx` cannot be moved while `big` borrows it |
+    | `drop(tx);` after `join!` | No use. `join!` does not return, so that line is never reached |
+    | Ending `report` after two messages | Works today. On the day there are three files it silently leaves one out |
+
+    The first row is worth a second look. The compiler catches "cannot move while borrowed", and it does not catch "nobody drops it, so the wait never ends". The first is an ownership rule. The second is the logic of the program.
+
+    **How to find this in a review.** At a loop that receives from a channel, count the `Sender`s. `channel()` makes one and each `clone()` adds one. Check that every one of them has been moved into a block or task **that ends.** A sending block with no `move` after `async` is where to stop.

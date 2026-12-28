@@ -1,0 +1,104 @@
+id: achan-trace-two-blocks
+kind: trace
+title:
+  ko: 보내는 block과 받는 block
+  en: A sending block and a receiving block
+prompt:
+  ko: |-
+    warm-up의 코드를 두 async block으로 나누고 `trpl::join`으로 묶었습니다. `sender`는 `async move`입니다. `receiver`는 받을 때마다, 그리고 loop가 끝났을 때 흐른 시간을 100ms 단위로 내려서 출력합니다. 출력을 예측하세요.
+  en: |-
+    The warm-up code has been split into two async blocks joined with `trpl::join`. `sender` is an `async move`. `receiver` prints the time elapsed, rounded down to 100 ms, with each word it receives and once more when its loop ends. Predict the output.
+code: |
+  use std::time::{Duration, Instant};
+
+  fn main() {
+      trpl::block_on(async {
+          let started = Instant::now();
+          let (tx, mut rx) = trpl::channel();
+
+          let sender = async move {
+              for word in ["one", "two", "three"] {
+                  tx.send(word).unwrap();
+                  trpl::sleep(Duration::from_millis(100)).await;
+              }
+          };
+
+          let receiver = async {
+              while let Some(word) = rx.recv().await {
+                  println!("{word} at {}ms", started.elapsed().as_millis() / 100 * 100);
+              }
+              println!("closed at {}ms", started.elapsed().as_millis() / 100 * 100);
+          };
+
+          trpl::join(sender, receiver).await;
+      });
+  }
+expect:
+  stdout: |
+    one at 0ms
+    two at 100ms
+    three at 200ms
+    closed at 300ms
+explain:
+  ko: |-
+    ```text
+    one at 0ms
+    two at 100ms
+    three at 200ms
+    closed at 300ms
+    ```
+
+    이번에는 보낸 시각에 곧바로 받습니다.
+
+    | 시각 | `sender` | `receiver` |
+    |---|---|---|
+    | 0ms | `one`을 보낸다. 11번 줄에서 멈춘다 | `one`을 받아 출력한다. 16번 줄의 `recv().await`에서 멈춘다 |
+    | 100ms | `two`를 보낸다. 멈춘다 | 깨어나서 `two`를 출력한다. 다시 멈춘다 |
+    | 200ms | `three`를 보낸다. 멈춘다 | `three`를 출력한다. 다시 멈춘다 |
+    | 300ms | loop가 끝나고 block이 끝난다. **`tx`가 drop된다** | `recv()`가 `None`을 돌려준다. `closed at 300ms` |
+
+    warm-up과 달라진 것은 구조뿐입니다. 보내기와 받기가 **서로 다른 future**가 되었고, `join`이 둘을 번갈아 실행합니다. `sender`가 11번 줄에서 멈추면 `receiver`가 실행되고, `receiver`가 16번 줄에서 멈추면 다음에 깨울 것이 생길 때까지 둘 다 기다립니다.
+
+    `rx.recv().await`이 "깨어나는" 것은 메시지가 들어왔을 때입니다. `tx.send`가 받는 쪽을 깨우도록 runtime에 알립니다. 받는 쪽은 그동안 CPU를 쓰지 않습니다. 16.2의 `rx.recv()`는 thread 하나를 통째로 멈춰 세웠지만, 여기서는 thread가 그 사이에 `sender`를 실행합니다.
+
+    **`closed at 300ms`가 나온 것은 8번 줄의 `move` 덕분입니다.**
+
+    | `sender` | `tx`의 소유자 | `tx`가 drop되는 때 |
+    |---|---|---|
+    | `async move { ... }` | `sender` future | `sender`가 끝날 때: 300ms |
+    | `async { ... }` | 바깥 async block | 바깥 block이 끝날 때 |
+
+    `async move`는 `tx`를 future 안으로 가져갑니다. loop가 끝나 `sender`가 완료되면 그 안의 `tx`도 함께 사라지고, `Sender`가 하나도 남지 않으므로 channel이 닫힙니다. `move`를 빼면 `sender`는 `tx`를 빌릴 뿐이고, 300ms에 `sender`가 끝나도 `tx`는 살아 있습니다. 다음 문제가 그 코드입니다.
+
+    `receiver`에는 `move`가 없어도 됩니다. `rx`와 `started`를 빌려 쓰고, `join`이 끝나면 돌려줍니다. 17.2에서 본 대로 `join`에 넘기는 future는 지역 변수를 빌릴 수 있습니다. `move`를 붙이는 기준은 "빌릴 수 없어서"가 아닙니다. **이 block이 끝날 때 이 값도 사라져야 하기 때문입니다.**
+  en: |-
+    ```text
+    one at 0ms
+    two at 100ms
+    three at 200ms
+    closed at 300ms
+    ```
+
+    This time each word is received at the moment it is sent.
+
+    | Time | `sender` | `receiver` |
+    |---|---|---|
+    | 0 ms | Sends `one`. Pauses on line 11 | Receives `one` and prints it. Pauses at `recv().await` on line 16 |
+    | 100 ms | Sends `two`. Pauses | Wakes and prints `two`. Pauses again |
+    | 200 ms | Sends `three`. Pauses | Prints `three`. Pauses again |
+    | 300 ms | The loop ends and so does the block. **`tx` is dropped** | `recv()` returns `None`. `closed at 300ms` |
+
+    Only the structure changed from the warm-up. Sending and receiving became **different futures**, and `join` runs the two in turn. When `sender` pauses on line 11, `receiver` runs. When `receiver` pauses on line 16, both wait until there is something to wake.
+
+    `rx.recv().await` "wakes" when a message arrives: `tx.send` tells the runtime to wake the receiving side. The receiving side uses no CPU meanwhile. `rx.recv()` in 16.2 stopped a whole thread. Here the thread runs `sender` in the meantime.
+
+    **`closed at 300ms` appears thanks to the `move` on line 8.**
+
+    | `sender` | Owner of `tx` | `tx` is dropped when |
+    |---|---|---|
+    | `async move { ... }` | The `sender` future | `sender` is done: 300 ms |
+    | `async { ... }` | The outer async block | The outer block ends |
+
+    `async move` takes `tx` into the future. When the loop is over and `sender` completes, the `tx` inside it goes too, no `Sender` is left, and the channel closes. Without `move`, `sender` only borrows `tx`, and `tx` is still alive after `sender` ends at 300 ms. The next problem is that code.
+
+    `receiver` needs no `move`. It borrows `rx` and `started` and gives them back when `join` is done. As 17.2 showed, a future handed to `join` can borrow local variables. The reason to write `move` here is not "it cannot borrow" but **"when this block ends, this value has to go too".**

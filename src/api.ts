@@ -46,8 +46,8 @@ export const api = {
   reasonFeedback: (id: string, locale: Locale) =>
     request<{ state: ProblemState }>('POST', `/problems/${id}/reason-feedback`, { locale }),
   reset: (id: string) => request<{ ok: true }>('POST', `/problems/${id}/reset`, {}),
-  run: (code: string, test = false, command?: RunRequest['command']) =>
-    request<RustRun>('POST', '/run', { code, test, command }),
+  run: (problem: string, code: string, test = false, command?: RunRequest['command']) =>
+    request<RustRun>('POST', '/run', { problem, code, test, command }),
   repoFile: (repo: string, path: string, problemId: string) =>
     request<RepoFile>(
       'GET',

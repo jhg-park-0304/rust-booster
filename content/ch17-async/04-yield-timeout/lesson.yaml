@@ -1,0 +1,15 @@
+id: ch17-yield-timeout
+title:
+  ko: 제어권 넘기기와 timeout 만들기
+  en: Yielding control, and building a timeout
+book:
+  section: "17.3"
+  url: https://doc.rust-lang.org/book/ch17-03-more-futures.html
+probes:
+  - yield-probe-no-await-point
+problems:
+  - yield-trace-yield-now
+  - yield-trace-timeout-either
+  - yield-compile-timeout-returns-future
+  - yield-cli-timeout-never-fires
+  - yield-fix-heartbeat-starved

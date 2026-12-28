@@ -1,0 +1,93 @@
+id: task-compile-join-borrows
+kind: compile
+title:
+  ko: 지역 변수를 쓰는 future 둘
+  en: Two futures that use a local variable
+prompt:
+  ko: |-
+    앞 문제와 같은 `name`입니다. 이번에는 task를 만들지 않고, `name`을 읽는 async block 두 개를 `trpl::join`에 넘깁니다. 어느 block에도 `move`가 없고, 12번 줄은 `join` 뒤에 `name`을 다시 씁니다. 이 코드는 컴파일될까요?
+  en: |-
+    The same `name` as in the previous problem. This time no task is made: two async blocks that read `name` are handed to `trpl::join`. Neither block has `move`, and line 12 uses `name` again after the `join`. Does this code compile?
+code: |
+  fn main() {
+      trpl::block_on(async {
+          let name = String::from("report");
+
+          let writer = async {
+              println!("writing {name}");
+              name.len()
+          };
+          let checker = async { name.starts_with("re") };
+
+          let (len, ok) = trpl::join(writer, checker).await;
+          println!("{name} {len} {ok}");
+      });
+  }
+expect:
+  compiles: true
+  stdout: |
+    writing report
+    report 6 true
+explain:
+  ko: |-
+    컴파일됩니다.
+
+    ```text
+    writing report
+    report 6 true
+    ```
+
+    두 async block이 `name`을 **빌렸고**, `join` 뒤에도 `name`은 바깥 block의 것입니다.
+
+    | | `trpl::spawn_task(fut)` | `trpl::join(a, b)` |
+    |---|---|---|
+    | future에 대한 요구 | `'static`, `Send` | 없다 |
+    | 지역 변수를 빌린 future | `E0373` | 된다 |
+    | 이유 | task는 따로 돌고, 언제 끝날지 타입에 없다 | future들이 **지금 task 안에** 있고, `.await`이 끝날 때까지 다 쓴다 |
+
+    `join(writer, checker)`가 돌려준 future는 `writer`와 `checker`를 자기 안에 담고 있습니다. 11번 줄의 `.await`은 그 future를 끝까지 실행하고 버립니다. 두 block이 `name`을 빌린 기간은 11번 줄 안에서 끝나므로, 컴파일러는 보통의 borrow 규칙만으로 안전하다는 것을 확인할 수 있습니다. 12번 줄에서 `name`을 다시 쓰는 데도 아무 문제가 없습니다.
+
+    16.1에서 `thread::scope`가 한 일과 같습니다. scope 안의 thread는 scope가 끝나기 전에 반드시 끝나므로 지역 변수를 빌릴 수 있었습니다. `join`은 구조가 그것을 보장합니다.
+
+    두 block이 **읽기만** 한다는 점도 봐 두세요. `&name` 두 개는 함께 있을 수 있습니다. 한 block이 `name.push_str("!")`처럼 바꾸려고 하면 `&mut name`과 `&name`이 함께 있게 되어 `E0502`가 납니다. `join`이 한 번에 하나씩만 실행한다는 것을 컴파일러가 알아주지는 않습니다. borrow 규칙은 "두 future가 동시에 살아 있다"만 봅니다.
+
+    **고르는 기준**
+
+    | 상황 | 고를 것 |
+    |---|---|
+    | 몇 가지 일을 함께 진행시키고, 모두 끝나면 다음으로 간다 | `join`. 빌릴 수 있고, 순서가 정해져 있고, `Arc`가 필요 없다 |
+    | 지금 하던 일과 상관없이 계속 돌아야 하는 일 | `spawn_task`. 요청을 처리하는 동안 뒤에서 도는 정리 작업 등 |
+    | 일이 CPU를 오래 쓴다 | `spawn_task`로 다른 thread에 실어야 진짜 동시에 돈다. 아니면 thread(17.6) |
+
+    리뷰에서 `Arc::new(...)`와 `clone()`이 잔뜩 붙은 `spawn_task` 여러 개 뒤에 곧바로 모든 handle을 기다리는 코드를 보면, `join`으로 바꿀 수 있는지 생각해 볼 만합니다. 소유권을 나눠 줄 필요가 사라집니다.
+  en: |-
+    It compiles.
+
+    ```text
+    writing report
+    report 6 true
+    ```
+
+    The two async blocks **borrowed** `name`, and after the `join` `name` still belongs to the outer block.
+
+    | | `trpl::spawn_task(fut)` | `trpl::join(a, b)` |
+    |---|---|---|
+    | Required of the future | `'static`, `Send` | Nothing |
+    | A future that borrows a local | `E0373` | Fine |
+    | Why | A task runs apart, and its types do not say when it ends | The futures are **inside the current task** and are used up by the time `.await` is done |
+
+    The future that `join(writer, checker)` returns holds `writer` and `checker` inside it. The `.await` on line 11 runs that future to the end and drops it. The time for which the two blocks borrow `name` ends within line 11, so the compiler can confirm safety with the ordinary borrow rules alone. Using `name` again on line 12 is no problem.
+
+    This is what `thread::scope` did in 16.1. Threads inside a scope are sure to end before the scope does, so they could borrow local variables. With `join`, the structure guarantees it.
+
+    Note also that the two blocks **only read.** Two `&name` can exist together. If one block tried to change it, as in `name.push_str("!")`, a `&mut name` and a `&name` would exist together and the result would be `E0502`. The compiler does not take into account that `join` runs one thing at a time. The borrow rules only see "two futures are alive at once".
+
+    **How to choose**
+
+    | Situation | Choose |
+    |---|---|
+    | Make a few things progress together and move on when all are done | `join`. It can borrow, its order is fixed, and it needs no `Arc` |
+    | Work that has to keep running whatever the current code does | `spawn_task`. Cleanup running behind while a request is handled, for instance |
+    | Work that uses the CPU for long | `spawn_task`, to put it on another thread so it truly runs at once. Or a thread (17.6) |
+
+    When a review shows several `spawn_task`s wrapped in `Arc::new(...)` and `clone()`, with every handle awaited right after, it is worth asking whether `join` would do. The need to hand out ownership goes away.

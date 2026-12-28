@@ -8,6 +8,8 @@ import { Terminal } from '../components/Terminal.tsx';
 import { useApp } from '../state.tsx';
 
 interface Props {
+  /** The problem this code comes from. */
+  problem: string;
   code: string;
   test?: boolean;
   /** Set for a command line program: the words and variables it is started with. */
@@ -15,7 +17,7 @@ interface Props {
 }
 
 /** Lets the learner change the code and see what rustc really does with it. */
-export function Sandbox({ code: initial, test = false, command }: Props) {
+export function Sandbox({ problem, code: initial, test = false, command }: Props) {
   const { t } = useApp();
   const [code, setCode] = useState(initial);
   const [args, setArgs] = useState(command?.args.map(shellWord).join(' ') ?? '');
@@ -31,7 +33,7 @@ export function Sandbox({ code: initial, test = false, command }: Props) {
     setError(null);
     try {
       // No shell runs this. Quotes are read here so that an argument can hold spaces.
-      setRun(await api.run(code, test, command && { args: splitWords(args), env: command.env, release }));
+      setRun(await api.run(problem, code, test, command && { args: splitWords(args), env: command.env, release }));
     } catch (err) {
       const message = (err as Error).message;
       setError(message === 'offline' ? t('offline') : message);

@@ -463,6 +463,8 @@ export interface RunRequest {
   test?: boolean;
   /** Start the program as `cargo run -- <args>` does, with these variables set. */
   command?: { args: string[]; env: Record<string, string>; release?: boolean };
+  /** The problem the code started from. The run can use the crates that problem can. */
+  problem?: string;
 }
 
 /** A clickable name in a repository file. `to` is missing for names defined outside the snapshot. */

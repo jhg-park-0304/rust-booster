@@ -1,0 +1,140 @@
+id: mix-compile-spawn-not-send
+kind: compile
+title:
+  ko: task 안의 Rc
+  en: An Rc inside a task
+prompt:
+  ko: |-
+    task 안에서 `Rc<String>`을 하나 만들고, 잠깐 기다린 뒤 출력합니다. `Rc`는 task 밖으로 나가지 않고, clone도 하지 않습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    Inside a task an `Rc<String>` is made and, after a short wait, printed. The `Rc` does not leave the task and is not cloned. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::rc::Rc;
+  use std::time::Duration;
+
+  fn main() {
+      trpl::block_on(async {
+          let handle = trpl::spawn_task(async {
+              let label = Rc::new(String::from("job"));
+              trpl::sleep(Duration::from_millis(10)).await;
+              println!("{label} done");
+          });
+
+          handle.await.unwrap();
+      });
+  }
+expect:
+  compiles: false
+  error: no-code
+  line: 6
+explain:
+  ko: |-
+    컴파일되지 않습니다. rustc는 6번 줄의 `spawn_task` 호출을 가리킵니다. 이 에러에는 `E0277` 같은 번호가 없습니다.
+
+    ```text
+    error: future cannot be sent between threads safely
+    ```
+
+    ```text
+     6 |           let handle = trpl::spawn_task(async {
+       |  ______________________^
+    ...
+    10 | |         });
+       | |__________^ future created by async block is not `Send`
+       |
+       = help: within `{async block@...}`, the trait `Send` is not implemented for `Rc<String>`
+    note: future is not `Send` as this value is used across an await
+       |
+     7 |             let label = Rc::new(String::from("job"));
+       |                 ----- has type `Rc<String>` which is not `Send`
+     8 |             trpl::sleep(Duration::from_millis(10)).await;
+       |                                                    ^^^^^ await occurs here, with `label` maybe used later
+    ```
+
+    `Rc`는 task 안에서 만들어져 task 안에서만 쓰입니다. 다른 thread와 공유하지 않습니다. 그런데도 막힙니다.
+
+    **옮겨지는 것이 `Rc`가 아니라 future 전체이기 때문입니다.**
+
+    | 사실 | 결과 |
+    |---|---|
+    | runtime은 thread 여러 개로 task를 돌린다 | task는 `.await`에서 멈췄다가 **다른 thread에서** 이어질 수 있다 |
+    | 그래서 `spawn_task`는 `F: Future + Send + 'static`을 요구한다 | task의 future는 thread 사이로 옮길 수 있어야 한다 |
+    | future는 `.await`에서 멈춘 동안 살아 있는 지역 변수를 품는다 | 8번 줄에서 멈춘 future 안에는 `label`이 들어 있다 |
+    | `Rc<String>`은 `Send`가 아니다 (16.4) | 그것을 품은 future도 `Send`가 아니다 |
+
+    8번 줄에서 멈춘 task를 다른 worker thread가 이어받으면, `Rc`가 만들어진 thread와 다른 thread에서 쓰이고 drop됩니다. 이 코드에서는 `Rc`의 복사본이 다른 곳에 없으므로 실제로 위험하지는 않습니다. 그러나 컴파일러는 타입으로 판단합니다. `Rc`는 참조 횟수를 thread-safe하지 않게 세는 타입이고, 그런 타입은 thread를 건너지 못합니다.
+
+    note의 마지막 줄이 조건을 정확히 말합니다. `await occurs here, with label maybe used later`. **문제는 `Rc`가 `.await`을 건너 살아 있다는 것입니다.**
+
+    | 고치는 방법 | 코드 | 이유 |
+    |---|---|---|
+    | `Arc`로 바꾼다 | `let label = Arc::new(String::from("job"));` | `Arc<String>`은 `Send`다 |
+    | `.await` 전에 놓는다 | `Rc`를 쓰는 부분을 `{ }`로 감싸 `.await`보다 앞에서 끝낸다 | 멈춘 future 안에 `Rc`가 없다 |
+    | task로 만들지 않는다 | `trpl::join(..)`으로 묶는다 | 한 task 안에 머무는 future는 `Send`일 필요가 없다 |
+
+    이 에러를 실제 코드에서 가장 자주 만나는 모양은 `Rc`가 아닙니다. **`std::sync::MutexGuard`입니다.**
+
+    ```rust
+    let mut guard = shared.lock().unwrap();
+    save(&guard).await;               // guard를 쥔 채 await
+    *guard += 1;
+    ```
+
+    `MutexGuard`도 `Send`가 아니어서 같은 에러가 납니다. 이 경우에는 에러가 고마운 일입니다. lock을 쥔 채 `.await`에서 멈추면, 그 lock을 기다리는 다른 task가 worker thread를 붙든 채 서 있게 됩니다. `.await` 전에 guard를 놓도록 고칩니다.
+
+    **리뷰에서 찾는 방법.** `future cannot be sent between threads safely`를 보면 note의 두 줄을 읽습니다. "어떤 값이(`has type ... which is not Send`)", "어느 `.await`을 건너는가(`await occurs here`)". 그 값을 그 `.await`보다 앞에서 놓을 수 있는지를 먼저 봅니다.
+  en: |-
+    It does not compile. rustc points at the call to `spawn_task` on line 6. This error has no number such as `E0277`.
+
+    ```text
+    error: future cannot be sent between threads safely
+    ```
+
+    ```text
+     6 |           let handle = trpl::spawn_task(async {
+       |  ______________________^
+    ...
+    10 | |         });
+       | |__________^ future created by async block is not `Send`
+       |
+       = help: within `{async block@...}`, the trait `Send` is not implemented for `Rc<String>`
+    note: future is not `Send` as this value is used across an await
+       |
+     7 |             let label = Rc::new(String::from("job"));
+       |                 ----- has type `Rc<String>` which is not `Send`
+     8 |             trpl::sleep(Duration::from_millis(10)).await;
+       |                                                    ^^^^^ await occurs here, with `label` maybe used later
+    ```
+
+    The `Rc` is made inside the task and used only inside the task. It is not shared with another thread. It is refused all the same.
+
+    **What is moved is not the `Rc`. It is the whole future.**
+
+    | Fact | Consequence |
+    |---|---|
+    | The runtime runs tasks on several threads | A task can pause at an `.await` and carry on **on another thread** |
+    | So `spawn_task` requires `F: Future + Send + 'static` | The future of a task has to be movable between threads |
+    | While paused at an `.await`, a future holds the local variables still alive | The future paused on line 8 has `label` inside it |
+    | `Rc<String>` is not `Send` (16.4) | The future holding it is not `Send` either |
+
+    If another worker thread takes over the task paused on line 8, the `Rc` is used and dropped on a thread other than the one it was made on. In this code no copy of the `Rc` exists elsewhere, so there is no real danger. But the compiler judges by types. `Rc` is a type that counts references in a way that is not thread-safe, and such a type does not cross threads.
+
+    The last line of the note states the condition exactly: `await occurs here, with label maybe used later`. **The trouble is that the `Rc` lives across an `.await`.**
+
+    | Fix | Code | Why |
+    |---|---|---|
+    | Change it to `Arc` | `let label = Arc::new(String::from("job"));` | `Arc<String>` is `Send` |
+    | Let it go before the `.await` | Wrap the part that uses the `Rc` in `{ }` so that it ends before the `.await` | The paused future has no `Rc` in it |
+    | Do not make it a task | Bundle with `trpl::join(..)` | A future that stays inside one task need not be `Send` |
+
+    The shape in which this error is met most often in real code is not `Rc`. It is **`std::sync::MutexGuard`.**
+
+    ```rust
+    let mut guard = shared.lock().unwrap();
+    save(&guard).await;               // awaiting with the guard held
+    *guard += 1;
+    ```
+
+    `MutexGuard` is not `Send` either, so the same error comes. In this case the error is a favour. Pausing at an `.await` with a lock held leaves every other task waiting for that lock standing there, holding its worker thread. Fix it so that the guard is let go before the `.await`.
+
+    **How to find this in a review.** At `future cannot be sent between threads safely`, read two lines of the note: "which value (`has type ... which is not Send`)" and "across which `.await` (`await occurs here`)". Look first at whether that value can be let go before that `.await`.

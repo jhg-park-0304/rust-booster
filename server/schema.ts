@@ -2,11 +2,21 @@
 // expect rustc to do (`expect`); scripts/verify-content.ts then proves it.
 
 import { z } from 'zod';
+import { CRATE_NAMES } from './crates.ts';
 
 export const L10n = z.strictObject({ ko: z.string().min(1), en: z.string().min(1) });
 export type L10n = z.infer<typeof L10n>;
 
 const id = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'lowercase letters, digits and dashes');
+
+/** The value of `error` for an error that rustc gives no code. */
+export const NO_ERROR_CODE = 'no-code';
+
+/**
+ * A rustc error code, e.g. E0382. A few errors have none, such as "future
+ * cannot be sent between threads safely": those are written `no-code`.
+ */
+const ErrorCode = z.string().regex(/^(E\d{4}|no-code)$/);
 
 const Rubric = z
   .array(z.strictObject({ id, point: L10n, core: z.boolean().default(true) }))
@@ -119,7 +129,7 @@ const Compile = z.strictObject({
   expect: z.strictObject({
     compiles: z.boolean(),
     /** rustc error code, e.g. E0382. Required when `compiles` is false. */
-    error: z.string().regex(/^E\d{4}$/).optional(),
+    error: ErrorCode.optional(),
     /** Line of rustc's primary span. Required when `compiles` is false. */
     line: z.number().int().positive().optional(),
     /** File of rustc's primary span. Required with `files` when `compiles` is false. */
@@ -163,7 +173,7 @@ const Fix = z.strictObject({
    * where a starter with neither builds clean and gets at least one run wrong.
    */
   starter: z.strictObject({
-    error: z.string().regex(/^E\d{4}$/).optional(),
+    error: ErrorCode.optional(),
     fails: z.array(z.string().min(1)).min(1).optional(),
   }),
   /** Required unless `test` or `runs` is set. */
@@ -340,6 +350,8 @@ export const ChapterDef = z.strictObject({
   number: z.number().int().positive(),
   title: L10n,
   summary: L10n,
+  /** Crates the code of this chapter can `use` besides std. They are built from content/crates. */
+  crates: z.array(z.enum(CRATE_NAMES)).default([]),
   lessons: z.array(z.string()).min(1),
 });
 export type ChapterDef = z.infer<typeof ChapterDef>;

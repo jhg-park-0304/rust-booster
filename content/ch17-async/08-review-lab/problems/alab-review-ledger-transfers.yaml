@@ -1,0 +1,373 @@
+id: alab-review-ledger-transfers
+kind: review
+title:
+  ko: 이체 묶음을 처리하는 Ledger
+  en: A Ledger that runs batches of transfers
+prompt:
+  ko: |-
+    AI가 작성한 코드입니다. 경고 없이 컴파일되고, 기존 테스트인 아래 `main`의 출력도 기대한 값과 같습니다. 요구사항은 다음과 같습니다.
+
+    - 계좌 사이의 이체를 처리하는 `Ledger`다. `run_batch`가 이체 묶음을 받아 처리하고, 성공한 수를 돌려준다.
+    - **돈은 생기거나 사라지면 안 된다.** 이체가 끝나든, 은행이 거절하든, 은행이 제때 답하지 않든 모든 계좌의 합은 그대로여야 한다.
+    - `confirm`은 은행을 부른다. 운영에서는 약 200ms가 걸리고 가끔 몇 초씩 걸린다. 은행의 답은 `LIMIT`까지만 기다린다.
+    - 한 묶음 안의 이체는 서로 독립이다. 어느 이체도 같은 묶음의 다른 이체가 넣어 준 돈을 필요로 하지 않는다. **묶음을 처리하는 시간은 가장 느린 이체 하나만큼이어야 한다.**
+    - 어떤 경우에도 멈춰 버리면 안 된다.
+
+    리뷰 코멘트를 작성하세요. 문제마다 어느 줄인지, 왜 문제인지, 어떻게 고칠지를 씁니다.
+  en: |-
+    An AI wrote this code. It compiles with no warnings, and the output of the existing test, the `main` below, is what was expected. The requirements are:
+
+    - It is a `Ledger` that handles transfers between accounts. `run_batch` takes a batch of transfers, runs them, and returns how many went through.
+    - **Money must not appear or vanish.** Whether a transfer goes through, the bank refuses, or the bank does not answer in time, the sum over all accounts has to stay the same.
+    - `confirm` calls the bank. In production it takes about 200 ms, and now and then several seconds. The bank's answer is waited for up to `LIMIT` only.
+    - The transfers in one batch are independent. No transfer needs money put in by another transfer of the same batch. **Running a batch must take as long as its slowest transfer.**
+    - It must never get stuck, whatever happens.
+
+    Write your review comments. For each problem say which line, why it is a problem, and how to fix it.
+code: |
+  use std::collections::HashMap;
+  use std::pin::Pin;
+  use std::sync::Mutex;
+  use std::time::Duration;
+  use tokio::time::{sleep, timeout};
+
+  const LIMIT: Duration = Duration::from_millis(100);
+
+  struct Ledger {
+      balances: Mutex<HashMap<String, i64>>,
+      history: Mutex<Vec<String>>,
+  }
+
+  /// Asks the bank. About 200 ms in production, now and then much longer. Refuses amounts over 1000.
+  async fn confirm(to: &str, amount: i64) -> bool {
+      let wait = if to == "offshore" { 300 } else { 2 };
+      sleep(Duration::from_millis(wait)).await;
+      amount <= 1000
+  }
+
+  /// Mails the receipt. About 50 ms in production.
+  fn mail_receipt(_line: String) -> Pin<Box<dyn Future<Output = ()>>> {
+      Box::pin(async { sleep(Duration::from_millis(1)).await })
+  }
+
+  impl Ledger {
+      fn new(accounts: &[(&str, i64)]) -> Ledger {
+          let balances = accounts.iter().map(|(name, amount)| (name.to_string(), *amount)).collect();
+          Ledger { balances: Mutex::new(balances), history: Mutex::new(Vec::new()) }
+      }
+
+      fn total(&self) -> i64 {
+          self.balances.lock().unwrap().values().sum()
+      }
+
+      /// Takes `amount` out of `from`, asks the bank, and puts it into `to`. Puts it back if the bank refuses.
+      async fn transfer(&self, from: &str, to: &str, amount: i64) -> bool {
+          {
+              let mut balances = self.balances.lock().unwrap();
+              match balances.get_mut(from) {
+                  Some(left) if *left >= amount => *left -= amount,
+                  _ => return false,
+              }
+          }
+          let confirmed = confirm(to, amount).await;
+          let target = if confirmed { to } else { from };
+          *self.balances.lock().unwrap().entry(target.to_string()).or_insert(0) += amount;
+          if confirmed {
+              let line = format!("{from} -> {to}: {amount}");
+              let mut history = self.history.lock().unwrap();
+              history.push(line.clone());
+              mail_receipt(line).await;
+          }
+          confirmed
+      }
+  }
+
+  /// Runs every transfer of the batch, each limited to `LIMIT`. Returns how many went through.
+  async fn run_batch(ledger: &Ledger, batch: &[(&str, &str, i64)]) -> usize {
+      let mut done = 0;
+      for (from, to, amount) in batch {
+          if let Ok(true) = timeout(LIMIT, ledger.transfer(from, to, *amount)).await {
+              done += 1;
+          }
+      }
+      done
+  }
+harness: |
+  #[tokio::main]
+  async fn main() {
+      let ledger = Ledger::new(&[("ann", 5000), ("bob", 500), ("cat", 500)]);
+      let batch = [("ann", "bob", 200), ("bob", "cat", 100), ("ann", "cat", 2000), ("cat", "ann", 50)];
+
+      let done = run_batch(&ledger, &batch).await;
+      println!("{done} of {} done", batch.len());
+      println!("total {}", ledger.total());
+      println!("history {}", ledger.history.lock().unwrap().len());
+  }
+expect:
+  stdout: |
+    3 of 4 done
+    total 6000
+    history 3
+issues:
+  - id: cancelled-between-withdraw-and-deposit
+    severity: major
+    lines: [45, 62]
+    title:
+      ko: "`timeout`이 `transfer`를 은행의 답을 기다리는 `.await`에서 버리면, 빼 둔 돈이 어느 계좌에도 돌아가지 않고 사라진다"
+      en: "When `timeout` drops `transfer` at the `.await` that waits for the bank, the money already taken out goes back to no account and vanishes"
+    detail:
+      ko: |-
+        62번째 줄의 `timeout`은 `transfer`의 future 전체를 감싼다. `LIMIT`이 지나면 `timeout`은 그 future를 drop하고, future는 그때 멈춰 있던 `.await`에서 더 나아가지 않는다. 은행이 느릴 때 그 자리는 45번째 줄의 `confirm(to, amount).await`다. 그 위 41번째 줄은 이미 `from`에서 돈을 뺐고, 돈을 `to`나 `from`에 넣는 47번째 줄은 실행되지 않는다. 뺀 돈은 어느 계좌에도 없다. 요구사항은 은행이 제때 답하지 않아도 모든 계좌의 합이 그대로여야 한다고 한다. 기존 테스트는 `confirm`이 2ms짜리 대역이라 `LIMIT`에 걸리는 이체가 없어서 드러나지 않는다. 같은 `timeout`이 52번째 줄의 `mail_receipt(line).await`에서 걸리면 반대의 일이 생긴다. 돈은 이미 옮겨지고 기록되었는데 `run_batch`는 그 이체를 성공으로 세지 않는다. 제한 시간은 은행의 답을 기다리는 일에만 걸어야 한다. `transfer` 안에서 `timeout(LIMIT, confirm(to, amount)).await`로 쓰고, `Err`를 거절과 같이 다뤄 돈을 `from`에 돌려놓는다. `run_batch`의 `timeout`은 없앤다. 상태를 두 단계로 바꾸는 future는 그 사이의 `.await`에서 버려질 수 있다고 보고 읽는다.
+      en: |-
+        The `timeout` on line 62 wraps the whole future of `transfer`. When `LIMIT` passes, `timeout` drops that future, and the future goes no further than the `.await` it was stopped at. When the bank is slow, that place is `confirm(to, amount).await` on line 45. Line 41 above it has already taken the money out of `from`, and line 47, which puts the money into `to` or `from`, never runs. The money taken out is in no account. The requirements say the sum over all accounts stays the same even when the bank does not answer in time. In the existing test `confirm` is a 2 ms stand-in and no transfer reaches `LIMIT`, so nothing shows. When the same `timeout` fires at `mail_receipt(line).await` on line 52, the opposite happens: the money has been moved and recorded, and `run_batch` does not count that transfer as done. The limit belongs only on the wait for the bank's answer. Write `timeout(LIMIT, confirm(to, amount)).await` inside `transfer`, and treat an `Err` like a refusal, putting the money back into `from`. Remove the `timeout` in `run_batch`. Read a future that changes state in two steps as one that can be dropped at the `.await` between them.
+  - id: batch-runs-one-at-a-time
+    severity: major
+    lines: [61, 62]
+    title:
+      ko: "`run_batch`가 loop 안에서 이체를 하나씩 `.await`해서, 묶음을 처리하는 시간이 모든 이체의 합이 된다"
+      en: "`run_batch` awaits the transfers one by one in a loop, so running a batch takes the sum of all its transfers"
+    detail:
+      ko: |-
+        61번째 줄의 `for`는 62번째 줄에서 이체 하나를 `.await`하고, 그것이 끝나야 다음 이체의 future를 만든다. 은행의 답이 200ms씩 걸리면 이체 8건에 약 1.6초가 걸린다. 요구사항은 한 묶음의 이체가 서로 독립이고, 묶음을 처리하는 시간이 가장 느린 이체 하나만큼이어야 한다고 한다. 기존 테스트는 걸린 시간을 보지 않고, `confirm`이 2ms짜리 대역이라 드러나지 않는다. 이체의 future를 모두 만든 뒤 함께 기다린다. `let transfers = batch.iter().map(|(from, to, amount)| ledger.transfer(from, to, *amount));`로 future들을 만들고 `futures::future::join_all(transfers).await`로 기다리면 대기가 겹쳐 약 0.2초가 된다. 결과 `Vec<bool>`에서 `true`를 센다. 이렇게 고칠 때는 `history`의 guard를 먼저 고쳐야 한다. 그대로 두면 멈춘다.
+      en: |-
+        The `for` on line 61 awaits one transfer on line 62 and creates the future of the next transfer only after that one is done. With the bank's answer taking 200 ms each, 8 transfers take about 1.6 seconds. The requirements say the transfers of one batch are independent, and that running a batch must take as long as its slowest transfer. The existing test does not look at the time taken, and `confirm` is a 2 ms stand-in, so nothing shows. Create all the futures of the transfers first and wait for them together. Make the futures with `let transfers = batch.iter().map(|(from, to, amount)| ledger.transfer(from, to, *amount));` and wait with `futures::future::join_all(transfers).await`, and the waits overlap, coming to about 0.2 seconds. Count the `true`s in the resulting `Vec<bool>`. The guard of `history` has to be fixed before making this change. Left as it is, the program gets stuck.
+  - id: guard-held-across-await
+    severity: major
+    lines: [50, 52]
+    title:
+      ko: "`history`의 guard를 쥔 채 `mail_receipt`를 `.await`해서, 이체 둘이 한 task에서 동시에 진행되면 서로를 기다리며 멈춘다"
+      en: "`mail_receipt` is awaited while holding the guard of `history`, so two transfers under way in one task end up waiting on each other and get stuck"
+    detail:
+      ko: |-
+        50번째 줄이 `history`의 guard를 변수에 담고, 그 guard는 53번째 줄의 block 끝까지 산다. 그 사이 52번째 줄에 `.await`가 있다. 이체 하나가 52번째 줄에서 멈춰 있는 동안 guard는 잠긴 채다. 지금은 `run_batch`가 이체를 하나씩 실행해서 드러나지 않는다. 요구사항대로 이체들을 `join_all`로 함께 실행하면, 같은 task가 두 번째 이체를 poll하고 그 이체가 50번째 줄의 `lock()`에 닿는다. std의 `Mutex`는 thread를 막는다. 첫 번째 이체를 다시 poll해 guard를 놓게 할 thread가 바로 그 막힌 thread이므로 영원히 풀리지 않는다. 실제로 loop만 `join_all`로 바꿔 실행하면 아무것도 출력하지 않고 멈춘다. 요구사항은 묶음이 동시에 처리되어야 하고 어떤 경우에도 멈추면 안 된다고 한다. 컴파일러는 이것을 막지 않는다. std의 `MutexGuard`가 `.await`를 넘는 것은 `tokio::spawn`에 넘길 때만 `Send` 에러가 되고, `join`은 `Send`를 요구하지 않는다. guard를 `.await` 전에 놓는다. `self.history.lock().unwrap().push(line.clone());` 한 문장으로 잠그고, 넣고, 풀고, 그 다음 줄에서 `mail_receipt`를 `.await`한다.
+      en: |-
+        Line 50 puts the guard of `history` in a variable, and that guard lives to the end of the block on line 53. In between, line 52 has an `.await`. While a transfer is stopped at line 52 the guard stays locked. Nothing shows now because `run_batch` runs the transfers one at a time. Once the transfers are run together with `join_all`, as the requirements ask, the same task polls a second transfer and that transfer reaches the `lock()` on line 50. The std `Mutex` blocks the thread. The thread that would poll the first transfer again, so it could let the guard go, is that very blocked thread, so it is never released. Run for real with only the loop changed to `join_all`, the program prints nothing and gets stuck. The requirements say the batch has to run at the same time and that it must never get stuck. The compiler does not stop this. A std `MutexGuard` crossing an `.await` is a `Send` error only when the future is handed to `tokio::spawn`, and `join` does not ask for `Send`. Let the guard go before the `.await`. Lock, push and unlock in the one statement `self.history.lock().unwrap().push(line.clone());`, and await `mail_receipt` on the line after it.
+  - id: boxed-future-where-async-fn-does
+    severity: minor
+    lines: [22, 23]
+    title:
+      ko: "`mail_receipt`는 한 종류의 future만 돌려주므로 `Pin<Box<dyn Future>>` 대신 `async fn`으로 충분하다"
+      en: "`mail_receipt` returns only one kind of future, so an `async fn` does instead of `Pin<Box<dyn Future>>`"
+    detail:
+      ko: |-
+        22번째 줄의 반환 타입은 `Pin<Box<dyn Future<Output = ()>>>`이고, 23번째 줄은 async block 하나를 `Box::pin`에 넣어 돌려준다. 동작은 맞다. 17.5에서 본 대로 `Box<dyn Future>`는 서로 다른 타입의 future를 한 타입으로 다뤄야 할 때 쓴다. 이 함수는 항상 같은 future 하나를 돌려주므로 그럴 이유가 없다. `async fn mail_receipt(line: &str)`로 쓰면 호출마다 heap에 할당할 일이 없고, 줄 내용을 `String`으로 복사해 넘길 필요도 없다. 지금의 타입에는 `+ Send`도 없어서, 이 함수를 `.await`하는 future는 `tokio::spawn`에 넘길 수 없다.
+      en: |-
+        The return type on line 22 is `Pin<Box<dyn Future<Output = ()>>>`, and line 23 puts one async block into `Box::pin` and returns it. It behaves correctly. As 17.5 showed, `Box<dyn Future>` is for handling futures of different types as one type. This function always returns the same one future, so there is no reason for it. Written as `async fn mail_receipt(line: &str)`, there is no heap allocation on every call and no need to copy the line into a `String` to pass it. The present type also has no `+ Send`, so a future that awaits this function cannot be handed to `tokio::spawn`.
+decoys:
+  - id: std-mutex-forbidden-in-async
+    severity: major
+    lines: [39, 47]
+    title:
+      ko: "async fn 안에서 std의 Mutex로 balances를 잠그면 runtime이 막히므로 tokio의 Mutex로 바꿔야 한다는 지적"
+      en: "The claim that locking balances with the std Mutex inside an async fn blocks the runtime, so it has to become the tokio Mutex"
+    detail:
+      ko: |-
+        사실이 아니다. 39번째 줄의 guard는 44번째 줄에서 block이 끝날 때 사라지고, 45번째 줄의 `.await`는 그 뒤에 있다. 47번째 줄의 guard는 임시 값이라 그 문장이 끝날 때 사라진다. 두 guard 모두 사는 동안 `.await`가 없고, 하는 일은 `HashMap`의 값 하나를 바꾸는 것뿐이다. 이렇게 짧게 쥐는 lock에는 std의 `Mutex`가 맞고, tokio의 문서도 그렇게 권한다. 이 코드에서 문제가 되는 guard는 `.await`를 넘는 `history`의 것이고, 그것도 `Mutex`의 종류를 바꿀 일이 아니라 guard를 `.await` 전에 놓으면 된다.
+      en: |-
+        Not true. The guard on line 39 goes away on line 44 when the block ends, and the `.await` on line 45 comes after that. The guard on line 47 is a temporary, so it goes away when that statement ends. Neither guard has an `.await` during its life, and all that is done is changing one value of a `HashMap`. For a lock held this briefly the std `Mutex` is right, and the documentation of tokio recommends as much. The guard that is a problem in this code is the one of `history`, which crosses an `.await`, and that too is fixed by letting the guard go before the `.await`, not by changing the kind of `Mutex`.
+  - id: sleep-blocks-the-runtime
+    severity: major
+    lines: [17, 23]
+    title:
+      ko: "confirm과 mail_receipt의 sleep이 runtime의 thread를 막는다는 지적"
+      en: "The claim that the sleep in confirm and mail_receipt blocks the runtime's thread"
+    detail:
+      ko: |-
+        사실이 아니다. 여기의 `sleep`은 5번째 줄에서 가져온 `tokio::time::sleep`이다. future를 돌려주고, `.await`하면 그 시간 동안 thread를 runtime에 돌려준다. thread를 막는 것은 `std::thread::sleep`이고, 그것은 `.await`를 붙일 수 없다. 17.3과 17.6에서 본 구별이다.
+      en: |-
+        Not true. The `sleep` here is `tokio::time::sleep`, brought in on line 5. It returns a future, and awaiting it gives the thread back to the runtime for that time. What blocks a thread is `std::thread::sleep`, and that one cannot take an `.await`. It is the distinction seen in 17.3 and 17.6.
+  - id: check-and-withdraw-race
+    severity: major
+    lines: [41]
+    title:
+      ko: "잔액을 확인한 뒤 빼기 전에 다른 이체가 끼어들어 잔액이 음수가 될 수 있다는 지적"
+      en: "The claim that another transfer can get in between checking the balance and subtracting, taking the balance below zero"
+    detail:
+      ko: |-
+        사실이 아니다. 41번째 줄의 확인 `*left >= amount`와 뺄셈 `*left -= amount`는 39번째 줄에서 잡은 guard 하나 안에 있고, 그 사이에 `.await`가 없다. 다른 thread는 lock에 막혀 들어오지 못하고, 같은 task의 다른 future는 `.await`가 없으니 그 사이에 poll될 수 없다. 확인과 변경이 한 guard 안에 있는 맞는 모양이다.
+      en: |-
+        Not true. The check `*left >= amount` and the subtraction `*left -= amount` on line 41 are inside the one guard taken on line 39, and there is no `.await` between them. Another thread is kept out by the lock, and another future of the same task cannot be polled in between, as there is no `.await`. It is the right shape, with the check and the change under one guard.
+  - id: transfer-future-never-runs
+    severity: major
+    lines: [62]
+    title:
+      ko: "ledger.transfer(..)에 .await가 없어서 이체가 실행되지 않는다는 지적"
+      en: "The claim that ledger.transfer(..) has no .await, so the transfer never runs"
+    detail:
+      ko: |-
+        사실이 아니다. 62번째 줄은 `transfer`의 future를 `timeout`에 넘기고, `timeout`이 돌려준 future를 `.await`한다. `timeout`은 자신이 poll될 때 안의 future를 poll한다. 기존 테스트가 `3 of 4 done`을 출력하고 `history 3`이 기록된 것이 이체가 실행되었다는 증거다. future가 실행되지 않는 것은 어디에서도 `.await`되거나 넘겨지지 않고 버려질 때다.
+      en: |-
+        Not true. Line 62 hands the future of `transfer` to `timeout`, and awaits the future `timeout` returns. `timeout` polls the future inside it whenever it is polled itself. The existing test printing `3 of 4 done`, with `history 3` recorded, is the evidence that the transfers ran. A future fails to run when it is thrown away without being awaited or handed on anywhere.
+improved:
+  code: |
+    use futures::future::join_all;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use std::time::Duration;
+    use tokio::time::{sleep, timeout};
+
+    const LIMIT: Duration = Duration::from_millis(100);
+
+    struct Ledger {
+        balances: Mutex<HashMap<String, i64>>,
+        history: Mutex<Vec<String>>,
+    }
+
+    /// Asks the bank. About 200 ms in production, now and then much longer. Refuses amounts over 1000.
+    async fn confirm(to: &str, amount: i64) -> bool {
+        let wait = if to == "offshore" { 300 } else { 2 };
+        sleep(Duration::from_millis(wait)).await;
+        amount <= 1000
+    }
+
+    /// Mails the receipt. About 50 ms in production.
+    async fn mail_receipt(_line: &str) {
+        sleep(Duration::from_millis(1)).await;
+    }
+
+    impl Ledger {
+        fn new(accounts: &[(&str, i64)]) -> Ledger {
+            let balances = accounts.iter().map(|(name, amount)| (name.to_string(), *amount)).collect();
+            Ledger { balances: Mutex::new(balances), history: Mutex::new(Vec::new()) }
+        }
+
+        fn total(&self) -> i64 {
+            self.balances.lock().unwrap().values().sum()
+        }
+
+        /// Takes `amount` out of `from`, asks the bank for at most `LIMIT`, and puts it into `to`.
+        /// Puts it back if the bank refuses or does not answer in time.
+        async fn transfer(&self, from: &str, to: &str, amount: i64) -> bool {
+            {
+                let mut balances = self.balances.lock().unwrap();
+                match balances.get_mut(from) {
+                    Some(left) if *left >= amount => *left -= amount,
+                    _ => return false,
+                }
+            }
+            let confirmed = matches!(timeout(LIMIT, confirm(to, amount)).await, Ok(true));
+            let target = if confirmed { to } else { from };
+            *self.balances.lock().unwrap().entry(target.to_string()).or_insert(0) += amount;
+            if confirmed {
+                let line = format!("{from} -> {to}: {amount}");
+                self.history.lock().unwrap().push(line.clone());
+                mail_receipt(&line).await;
+            }
+            confirmed
+        }
+    }
+
+    /// Runs the transfers of the batch at the same time. Returns how many went through.
+    async fn run_batch(ledger: &Ledger, batch: &[(&str, &str, i64)]) -> usize {
+        let transfers = batch.iter().map(|(from, to, amount)| ledger.transfer(from, to, *amount));
+        join_all(transfers).await.into_iter().filter(|done| *done).count()
+    }
+  harness: |
+    #[tokio::main]
+    async fn main() {
+        let ledger = Ledger::new(&[("ann", 5000), ("bob", 500), ("cat", 500)]);
+        let batch = [("ann", "bob", 200), ("bob", "cat", 100), ("ann", "cat", 2000), ("cat", "ann", 50)];
+
+        let done = run_batch(&ledger, &batch).await;
+        println!("{done} of {} done", batch.len());
+        println!("total {}", ledger.total());
+        println!("history {}", ledger.history.lock().unwrap().len());
+
+        let slow = [("ann", "offshore", 300), ("bob", "cat", 10)];
+        let done = run_batch(&ledger, &slow).await;
+        println!("slow bank: {done} of {} done", slow.len());
+        println!("total {}", ledger.total());
+        println!("history {}", ledger.history.lock().unwrap().len());
+    }
+  expect:
+    stdout: |
+      3 of 4 done
+      total 6000
+      history 3
+      slow bank: 1 of 2 done
+      total 6000
+      history 4
+  note:
+    ko: |-
+      고친 코드의 `main`은 원래 테스트가 건드리지 않던 경우를 하나 더 확인합니다. 은행이 `LIMIT`보다 느린 이체(`"offshore"`로 보내는 것, 300ms)가 섞인 묶음입니다.
+
+      | 확인하는 것 | 출력 |
+      |---|---|
+      | 느린 이체는 포기하고, 같은 묶음의 다른 이체는 끝난다 | `slow bank: 1 of 2 done` |
+      | 포기한 이체의 돈이 돌아와 있다 | `total 6000` |
+
+      원래 코드에 해 본 것은 다음과 같습니다.
+
+      | 원래 코드에 해 본 것 | 결과 |
+      |---|---|
+      | 같은 `main`을 그대로 실행한다 | `slow bank: 1 of 2 done`, **`total 5700`**. 300이 사라졌다 |
+      | `run_batch`의 loop만 `join_all`로 바꾼다 | 아무것도 출력하지 않고 멈춘다 |
+      | `confirm`을 200ms로 하고 이체 8건을 실행한다 | 약 1.6초. 고친 코드는 약 0.2초 |
+
+      첫 줄이 이 문제의 핵심입니다. 원래 코드도 `1 of 2 done`이라고 **맞게** 보고합니다. 실패한 이체를 실패로 세기 때문입니다. 틀린 것은 그 뒤에 남은 상태입니다. 반환값만 보는 테스트는 통과하고, 합계를 보는 테스트만 잡습니다.
+
+      세 번째 수정(guard를 `.await` 전에 놓는 것)은 두 번째 수정(`join_all`)의 전제입니다. 순서를 바꿔 적용하면 표의 둘째 줄이 됩니다.
+
+      남는 것이 둘 있습니다.
+
+      **`transfer` 자체는 여전히 중간에 버려지면 안 되는 future입니다.** 고친 코드는 `transfer`를 버리던 `timeout`을 없앴을 뿐입니다. 누군가 `run_batch`를 다시 `timeout`으로 감싸거나 `select!`의 한 쪽에 놓으면 같은 일이 생깁니다. 버려져도 끝까지 가야 하는 일이라면 `tokio::spawn`으로 task에 넘기는 것이 맞습니다. task는 기다리던 쪽이 사라져도 끝까지 실행됩니다. 그때는 `Ledger`를 `Arc`로 나누고 인자를 소유한 값으로 넘겨야 합니다.
+
+      **은행 쪽의 상태는 이 코드가 알지 못합니다.** 제때 답하지 않은 은행이 실제로는 이체를 처리했을 수 있습니다. 요구사항은 `Ledger`의 합계만 말하므로 여기서는 다루지 않았습니다. 실제 시스템에서는 은행에 취소를 알리거나 나중에 대조하는 절차가 따로 필요합니다.
+    en: |-
+      The `main` of the fixed code checks one more case the original test did not touch: a batch that includes a transfer for which the bank is slower than `LIMIT` (the one sent to `"offshore"`, 300 ms).
+
+      | What is checked | Output |
+      |---|---|
+      | The slow transfer is given up, and the other transfer of the batch goes through | `slow bank: 1 of 2 done` |
+      | The money of the transfer given up is back | `total 6000` |
+
+      These were tried on the original code.
+
+      | Tried on the original code | Result |
+      |---|---|
+      | Running the same `main` as it is | `slow bank: 1 of 2 done`, **`total 5700`**. 300 has vanished |
+      | Changing only the loop of `run_batch` to `join_all` | prints nothing and gets stuck |
+      | `confirm` at 200 ms, running 8 transfers | about 1.6 seconds. The fixed code takes about 0.2 seconds |
+
+      The first row is the heart of this problem. The original code reports `1 of 2 done` too, **correctly**, as it counts the failed transfer as failed. What is wrong is the state left behind. A test that looks only at the return value passes, and only a test that looks at the total catches it.
+
+      The third fix (letting the guard go before the `.await`) is a precondition of the second (`join_all`). Applied in the other order, the result is the second row of the table.
+
+      Two things remain.
+
+      **`transfer` itself is still a future that must not be dropped midway.** The fixed code only removed the `timeout` that used to drop it. If someone wraps `run_batch` in a `timeout` again, or puts it on one side of a `select!`, the same thing happens. For work that has to reach its end even when dropped, handing it to a task with `tokio::spawn` is right. A task runs to its end even when the side waiting for it goes away. That takes sharing the `Ledger` through an `Arc` and passing the arguments as owned values.
+
+      **The state on the bank's side is not known to this code.** A bank that did not answer in time may in fact have handled the transfer. The requirements speak only of the total of the `Ledger`, so it is not dealt with here. A real system needs a separate step that tells the bank to cancel, or reconciles later.
+explain:
+  ko: |-
+    이 코드의 결함 셋은 모두 **`.await`에서 일어나는 일**에 대한 것입니다. `.await`는 "여기서 기다린다"로만 읽히기 쉽지만, 리뷰에서는 세 가지 뜻을 함께 읽어야 합니다.
+
+    | `.await`의 뜻 | 이 코드의 줄 | 결함 |
+    |---|---|---|
+    | 여기서 **버려질 수 있다** | 45번 줄. 돈을 빼고 넣는 사이 | 제한 시간에 걸리면 돈이 사라진다 |
+    | 여기서 다른 future가 **실행될 수 있다** | 52번 줄. guard를 쥔 채 | 다른 이체가 같은 lock에 닿아 멈춘다 |
+    | 이 줄이 끝나야 **다음 줄이 시작된다** | 62번 줄. loop 안 | 이체가 하나씩 실행된다 |
+
+    **첫째가 가장 찾기 어렵습니다.** thread에는 없던 일이기 때문입니다. thread는 밖에서 멈출 수 없으므로 함수는 시작하면 끝까지 갑니다. future는 누군가 poll해 줄 때만 나아가고, `timeout`이나 `select`는 poll하던 future를 그냥 버립니다. 17.3에서 진 쪽의 future가 자기 `.await`에서 사라지는 것을 보았습니다. 그 future가 상태를 반쯤 바꾼 채였다면 그 반쪽이 남습니다. 그래서 상태를 바꾸는 async 함수를 읽을 때는 `.await`마다 "여기서 끝나도 맞는 상태인가"를 묻습니다. 45번 줄에서의 답이 "아니다"입니다.
+
+    **둘째는 16장의 결함이 모습을 바꾼 것입니다.** 16장에서는 guard를 쥔 채 느린 호출을 하면 다른 thread가 기다렸습니다. 여기서는 기다리는 쪽이 guard를 놓아 줄 future와 **같은 thread**에 있어서, 기다림이 영원히 끝나지 않습니다. 그리고 컴파일러는 `spawn`된 future에서만 이것을 잡습니다.
+
+    **셋째는 가장 흔합니다.** `for` 안의 `.await`는 대부분 순차 실행입니다. 순서가 필요한 일이라면 맞는 코드이고, 독립된 일이라면 `join_all`로 바꿀 자리입니다.
+
+    세 결함 모두 기존 테스트를 통과합니다. 대역이 빨라서 제한 시간에 걸리지 않고, 하나씩 실행되어 lock이 겹치지 않고, 시간을 재지 않기 때문입니다. 가짜 지적 넷은 반대 방향의 실수입니다. `Mutex`, `sleep`, `.await` 없는 호출처럼 "async에서 위험하다고 들은 모양"만 보고 짚은 것들입니다. guard가 어디까지 사는지, 어느 `sleep`인지, future가 어디로 넘겨지는지를 따라가 보면 문제가 아닙니다.
+  en: |-
+    The three defects of this code are all about **what happens at an `.await`.** An `.await` is easily read as only "wait here", and a review has to read three meanings into it together.
+
+    | What an `.await` means | The line in this code | The defect |
+    |---|---|---|
+    | It **can be dropped** here | line 45, between taking the money out and putting it in | money vanishes when the limit is hit |
+    | Another future **can run** here | line 52, with a guard held | another transfer reaches the same lock and it gets stuck |
+    | **The next line starts** only when this one is done | line 62, inside the loop | the transfers run one at a time |
+
+    **The first is the hardest to find**, as it is something threads did not have. A thread cannot be stopped from outside, so once a function starts it goes to its end. A future moves on only while someone polls it, and `timeout` and `select` simply drop the future they were polling. 17.3 showed the losing future going away at its `.await`. If that future had changed half of some state, that half stays. So, reading an async function that changes state, ask at every `.await`: "is the state right if it ends here?" On line 45 the answer is "no".
+
+    **The second is a defect of chapter 16 in a new form.** There, a slow call made while holding a guard kept other threads waiting. Here the one waiting is on **the same thread** as the future that would let the guard go, so the wait never ends. And the compiler catches this only in a future that is spawned.
+
+    **The third is the most common.** An `.await` inside a `for` is sequential in most cases. For work that needs the order it is the right code, and for independent work it is where `join_all` goes.
+
+    All three defects pass the existing test: the stand-in is fast so the limit is never hit, the transfers run one at a time so the locks never overlap, and no time is measured. The four false claims are mistakes in the other direction. They point at shapes "heard to be dangerous in async": a `Mutex`, a `sleep`, a call with no `.await`. Following where the guard lives to, which `sleep` it is, and where the future is handed to shows they are no problem.

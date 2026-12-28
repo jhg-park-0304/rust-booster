@@ -1,0 +1,15 @@
+id: ch17-streams
+title:
+  ko: "Stream: 차례로 오는 future"
+  en: "Streams: futures in sequence"
+book:
+  section: "17.4"
+  url: https://doc.rust-lang.org/book/ch17-04-streams.html
+probes:
+  - stream-probe-next-await
+problems:
+  - stream-compile-ext-not-in-scope
+  - stream-trace-lazy-adapters
+  - stream-trace-receiver-stream
+  - stream-cli-interval-take
+  - stream-fix-for-over-stream

@@ -1,0 +1,90 @@
+id: stream-probe-next-await
+kind: trace
+title:
+  ko: iterator로 만든 stream
+  en: A stream made from an iterator
+prompt:
+  ko: |-
+    `trpl::stream_from_iter`는 iterator를 stream으로 바꿉니다. stream에서 다음 값을 꺼내는 method는 `next`이고, 그 결과를 `.await`합니다. 출력을 예측하세요.
+  en: |-
+    `trpl::stream_from_iter` turns an iterator into a stream. The method that takes the next value out of a stream is `next`, and its result is awaited. Predict the output.
+code: |
+  use trpl::StreamExt;
+
+  fn main() {
+      trpl::block_on(async {
+          let values = [1, 2, 3];
+          let iter = values.iter().map(|n| n * 2);
+          let mut stream = trpl::stream_from_iter(iter);
+
+          while let Some(value) = stream.next().await {
+              println!("value {value}");
+          }
+          println!("after: {:?}", stream.next().await);
+      });
+  }
+expect:
+  stdout: |
+    value 2
+    value 4
+    value 6
+    after: None
+explain:
+  ko: |-
+    ```text
+    value 2
+    value 4
+    value 6
+    after: None
+    ```
+
+    13.2의 iterator와 거의 같은 코드입니다. 다른 곳은 두 군데입니다.
+
+    | | Iterator | Stream |
+    |---|---|---|
+    | 다음 값 | `iter.next()` | `stream.next().await` |
+    | 끝까지 돌기 | `for value in iter` | `while let Some(value) = stream.next().await` |
+
+    `stream.next()`는 값을 바로 주지 않습니다. **다음 값을 줄 future를 줍니다.** 그 future를 `.await`하면 `Option`이 나옵니다. 값이 있으면 `Some(value)`, stream이 끝났으면 `None`입니다. `while let`은 `None`이 나올 때 loop를 끝냅니다. 12번 줄에서 끝난 stream에 한 번 더 물어도 `None`입니다.
+
+    | 식 | 타입 |
+    |---|---|
+    | `stream.next()` | future |
+    | `stream.next().await` | `Option<i32>` |
+
+    이 stream은 iterator에서 만들었으므로 값이 **이미 다 준비되어 있습니다.** `.await`이 실제로 기다릴 일은 없습니다. 그래도 `.await`을 적어야 하는 이유는, stream이라는 타입이 "다음 값이 아직 오지 않았을 수 있다"는 가능성을 담고 있기 때문입니다. network에서 오는 chunk나 channel의 메시지로 만든 stream이라면 같은 `next().await`이 정말로 기다립니다. 그동안 다른 future가 진행합니다.
+
+    6번 줄의 `map`은 iterator의 `map`입니다. stream으로 바꾸기 **전에** 적용했습니다. iterator가 게으르므로 `n * 2`는 stream이 값을 꺼내 갈 때마다 하나씩 계산됩니다.
+
+    7번 줄의 `let mut`도 봐 두세요. `next`는 `&mut self`를 받습니다. iterator와 마찬가지로, 값을 하나 꺼내면 stream의 상태가 바뀝니다. `mut`을 빼면 `E0596`입니다.
+
+    1번 줄의 `use trpl::StreamExt;`는 이 코드에서 아무 이름도 쓰지 않는 것처럼 보이지만, 지우면 컴파일되지 않습니다. 다음 문제에서 봅니다.
+  en: |-
+    ```text
+    value 2
+    value 4
+    value 6
+    after: None
+    ```
+
+    It is nearly the same code as with the iterators of 13.2. It differs in two places.
+
+    | | Iterator | Stream |
+    |---|---|---|
+    | The next value | `iter.next()` | `stream.next().await` |
+    | Going to the end | `for value in iter` | `while let Some(value) = stream.next().await` |
+
+    `stream.next()` does not hand over a value at once. It hands over **"a future that will give the next value".** Awaiting that future gives an `Option`: `Some(value)` if there is a value, `None` if the stream has ended. `while let` ends the loop when `None` comes. Asking the finished stream once more on line 12 gives `None` again.
+
+    | Expression | Type |
+    |---|---|
+    | `stream.next()` | A future |
+    | `stream.next().await` | `Option<i32>` |
+
+    This stream was made from an iterator, so its values **are all ready already.** The `.await` never really has to wait. The `.await` still has to be written, because the type "stream" carries the possibility that the next value has not come yet. With a stream made of chunks from the network or messages of a channel, the same `next().await` really waits, and other futures progress meanwhile.
+
+    The `map` on line 6 is the `map` of the iterator. It was applied **before** the turn into a stream. The iterator is lazy, so `n * 2` is computed one at a time, each time the stream takes a value out.
+
+    Note the `let mut` on line 7 too. `next` takes `&mut self`. As with an iterator, taking a value out changes the state of the stream. Without `mut` it is `E0596`.
+
+    The `use trpl::StreamExt;` on line 1 looks as if this code uses no name from it, yet without it the code does not compile. The next problem looks at that.

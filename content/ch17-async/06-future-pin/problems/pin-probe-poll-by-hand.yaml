@@ -1,0 +1,135 @@
+id: pin-probe-poll-by-hand
+kind: trace
+title:
+  ko: 손으로 쓴 future
+  en: A future written by hand
+prompt:
+  ko: |-
+    `async`를 쓰지 않고 `Future` trait을 직접 구현했습니다. `poll`은 future가 끝났으면 `Poll::Ready(값)`을, 아직이면 `Poll::Pending`을 돌려줍니다. 16번 줄의 `cx.waker().wake_by_ref()`는 runtime에게 "곧 다시 poll해 달라"고 알립니다.
+
+    `poll`은 불릴 때마다 한 줄을 출력합니다. 출력을 예측하세요.
+  en: |-
+    The `Future` trait is implemented by hand here, with no `async`. `poll` returns `Poll::Ready(value)` if the future is done and `Poll::Pending` if not yet. The `cx.waker().wake_by_ref()` on line 16 tells the runtime "poll me again soon".
+
+    `poll` prints one line each time it is called. Predict the output.
+code: |
+  use std::pin::Pin;
+  use std::task::{Context, Poll};
+
+  struct Countdown(u32);
+
+  impl Future for Countdown {
+      type Output = &'static str;
+
+      fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+          if self.0 == 0 {
+              println!("poll: ready");
+              Poll::Ready("liftoff")
+          } else {
+              println!("poll: {} left", self.0);
+              self.0 -= 1;
+              cx.waker().wake_by_ref();
+              Poll::Pending
+          }
+      }
+  }
+
+  fn main() {
+      trpl::block_on(async {
+          println!("before");
+          let word = Countdown(2).await;
+          println!("{word}");
+      });
+  }
+expect:
+  stdout: |
+    before
+    poll: 2 left
+    poll: 1 left
+    poll: ready
+    liftoff
+explain:
+  ko: |-
+    ```text
+    before
+    poll: 2 left
+    poll: 1 left
+    poll: ready
+    liftoff
+    ```
+
+    25번 줄의 `.await` **하나**에 `poll`이 **세 번** 불렸습니다.
+
+    | `poll` | `self.0` | 출력 | 돌려준 것 |
+    |---|---|---|---|
+    | 첫 번째 | 2 | `poll: 2 left` | `Pending` |
+    | 두 번째 | 1 | `poll: 1 left` | `Pending` |
+    | 세 번째 | 0 | `poll: ready` | `Ready("liftoff")` |
+
+    `.await`은 "값이 나올 때까지 그 자리에 서 있기"가 아닙니다. 컴파일러는 `.await`을 이런 뜻의 코드로 바꿉니다.
+
+    | `poll`의 답 | `.await`이 하는 일 |
+    |---|---|
+    | `Ready(값)` | 그 값을 꺼내 다음 줄로 간다 |
+    | `Pending` | **바깥 future도 `Pending`을 돌려주며 runtime으로 돌아간다.** 다음에 poll되면 여기서 다시 시작한다 |
+
+    `Pending`이 바깥으로 전달되는 것이 핵심입니다. `main`의 async block도 future이고, `block_on`이 그것을 poll합니다. `Countdown`이 `Pending`을 내면 async block도 `Pending`을 내고, 제어권이 runtime으로 돌아갑니다. 17.3에서 "차례는 `.await`에서만 넘어간다"고 한 것이 이 구조입니다. `.await`이 없는 코드에는 `Pending`을 내고 돌아갈 자리가 없습니다.
+
+    `before`는 한 번만 나옵니다. async block이 두 번째로 poll될 때 처음부터 다시 실행되지 않습니다. **멈췄던 `.await`에서 이어집니다.** 컴파일러가 async block을 "어디까지 왔는지 기억하는 상태 기계"로 바꿔 두었기 때문입니다.
+
+    `poll`의 signature를 읽어 봅니다.
+
+    | 부분 | 뜻 |
+    |---|---|
+    | `type Output = &'static str` | 이 future가 끝나면서 내놓는 값의 타입. `word`의 타입이다 |
+    | `self: Pin<&mut Self>` | `&mut self`와 비슷하되, 값이 옮겨지지 않는다는 보장이 붙어 있다 |
+    | `cx: &mut Context<'_>` | runtime과의 연락 통로. waker가 들어 있다 |
+    | `Poll<Self::Output>` | `Ready(값)` 또는 `Pending` |
+
+    `Poll`은 `Option`과 모양이 닮았지만 뜻이 다릅니다. `None`은 "없다"이고 `Pending`은 "**아직** 없다, 나중에 다시 물어라"입니다.
+
+    16번 줄이 왜 필요한지는 다음 문제에서 봅니다.
+
+    이런 코드를 직접 쓸 일은 드뭅니다. `async fn`과 `async` block이 대신 만들어 줍니다. `trpl::sleep`, `rx.recv()` 같은 맨 밑바닥의 future만 누군가 손으로 `poll`을 구현해 두었고, 우리가 쓰는 async 코드는 그것들을 `.await`으로 조립한 것입니다.
+  en: |-
+    ```text
+    before
+    poll: 2 left
+    poll: 1 left
+    poll: ready
+    liftoff
+    ```
+
+    For the **one** `.await` on line 25, `poll` was called **three times.**
+
+    | `poll` | `self.0` | Output | What it returned |
+    |---|---|---|---|
+    | First | 2 | `poll: 2 left` | `Pending` |
+    | Second | 1 | `poll: 1 left` | `Pending` |
+    | Third | 0 | `poll: ready` | `Ready("liftoff")` |
+
+    `.await` is not "standing there until the value comes". The compiler turns an `.await` into code that means this.
+
+    | The answer of `poll` | What `.await` does |
+    |---|---|
+    | `Ready(value)` | Takes the value out and goes on to the next line |
+    | `Pending` | **The outer future returns `Pending` too, back to the runtime.** When polled next, it starts again from here |
+
+    That `Pending` is passed outwards is the heart of it. The async block of `main` is a future too, and `block_on` polls it. When `Countdown` gives `Pending`, the async block gives `Pending`, and control returns to the runtime. This is the structure behind "the turn passes only at an `.await`" in 17.3: code with no `.await` has no place at which to give `Pending` and return.
+
+    `before` appears only once. When the async block is polled a second time it does not run again from the start. **It carries on from the `.await` where it paused.** The compiler has turned the async block into a state machine that remembers how far it got.
+
+    Read the signature of `poll`.
+
+    | Part | Meaning |
+    |---|---|
+    | `type Output = &'static str` | The type of the value this future produces when it finishes. It is the type of `word` |
+    | `self: Pin<&mut Self>` | Like `&mut self`, with the added guarantee that the value is not moved |
+    | `cx: &mut Context<'_>` | The line to the runtime. The waker is in it |
+    | `Poll<Self::Output>` | `Ready(value)` or `Pending` |
+
+    `Poll` resembles `Option` in shape and differs in meaning. `None` is "there is none", and `Pending` is "there is none **yet**, ask again later".
+
+    The next problem shows why line 16 is needed.
+
+    You rarely write code like this. `async fn` and `async` blocks make it for you. Only the futures at the very bottom, such as `trpl::sleep` and `rx.recv()`, have a `poll` that somebody implemented by hand, and the async code we write is those put together with `.await`.
