@@ -1,0 +1,105 @@
+id: unsf-compile-implementing-a-promise
+kind: compile
+title:
+  ko: 약속이 딸린 trait 구현하기
+  en: Implementing a trait that carries a promise
+prompt:
+  ko: |-
+    `Zeroable`은 모든 byte가 0인 값을 만들어 주는 trait입니다. `Counters`의 field는 `u32` 둘이고, 0으로 채운 `u32`는 올바른 값입니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `Zeroable` is a trait that makes a value whose bytes are all 0. The fields of `Counters` are two `u32`s, and a `u32` filled with zeros is a valid value. Does this code compile? If not, pick the line rustc points at.
+code: |
+  /// # Safety
+  /// Implement this only for types where a value made of zero bytes is valid.
+  unsafe trait Zeroable: Sized {
+      fn zeroed() -> Self {
+          // SAFETY: the implementor promised that all-zero bytes are a valid value.
+          unsafe { std::mem::zeroed() }
+      }
+  }
+
+  #[derive(Debug)]
+  struct Counters {
+      ok: u32,
+      failed: u32,
+  }
+
+  impl Zeroable for Counters {}
+
+  fn main() {
+      let c = Counters::zeroed();
+      println!("{} {}", c.ok, c.failed);
+  }
+expect:
+  compiles: false
+  error: E0200
+  line: 16
+explain:
+  ko: |-
+    컴파일되지 않습니다. 16번 줄에서 `E0200`입니다.
+
+    ```text
+    error[E0200]: the trait `Zeroable` requires an `unsafe impl` declaration
+      --> src/main.rs:16:1
+       |
+    16 | impl Zeroable for Counters {}
+       | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+       |
+       = note: the trait `Zeroable` enforces invariants that the compiler can't check. Review the trait documentation and make sure this implementation upholds those invariants before adding the `unsafe` keyword
+    ```
+
+    `Counters`가 조건을 만족하는 것은 사실입니다. rustc가 요구하는 것은 그 사실을 **확인했다는 서명**입니다.
+
+    ```rust
+    // SAFETY: both fields are u32, and all-zero bytes are a valid u32.
+    unsafe impl Zeroable for Counters {}
+    ```
+
+    `unsafe`가 어디에 붙느냐에 따라 조건을 지키는 사람이 달라집니다.
+
+    | 쓴 것 | 조건을 지키는 사람 |
+    |---|---|
+    | `unsafe fn f()` | `f`를 **부르는** 사람 |
+    | `unsafe trait T` | `T`를 **구현하는** 사람 |
+
+    `zeroed()`는 보통 `fn`입니다. 부르는 쪽은 `unsafe` 없이 씁니다. 위험은 이미 구현할 때 처리되었기 때문입니다. 그만큼 잘못된 `unsafe impl` 하나의 피해가 넓습니다. 0이 될 수 없는 function pointer가 든 struct에 붙이면 컴파일은 되고, `zeroed()`를 부르는 평범한 코드가 UB가 됩니다.
+
+    ```text
+    error: Undefined Behavior: constructing invalid value of type Config: at .on_error, encountered a null function pointer
+    ```
+
+    표준 라이브러리에서 가장 자주 보는 `unsafe` trait은 `Send`와 `Sync`입니다. raw pointer가 든 타입에는 자동으로 붙지 않으므로 `unsafe impl Send for MyBuffer {}`를 직접 쓴 코드를 만나게 됩니다. 이 한 줄은 "다른 thread로 보내도 괜찮다"는 증명을 사람이 했다는 뜻입니다. 그 증명이 주석으로 적혀 있는지 보세요.
+  en: |-
+    It does not compile: `E0200` on line 16.
+
+    ```text
+    error[E0200]: the trait `Zeroable` requires an `unsafe impl` declaration
+      --> src/main.rs:16:1
+       |
+    16 | impl Zeroable for Counters {}
+       | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+       |
+       = note: the trait `Zeroable` enforces invariants that the compiler can't check. Review the trait documentation and make sure this implementation upholds those invariants before adding the `unsafe` keyword
+    ```
+
+    It is true that `Counters` meets the condition. What rustc asks for is a **signature saying somebody checked**.
+
+    ```rust
+    // SAFETY: both fields are u32, and all-zero bytes are a valid u32.
+    unsafe impl Zeroable for Counters {}
+    ```
+
+    Who keeps the condition depends on where the `unsafe` is.
+
+    | Written | Who keeps the condition |
+    |---|---|
+    | `unsafe fn f()` | Whoever **calls** `f` |
+    | `unsafe trait T` | Whoever **implements** `T` |
+
+    `zeroed()` is a plain `fn`. Callers use it without `unsafe`, because the danger was dealt with when the trait was implemented. By the same token, one wrong `unsafe impl` does wide damage. Put it on a struct holding a function pointer, which can never be 0, and it compiles, and ordinary code that calls `zeroed()` becomes UB.
+
+    ```text
+    error: Undefined Behavior: constructing invalid value of type Config: at .on_error, encountered a null function pointer
+    ```
+
+    The `unsafe` traits you meet most in the standard library are `Send` and `Sync`. They are not added automatically to a type holding a raw pointer, so you will come across code with a hand-written `unsafe impl Send for MyBuffer {}`. That one line means a person has done the proof that "it is fine to send this to another thread". See whether the proof is written down in a comment.

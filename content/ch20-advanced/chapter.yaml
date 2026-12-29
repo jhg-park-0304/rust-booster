@@ -1,0 +1,19 @@
+id: ch20
+number: 20
+title:
+  ko: 고급 기능
+  en: "Advanced Features"
+summary:
+  ko: 자주 쓰지는 않지만 리뷰에서 만나는 코드를 읽는다. `unsafe`가 무엇을 허락하고 무엇을 그대로 두는지, 그 조건을 누가 지키는지, associated type과 generic parameter가 어떻게 다른지, 이름이 같은 method 중 무엇이 불리는지, newtype과 type alias와 `!`와 `?Sized`, function pointer와 closure의 차이, macro가 어떤 코드로 펼쳐지는지를 예측하고, `unsafe`와 macro가 정말 필요한 자리인지 판단한다.
+  en: Read code that is not written often but does turn up in review. Predict what `unsafe` allows and what it leaves alone, who keeps its conditions, how an associated type differs from a generic parameter, which of several methods with one name is called, newtypes, type aliases, `!` and `?Sized`, how function pointers differ from closures, and what code a macro expands to, and judge whether a place really needs `unsafe` or a macro.
+crates: [syn, quote]
+lessons:
+  - 01-raw-pointers
+  - 02-ffi-statics-unsafe-traits
+  - 03-associated-types-operators
+  - 04-same-names-supertraits-newtypes
+  - 05-advanced-types
+  - 06-function-pointers-closures
+  - 07-declarative-macros
+  - 08-procedural-macros
+  - 09-review-lab

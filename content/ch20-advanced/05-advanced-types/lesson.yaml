@@ -1,0 +1,16 @@
+id: ch20-advanced-types
+title:
+  ko: "newtype, type alias, !, ?Sized"
+  en: "Newtypes, type aliases, ! and ?Sized"
+book:
+  section: "20.3"
+  url: https://doc.rust-lang.org/book/ch20-03-advanced-types.html
+probes:
+  - advty-probe-two-aliases
+problems:
+  - advty-compile-newtypes-keep-apart
+  - advty-compile-impl-on-an-alias
+  - advty-compile-an-arm-that-does-not-return
+  - advty-trace-places-that-never-finish
+  - advty-trace-how-many-words
+  - advty-fix-a-generic-that-takes-str

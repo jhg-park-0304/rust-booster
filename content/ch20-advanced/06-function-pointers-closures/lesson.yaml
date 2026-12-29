@@ -1,0 +1,16 @@
+id: ch20-function-pointers-closures
+title:
+  ko: "function pointer와 closure 돌려주기"
+  en: "Function pointers and returning closures"
+book:
+  section: "20.4"
+  url: https://doc.rust-lang.org/book/ch20-04-advanced-functions-and-closures.html
+probes:
+  - fnptr-probe-what-fits-in-fn
+problems:
+  - fnptr-trace-functions-in-an-array
+  - fnptr-trace-names-in-place-of-closures
+  - fnptr-trace-fn-where-fn-trait-is-asked
+  - fnptr-compile-calling-a-field
+  - fnptr-compile-two-opaque-types
+  - fnptr-fix-one-of-two-closures

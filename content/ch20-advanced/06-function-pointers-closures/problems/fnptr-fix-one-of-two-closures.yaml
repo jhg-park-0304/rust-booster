@@ -1,0 +1,140 @@
+id: fnptr-fix-one-of-two-closures
+kind: fix
+title:
+  ko: 조건에 따라 다른 closure 돌려주기
+  en: Returning a different closure per condition
+prompt:
+  ko: |-
+    `discount`는 할인 종류에 맞는 계산을 closure로 돌려줍니다. `fixed`는 정해진 금액을, 그 밖에는 `amount` 퍼센트를 뺍니다. 지금은 `E0308`로 컴파일되지 않습니다. `main`은 그대로 두고 고치세요.
+
+    기대하는 출력:
+
+    ```text
+    2500 2700
+    0
+    ```
+  en: |-
+    `discount` returns, as a closure, the calculation for a kind of discount. `fixed` takes off a set amount, and anything else takes off `amount` percent. Right now it does not compile, with `E0308`. Fix it, and leave `main` as it is.
+
+    Expected output:
+
+    ```text
+    2500 2700
+    0
+    ```
+code: |
+  fn discount(kind: &str, amount: u32) -> impl Fn(u32) -> u32 {
+      if kind == "fixed" {
+          move |price: u32| price.saturating_sub(amount)
+      } else {
+          move |price: u32| price - price * amount / 100
+      }
+  }
+
+  fn main() {
+      let coupon = discount("fixed", 500);
+      let member = discount("percent", 10);
+      println!("{} {}", coupon(3000), member(3000));
+      println!("{}", coupon(300));
+  }
+starter:
+  error: E0308
+expect:
+  stdout: |
+    2500 2700
+    0
+solution: |
+  fn discount(kind: &str, amount: u32) -> Box<dyn Fn(u32) -> u32> {
+      if kind == "fixed" {
+          Box::new(move |price| price.saturating_sub(amount))
+      } else {
+          Box::new(move |price| price - price * amount / 100)
+      }
+  }
+
+  fn main() {
+      let coupon = discount("fixed", 500);
+      let member = discount("percent", 10);
+      println!("{} {}", coupon(3000), member(3000));
+      println!("{}", coupon(300));
+  }
+require:
+  - pattern: discount\("fixed",\s*500\)[\s\S]*discount\("percent",\s*10\)
+    message:
+      ko: "`main`의 `discount` 호출 두 개는 그대로 두세요."
+      en: "Keep the two calls of `discount` in `main` as they are."
+explain:
+  ko: |-
+    ```text
+    error[E0308]: `if` and `else` have incompatible types
+      = note: no two closures, even if identical, have the same type
+      = help: consider boxing your closure and/or using it as a trait object
+    ```
+
+    `impl Fn`은 함수가 **한 가지** 타입을 돌려준다는 뜻입니다. `if`와 `else`의 closure는 서로 다른 타입이라 하나의 `impl Fn`으로 묶이지 않습니다.
+
+    방법은 둘입니다.
+
+    **1. trait object로 돌려준다.**
+
+    ```rust
+    fn discount(kind: &str, amount: u32) -> Box<dyn Fn(u32) -> u32> {
+        if kind == "fixed" {
+            Box::new(move |price| price.saturating_sub(amount))
+        } else {
+            Box::new(move |price| price - price * amount / 100)
+        }
+    }
+    ```
+
+    **2. closure를 하나로 합친다.** 갈라지는 자리를 안으로 옮기면 타입이 하나가 됩니다.
+
+    ```rust
+    fn discount(kind: &str, amount: u32) -> impl Fn(u32) -> u32 {
+        let fixed = kind == "fixed";
+        move |price| if fixed { price.saturating_sub(amount) } else { price - price * amount / 100 }
+    }
+    ```
+
+    둘째는 heap을 쓰지 않습니다. 대신 부를 때마다 조건을 봅니다. 종류가 둘뿐이면 어느 쪽이든 괜찮고, 종류가 늘면 첫째가 읽기 쉽습니다.
+
+    `fn(u32) -> u32`를 돌려주는 것은 되지 않습니다. 두 closure가 모두 `amount`를 붙잡고 있기 때문입니다.
+
+    한 걸음 물러나서 볼 것도 있습니다. 할인 종류가 정해져 있다면 closure보다 `enum Discount { Fixed(u32), Percent(u32) }`에 `apply(&self, price)`를 두는 편이 낫습니다. 찍어 볼 수 있고, 비교할 수 있고, `"fxied"` 같은 오타가 조용히 퍼센트 할인이 되는 일도 없습니다.
+  en: |-
+    ```text
+    error[E0308]: `if` and `else` have incompatible types
+      = note: no two closures, even if identical, have the same type
+      = help: consider boxing your closure and/or using it as a trait object
+    ```
+
+    `impl Fn` means that the function returns **one** type. The closures in the `if` and the `else` are of different types and do not come together under a single `impl Fn`.
+
+    There are two ways.
+
+    **1. Return a trait object.**
+
+    ```rust
+    fn discount(kind: &str, amount: u32) -> Box<dyn Fn(u32) -> u32> {
+        if kind == "fixed" {
+            Box::new(move |price| price.saturating_sub(amount))
+        } else {
+            Box::new(move |price| price - price * amount / 100)
+        }
+    }
+    ```
+
+    **2. Merge the closures into one.** Move the branch inside and there is a single type.
+
+    ```rust
+    fn discount(kind: &str, amount: u32) -> impl Fn(u32) -> u32 {
+        let fixed = kind == "fixed";
+        move |price| if fixed { price.saturating_sub(amount) } else { price - price * amount / 100 }
+    }
+    ```
+
+    The second uses no heap. In exchange it looks at the condition on every call. With only two kinds either is fine, and as kinds are added the first is easier to read.
+
+    Returning a `fn(u32) -> u32` does not work, because both closures capture `amount`.
+
+    Take a step back as well. If the kinds of discount are fixed, `enum Discount { Fixed(u32), Percent(u32) }` with an `apply(&self, price)` is better than closures. It can be printed and compared, and a typo such as `"fxied"` does not silently become a percentage discount.

@@ -1,0 +1,173 @@
+id: pmac-fix-a-struct-with-generics
+kind: fix
+title:
+  ko: generic struct에서 깨지는 derive
+  en: A derive that breaks on a generic struct
+prompt:
+  ko: |-
+    `TypeName`은 타입의 이름을 알려 주는 method를 만듭니다. `Marker`에서는 되는데 `Page<T: Clone>`에 붙이면 에러가 납니다. `app`은 그대로 두고 **`type_name/src/lib.rs`를 고쳐서** 두 타입 모두에서 되게 하세요.
+
+    `syn`이 읽은 `ast.generics`에 쓸모 있는 method가 있습니다. `split_for_impl()`은 `quote!`에 바로 넣을 수 있는 세 조각을 돌려줍니다. `impl` 뒤에 올 것, 타입 이름 뒤에 올 것, `where` 절입니다.
+
+    기대하는 출력:
+
+    ```text
+    Marker
+    Page 2
+    ```
+  en: |-
+    `TypeName` makes a method that tells the name of a type. It works on `Marker`, but putting it on `Page<T: Clone>` is an error. Leave `app` as it is and **fix `type_name/src/lib.rs`** so that it works on both.
+
+    The `ast.generics` that `syn` read has a useful method. `split_for_impl()` gives back three pieces that can go straight into `quote!`: what comes after `impl`, what comes after the type's name, and the `where` clause.
+
+    Expected output:
+
+    ```text
+    Marker
+    Page 2
+    ```
+files:
+  - path: type_name/src/lib.rs
+    code: |
+      use proc_macro::TokenStream;
+      use quote::quote;
+      use syn::{DeriveInput, parse_macro_input};
+
+      #[proc_macro_derive(TypeName)]
+      pub fn derive_type_name(input: TokenStream) -> TokenStream {
+          let ast = parse_macro_input!(input as DeriveInput);
+          let name = &ast.ident;
+
+          quote! {
+              impl #name {
+                  pub fn type_name(&self) -> &'static str {
+                      stringify!(#name)
+                  }
+              }
+          }
+          .into()
+      }
+  - path: app/src/main.rs
+    code: |
+      use type_name::TypeName;
+
+      #[derive(TypeName)]
+      struct Marker;
+
+      #[derive(TypeName)]
+      struct Page<T: Clone> {
+          items: Vec<T>,
+      }
+
+      fn main() {
+          let page = Page { items: vec!['a', 'b'] };
+          println!("{}", Marker.type_name());
+          println!("{} {}", page.type_name(), page.items.len());
+      }
+  - path: Cargo.toml
+    code: |
+      [workspace]
+      resolver = "3"
+      members = ["app", "type_name"]
+  - path: app/Cargo.toml
+    code: |
+      [package]
+      name = "app"
+      version = "0.1.0"
+      edition = "2024"
+
+      [dependencies]
+      type_name = { path = "../type_name" }
+  - path: type_name/Cargo.toml
+    code: |
+      [package]
+      name = "type_name"
+      version = "0.1.0"
+      edition = "2024"
+
+      [lib]
+      proc-macro = true
+
+      # This app links syn and quote by itself. In a project of your own:
+      # [dependencies]
+      # syn = { version = "3", features = ["full"] }
+      # quote = "1"
+edit: type_name/src/lib.rs
+starter:
+  error: E0107
+runs:
+  - args: []
+    package: app
+    expect:
+      stdout: |
+        Marker
+        Page 2
+      stderr: ""
+      exit: 0
+solution: |
+  use proc_macro::TokenStream;
+  use quote::quote;
+  use syn::{DeriveInput, parse_macro_input};
+
+  #[proc_macro_derive(TypeName)]
+  pub fn derive_type_name(input: TokenStream) -> TokenStream {
+      let ast = parse_macro_input!(input as DeriveInput);
+      let name = &ast.ident;
+      let (impl_generics, ty_generics, where_clause) = ast.generics.split_for_impl();
+
+      quote! {
+          impl #impl_generics #name #ty_generics #where_clause {
+              pub fn type_name(&self) -> &'static str {
+                  stringify!(#name)
+              }
+          }
+      }
+      .into()
+  }
+explain:
+  ko: |-
+    ```rust
+    let (impl_generics, ty_generics, where_clause) = ast.generics.split_for_impl();
+
+    quote! {
+        impl #impl_generics #name #ty_generics #where_clause {
+    ```
+
+    고치기 전의 macro는 `impl Page { ... }`를 만들었습니다. `Page`는 타입 인자가 하나 필요하므로 `E0107`입니다. 에러는 `app`의 7번 줄을 가리키지만 잘못은 macro에 있습니다.
+
+    세 조각이 필요한 이유는 같은 `<T: Clone>`이 자리마다 다르게 쓰이기 때문입니다.
+
+    | 조각 | `Page<T: Clone>` | `Marker` |
+    |---|---|---|
+    | `#impl_generics` | `<T: Clone>` (선언하므로 bound가 붙는다) | 빈 것 |
+    | `#ty_generics` | `<T>` (쓰기만 하므로 bound가 없다) | 빈 것 |
+    | `#where_clause` | 빈 것 | 빈 것 |
+
+    만들어진 코드는 `impl<T: Clone> Page<T> { ... }`와 `impl Marker { ... }`입니다. 같은 macro가 lifetime(`Tag<'a, T>`), default(`T = u8`), `where` 절도 그대로 처리합니다.
+
+    `impl<T> #name<T>`라고 직접 적으면 `Page`에 `T: Clone`이 빠졌다는 에러가 나고, `T`가 없는 `Marker`도 깨집니다. **눈앞의 한 타입에 맞춘 고침입니다.**
+
+    derive macro의 테스트에 generic이 있는 struct 하나를 꼭 넣으세요. 만든 사람은 단순한 struct로만 시험하고, 쓰는 사람이 가장 먼저 만나는 버그가 이것입니다.
+  en: |-
+    ```rust
+    let (impl_generics, ty_generics, where_clause) = ast.generics.split_for_impl();
+
+    quote! {
+        impl #impl_generics #name #ty_generics #where_clause {
+    ```
+
+    Before the fix, the macro made `impl Page { ... }`. `Page` needs one type argument, so that is `E0107`. The error points at line 7 of `app`, but the mistake is in the macro.
+
+    Three pieces are needed because the same `<T: Clone>` is written differently in each place.
+
+    | Piece | `Page<T: Clone>` | `Marker` |
+    |---|---|---|
+    | `#impl_generics` | `<T: Clone>` (a declaration, so with the bound) | Empty |
+    | `#ty_generics` | `<T>` (only a use, so without it) | Empty |
+    | `#where_clause` | Empty | Empty |
+
+    The generated code is `impl<T: Clone> Page<T> { ... }` and `impl Marker { ... }`. The same macro also handles lifetimes (`Tag<'a, T>`), defaults (`T = u8`) and `where` clauses.
+
+    Writing `impl<T> #name<T>` by hand gives an error that `T: Clone` is missing for `Page`, and breaks `Marker`, which has no `T`. **It is a fix fitted to the one type in front of you.**
+
+    Always include a struct with generics in the tests of a derive macro. Its author tries it on simple structs only, and this is the first bug its users run into.

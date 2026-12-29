@@ -1,0 +1,117 @@
+id: assoc-trace-add-by-right-hand-type
+kind: trace
+title:
+  ko: 오른쪽 타입으로 고르는 +
+  en: A + chosen by the type on the right
+prompt:
+  ko: |-
+    `Add`가 세 번 구현되어 있습니다. 출력을 예측하세요.
+  en: |-
+    `Add` is implemented three times. Predict the output.
+notes:
+  ko: |-
+    - `a + b`는 `Add::add(a, b)`입니다.
+    - `Add`는 `trait Add<Rhs = Self>`로 정의되어 있습니다. `Rhs`를 적지 않으면 자기 자신의 타입입니다.
+  en: |-
+    - `a + b` is `Add::add(a, b)`.
+    - `Add` is defined as `trait Add<Rhs = Self>`. When `Rhs` is not written, it is the type itself.
+code: |
+  use std::ops::Add;
+
+  #[derive(Debug, Clone, Copy)]
+  struct Millimeters(u32);
+
+  #[derive(Debug, Clone, Copy)]
+  struct Meters(u32);
+
+  impl Add for Millimeters {
+      type Output = Millimeters;
+      fn add(self, other: Millimeters) -> Millimeters {
+          Millimeters(self.0 + other.0)
+      }
+  }
+
+  impl Add<Meters> for Millimeters {
+      type Output = Millimeters;
+      fn add(self, other: Meters) -> Millimeters {
+          Millimeters(self.0 + other.0 * 1000)
+      }
+  }
+
+  impl Add for Meters {
+      type Output = Meters;
+      fn add(self, other: Meters) -> Meters {
+          Meters(self.0 + other.0)
+      }
+  }
+
+  fn main() {
+      let a = Millimeters(500);
+      let b = Meters(2);
+
+      println!("{:?}", a + a);
+      println!("{:?}", a + b + b);
+      println!("{:?}", a + (b + b));
+  }
+expect:
+  stdout: |
+    Millimeters(1000)
+    Millimeters(4500)
+    Millimeters(4500)
+explain:
+  ko: |-
+    ```text
+    Millimeters(1000)
+    Millimeters(4500)
+    Millimeters(4500)
+    ```
+
+    `+`마다 왼쪽과 오른쪽의 타입을 보면 어느 구현인지 정해집니다.
+
+    | 식 | 불리는 구현 | 결과 |
+    |---|---|---|
+    | `a + a` | `Add<Millimeters> for Millimeters` | 500 + 500 |
+    | `(a + b) + b` | `Add<Meters> for Millimeters` 두 번 | 500 + 2000 + 2000 |
+    | `a + (b + b)` | `Add<Meters> for Meters`, 그다음 `Add<Meters> for Millimeters` | 500 + 4 × 1000 |
+
+    둘째와 셋째 줄은 거치는 구현이 다르지만 답이 같습니다. 단위가 타입에 있어서 어느 순서로 더해도 변환이 빠지지 않습니다.
+
+    `impl Add for Millimeters`에서 `<Rhs>`를 적지 않아도 되는 것은 trait 정의의 `Rhs = Self` 덕분입니다. **default type parameter**라고 부릅니다. 흔한 경우(같은 타입끼리)는 짧게 쓰고, 드문 경우만 `Add<Meters>`라고 적습니다.
+
+    `b + a`는 컴파일되지 않습니다. `Meters` 쪽에 `Add<Millimeters>`가 없습니다.
+
+    ```text
+    error[E0308]: mismatched types
+       |     println!("{:?}", b + a);
+       |                      -   ^ expected `Meters`, found `Millimeters`
+    ```
+
+    수학의 덧셈은 순서를 바꿔도 되지만, `+`는 method 호출이라 왼쪽 타입이 무엇을 구현했는지가 전부입니다. 양쪽을 다 지원하려면 두 번 구현합니다.
+  en: |-
+    ```text
+    Millimeters(1000)
+    Millimeters(4500)
+    Millimeters(4500)
+    ```
+
+    For each `+`, the types on the left and the right settle which implementation it is.
+
+    | Expression | Implementation called | Result |
+    |---|---|---|
+    | `a + a` | `Add<Millimeters> for Millimeters` | 500 + 500 |
+    | `(a + b) + b` | `Add<Meters> for Millimeters`, twice | 500 + 2000 + 2000 |
+    | `a + (b + b)` | `Add<Meters> for Meters`, then `Add<Meters> for Millimeters` | 500 + 4 × 1000 |
+
+    The second and third lines go through different implementations and give the same answer. The unit is in the type, so no order of adding can skip the conversion.
+
+    `impl Add for Millimeters` does not need `<Rhs>` because of the `Rhs = Self` in the trait's definition. This is called a **default type parameter**. The common case (two of the same type) is short, and only the rare one is written as `Add<Meters>`.
+
+    `b + a` does not compile. There is no `Add<Millimeters>` on the `Meters` side.
+
+    ```text
+    error[E0308]: mismatched types
+       |     println!("{:?}", b + a);
+       |                      -   ^ expected `Meters`, found `Millimeters`
+    ```
+
+    Addition in mathematics can be reordered, but `+` is a method call, and all that counts is what the type on the left implements. Supporting both orders takes two implementations.

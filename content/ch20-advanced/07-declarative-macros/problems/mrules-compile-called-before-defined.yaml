@@ -1,0 +1,91 @@
+id: mrules-compile-called-before-defined
+kind: compile
+title:
+  ko: 아래에 정의한 macro
+  en: A macro defined further down
+prompt:
+  ko: |-
+    `main` 아래에 있는 함수를 `main`에서 부르는 것은 됩니다. macro도 그럴까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    Calling a function from `main` that is defined below it works. Does it for a macro? If not, pick the line rustc points at.
+code: |
+  fn main() {
+      shout!("hi");
+  }
+
+  macro_rules! shout {
+      ($text:expr) => {
+          println!("{}!", $text.to_uppercase());
+      };
+  }
+expect:
+  compiles: false
+  error: no-code
+  line: 2
+explain:
+  ko: |-
+    컴파일되지 않습니다. 2번 줄입니다.
+
+    ```text
+    error: cannot find macro `shout` in this scope
+     --> src/main.rs:2:5
+      |
+    2 |     shout!("hi");
+      |     ^^^^^ consider moving the definition of `shout` before this call
+      |
+    note: a macro with the same name exists, but it appears later
+    ```
+
+    함수, struct, trait은 파일의 어디에 있든 서로를 봅니다. `macro_rules!`는 다릅니다. **위에서 아래로** 읽으면서 정의한 자리 다음부터만 보입니다. macro를 펼쳐야 그 안에 어떤 함수와 타입이 있는지 알 수 있으므로, 이름을 찾는 일보다 먼저 처리되기 때문입니다.
+
+    | | 정의보다 위에서 쓰기 | 다른 module에서 쓰기 |
+    |---|---|---|
+    | 함수 | 된다 | `use`와 `pub` |
+    | `macro_rules!` | 안 된다 | 아래의 방법 |
+
+    module을 나눌 때는 방법이 둘입니다.
+
+    ```rust
+    mod tools {
+        macro_rules! shout { ... }
+        pub(crate) use shout;         // 이제 보통 item처럼 경로로 쓴다
+    }
+    tools::shout!("hi");
+    ```
+
+    다른 crate에 내놓을 때는 `#[macro_export]`를 붙입니다. 그러면 어느 module에 정의했든 crate의 맨 위에 놓입니다.
+
+    고침은 정의를 `main` 위로 옮기는 것입니다.
+  en: |-
+    It does not compile, on line 2.
+
+    ```text
+    error: cannot find macro `shout` in this scope
+     --> src/main.rs:2:5
+      |
+    2 |     shout!("hi");
+      |     ^^^^^ consider moving the definition of `shout` before this call
+      |
+    note: a macro with the same name exists, but it appears later
+    ```
+
+    Functions, structs and traits see each other wherever they are in the file. `macro_rules!` is different. The file is read **from top to bottom**, and the macro is visible only after the place it is defined. Macros have to be expanded before anyone knows which functions and types are inside them, so they are dealt with ahead of looking up names.
+
+    | | Used above its definition | Used from another module |
+    |---|---|---|
+    | A function | Works | `use` and `pub` |
+    | `macro_rules!` | Does not work | See below |
+
+    When splitting into modules there are two ways.
+
+    ```rust
+    mod tools {
+        macro_rules! shout { ... }
+        pub(crate) use shout;         // now it is used by path like any item
+    }
+    tools::shout!("hi");
+    ```
+
+    To offer it to other crates, add `#[macro_export]`. Whatever module it was defined in, it is then placed at the top of the crate.
+
+    The fix is to move the definition above `main`.

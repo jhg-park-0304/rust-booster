@@ -1,0 +1,205 @@
+id: advlab-design-one-value-per-channel
+kind: design
+title:
+  ko: 채널마다 정해진 값의 타입
+  en: The type of value each channel has
+prompt:
+  ko: |-
+    집 안의 센서에서 값을 읽는 library입니다. 문 센서는 `bool`, 온도계는 `f64`, 전력계는 `u32`를 읽습니다. 요구사항은 다음과 같습니다.
+
+    - 채널 하나가 읽는 값의 타입은 **정확히 하나**다. 같은 채널에 다른 타입으로 한 번 더 구현하면 **컴파일되지 않아야 한다.**
+    - `collect(&door, 2)`는 `Vec<bool>`을 돌려준다. 부르는 쪽이 타입을 적거나 변환하지 않는다.
+    - 새 채널은 **다른 crate에서** 만든다. 이 library를 고치지 않고 더할 수 있어야 한다.
+
+    trait의 모양으로 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    This library reads values from sensors around a house. A door sensor reads a `bool`, a thermometer an `f64`, and a power meter a `u32`. The requirements are:
+
+    - One channel reads **exactly one** type of value. Implementing it once more on the same channel with another type **must not compile.**
+    - `collect(&door, 2)` returns a `Vec<bool>`. The caller neither writes a type nor converts anything.
+    - New channels are made **in other crates**. It must be possible to add one without changing this library.
+
+    Pick the right shape for the trait, and say why.
+options:
+  - id: A
+    title:
+      ko: "값의 타입을 generic parameter로: `Channel<V>`"
+      en: "The value type as a generic parameter: `Channel<V>`"
+    code: |
+      trait Channel<V> {
+          fn read(&self) -> V;
+      }
+
+      struct Door;
+
+      impl Channel<bool> for Door {
+          fn read(&self) -> bool {
+              true
+          }
+      }
+
+      fn collect<V, C: Channel<V>>(channel: &C, times: usize) -> Vec<V> {
+          (0..times).map(|_| channel.read()).collect()
+      }
+  - id: B
+    title:
+      ko: "값의 타입을 associated type으로: `type Value`"
+      en: "The value type as an associated type: `type Value`"
+    code: |
+      trait Channel {
+          type Value;
+
+          fn read(&self) -> Self::Value;
+      }
+
+      struct Door;
+
+      impl Channel for Door {
+          type Value = bool;
+
+          fn read(&self) -> bool {
+              true
+          }
+      }
+
+      fn collect<C: Channel>(channel: &C, times: usize) -> Vec<C::Value> {
+          (0..times).map(|_| channel.read()).collect()
+      }
+  - id: C
+    title:
+      ko: "무엇이든 담는 `Box<dyn Any>`를 돌려준다"
+      en: "Return a `Box<dyn Any>`, which holds anything"
+    code: |
+      use std::any::Any;
+
+      trait Channel {
+          fn read(&self) -> Box<dyn Any>;
+      }
+
+      struct Door;
+
+      impl Channel for Door {
+          fn read(&self) -> Box<dyn Any> {
+              Box::new(true)
+          }
+      }
+
+      fn collect<C: Channel>(channel: &C, times: usize) -> Vec<Box<dyn Any>> {
+          (0..times).map(|_| channel.read()).collect()
+      }
+  - id: D
+    title:
+      ko: "가능한 값을 모두 적은 enum `Value`를 돌려준다"
+      en: "Return an enum `Value` listing every possible value"
+    code: |
+      enum Value {
+          Switch(bool),
+          Number(f64),
+      }
+
+      trait Channel {
+          fn read(&self) -> Value;
+      }
+
+      struct Door;
+
+      impl Channel for Door {
+          fn read(&self) -> Value {
+              Value::Switch(true)
+          }
+      }
+
+      fn collect<C: Channel>(channel: &C, times: usize) -> Vec<Value> {
+          (0..times).map(|_| channel.read()).collect()
+      }
+best: B
+rubric:
+  - id: associated-type-allows-one-impl
+    point:
+      ko: |-
+        B의 `Channel`에는 parameter가 없어서 `Door`에 대한 `impl Channel for Door`는 하나뿐이다. `Value`를 `u32`로 한 번 더 구현하면 `E0119`(conflicting implementations)다. "값의 타입은 채널이 정하고, 정확히 하나다"가 trait의 모양에 들어 있다.
+      en: |-
+        `Channel` in B has no parameter, so there can be only one `impl Channel for Door`. Implementing it again with `u32` as `Value` is `E0119` (conflicting implementations). "The channel decides the type of the value, and there is exactly one" is in the shape of the trait.
+  - id: generic-parameter-allows-many
+    point:
+      ko: |-
+        A의 `Channel<bool>`과 `Channel<u32>`는 서로 다른 trait이라 `Door`에 둘 다 구현할 수 있다. 첫 요구사항을 어긴다. 그리고 둘째 `impl`이 더해지는 순간, 멀쩡하던 `Door.read()`와 `collect(&Door, 2)`가 `E0283`(type annotations needed)로 깨진다.
+      en: |-
+        `Channel<bool>` and `Channel<u32>` in A are different traits, so `Door` can implement both. That breaks the first requirement. And the moment a second `impl` is added, `Door.read()` and `collect(&Door, 2)`, which were fine, break with `E0283` (type annotations needed).
+  - id: any-drops-the-type
+    point:
+      ko: |-
+        C의 `collect`는 `Vec<Box<dyn Any>>`를 돌려준다. 부르는 쪽이 `downcast_ref::<bool>()`로 직접 되돌려야 하고, 타입을 잘못 적으면 컴파일 에러가 아니라 실행 중의 `None`이다. 두 번째 요구사항을 어긴다. 값마다 할당도 한 번 든다.
+      en: |-
+        `collect` in C returns a `Vec<Box<dyn Any>>`. The caller has to turn each value back with `downcast_ref::<bool>()`, and writing the wrong type is not a compile error but a `None` at run time. That breaks the second requirement. Each value costs an allocation too.
+  - id: enum-is-closed
+    point:
+      ko: |-
+        D의 `Value`는 이 library 안에 있다. 다른 crate가 `u32`나 색상을 읽는 채널을 만들려면 `Value`에 variant를 더해야 하는데 그럴 수 없다. 세 번째 요구사항을 어긴다. 부르는 쪽도 매번 `match`로 풀어야 하고, 문 센서가 `Number`를 돌려주는 것도 타입이 막지 못한다.
+      en: |-
+        `Value` in D is inside this library. For another crate to make a channel that reads a `u32` or a colour, a variant would have to be added to `Value`, and it cannot do that. The third requirement is broken. The caller also has to `match` every time, and no type stops a door sensor from returning a `Number`.
+  - id: generic-fn-names-the-type-through-the-channel
+    core: false
+    point:
+      ko: |-
+        B의 `collect`는 `Vec<C::Value>`를 돌려준다. 채널의 타입이 정해지면 값의 타입도 따라 정해지므로 type parameter가 하나면 된다. A의 `collect<V, C: Channel<V>>`는 `V`를 함께 끌고 다녀야 한다. `Iterator`의 `Item`이 associated type인 이유와 같다.
+      en: |-
+        `collect` in B returns a `Vec<C::Value>`. Once the type of the channel is known, so is the type of the value, and one type parameter is enough. `collect<V, C: Channel<V>>` in A has to drag `V` along. It is the same reason `Item` of `Iterator` is an associated type.
+  - id: dyn-needs-the-value-spelled-out
+    core: false
+    point:
+      ko: |-
+        B의 값: 값의 타입이 다른 채널들을 한 `Vec<Box<dyn Channel>>`에 담을 수 없다. `dyn Channel<Value = bool>`처럼 `Value`를 적어야 한다. 섞어 담는 것이 요구사항이었다면 C나 D를 다시 보아야 한다.
+      en: |-
+        The price of B: channels with different value types cannot go in one `Vec<Box<dyn Channel>>`. The `Value` has to be written, as in `dyn Channel<Value = bool>`. Had holding a mixture been a requirement, C and D would deserve another look.
+explain:
+  ko: |-
+    **B가 맞습니다.**
+
+    지금 있는 채널 하나로는 A와 B가 똑같이 움직입니다. `Door.read()`도 `collect(&Door, 2)`도 타입을 적지 않아도 됩니다. 누군가 `Door`에 `u32`로 읽는 구현을 하나 더했을 때 갈라집니다.
+
+    | 구현 | 둘째 `impl` | 원래 있던 `Door.read()` |
+    |---|---|---|
+    | A `Channel<V>` | **받아들인다** | **`E0283`: type annotations needed** |
+    | B `type Value` | **`E0119`: conflicting implementations** | 그대로 |
+
+    A에서 에러는 잘못한 사람이 아니라 `Door`를 **쓰던 모든 사람**에게 납니다. B에서는 둘째 `impl`을 적은 그 줄에서 멈춥니다.
+
+    고르는 기준은 한 문장입니다. **"이 타입에 대해 답이 하나인가, 여럿인가."**
+
+    | 질문 | 답 | 모양 |
+    |---|---|---|
+    | 이 채널이 읽는 값의 타입은? | 하나 | associated type |
+    | 이 iterator가 내놓는 것은? | 하나 | associated type (`Iterator::Item`) |
+    | 이 타입을 무엇으로부터 만들 수 있나? | 여럿 | generic parameter (`From<T>`) |
+    | 이 타입에 무엇을 더할 수 있나? | 여럿 | generic parameter (`Add<Rhs>`) |
+    | 더한 결과의 타입은? | 오른쪽 타입마다 하나 | associated type (`Add::Output`) |
+
+    `Add`가 둘을 함께 쓰는 것이 좋은 예입니다. 오른쪽에 올 타입은 부르는 쪽이 고르고(`Rhs`), 그것이 정해지면 결과는 하나입니다(`Output`).
+
+    **C와 D는 타입 정보를 버립니다.** 문 센서가 `bool`을 읽는다는 사실은 코드를 쓸 때 이미 아는데, C는 그것을 지우고 실행 중에 다시 묻고, D는 모두 아는 하나의 목록에 묶습니다. D는 채널의 종류가 닫혀 있고 여러 채널의 값을 한 `Vec`에 담아야 하는 프로그램에서는 좋은 선택입니다.
+  en: |-
+    **B is right.**
+
+    With the one channel there is now, A and B behave the same: neither `Door.read()` nor `collect(&Door, 2)` needs a type written. They part when someone adds one more implementation to `Door`, reading a `u32`.
+
+    | Implementation | The second `impl` | `Door.read()`, which was already there |
+    |---|---|---|
+    | A `Channel<V>` | **Accepted** | **`E0283`: type annotations needed** |
+    | B `type Value` | **`E0119`: conflicting implementations** | As before |
+
+    In A, the errors go not to the person who made the mistake but to **everyone who was using** `Door`. In B, it stops at the very line where the second `impl` was written.
+
+    The test for choosing is one sentence: **"for this type, is there one answer or several?"**
+
+    | Question | Answer | Shape |
+    |---|---|---|
+    | What type of value does this channel read? | One | Associated type |
+    | What does this iterator give? | One | Associated type (`Iterator::Item`) |
+    | What can this type be made from? | Several | Generic parameter (`From<T>`) |
+    | What can be added to this type? | Several | Generic parameter (`Add<Rhs>`) |
+    | What type is the sum? | One for each type on the right | Associated type (`Add::Output`) |
+
+    That `Add` uses both is a good example. The caller picks the type on the right (`Rhs`), and once that is settled there is one result (`Output`).
+
+    **C and D throw type information away.** That a door sensor reads a `bool` is known when the code is written. C erases it and asks again at run time, and D ties it to one list that everyone shares. D is a good choice in a program where the kinds of channel are closed and values of several channels have to go into one `Vec`.

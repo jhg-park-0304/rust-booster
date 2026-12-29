@@ -1,0 +1,81 @@
+id: unsf-trace-static-or-const
+kind: trace
+title:
+  ko: static으로 만든 counter와 const로 만든 counter
+  en: A counter in a static and one in a const
+prompt:
+  ko: |-
+    같은 타입, 같은 처음 값의 counter를 하나는 `static`으로, 하나는 `const`로 두었습니다. `next`는 값을 1 늘리고 **늘리기 전의 값**을 돌려줍니다. 출력을 예측하세요.
+  en: |-
+    Two counters have the same type and the same starting value, one in a `static` and one in a `const`. `next` adds 1 and returns **the value from before**. Predict the output.
+code: |
+  use std::sync::atomic::{AtomicU32, Ordering};
+
+  static SHARED: AtomicU32 = AtomicU32::new(0);
+  const START: AtomicU32 = AtomicU32::new(0);
+
+  fn next(counter: &AtomicU32) -> u32 {
+      counter.fetch_add(1, Ordering::Relaxed)
+  }
+
+  fn main() {
+      println!("{} {} {}", next(&SHARED), next(&SHARED), next(&SHARED));
+      println!("{} {} {}", next(&START), next(&START), next(&START));
+
+      let mine = START;
+      println!("{} {}", next(&mine), next(&mine));
+  }
+expect:
+  stdout: |
+    0 1 2
+    0 0 0
+    0 1
+explain:
+  ko: |-
+    ```text
+    0 1 2
+    0 0 0
+    0 1
+    ```
+
+    | | 무엇인가 | `&이름`이 가리키는 것 |
+    |---|---|---|
+    | `static` | 메모리에 있는 **장소** 하나 | 언제나 같은 곳 |
+    | `const` | 이름을 붙인 **값** | 쓸 때마다 새로 만든 값 |
+
+    `next(&START)`는 `next(&AtomicU32::new(0))`이라고 쓴 것과 같습니다. 세 번 부르면 counter 세 개가 새로 만들어지고, 각각 0에서 1이 된 뒤 버려집니다. 셋째 줄의 `mine`은 그렇게 만든 값 하나를 변수에 담은 것이라 두 번째 호출에서 1이 보입니다.
+
+    이 코드에는 경고가 하나도 없습니다. rustc에는 `START.fetch_add(...)`처럼 `const`를 직접 바꾸는 코드를 경고하는 lint가 있지만, 함수에 `&START`로 넘기면 걸리지 않습니다.
+
+    ```text
+    warning: mutation of an interior mutable `const` item with call to `fetch_add`
+      = note: each usage of a `const` item creates a new temporary
+    ```
+
+    `const`에 atomic이나 `Mutex`, `Cell`을 담은 줄은 그 자체로 의심할 만합니다. 바꾸려고 만든 타입인데 바꾼 결과가 남지 않습니다. 대부분 `static`을 쓰려던 것입니다. `const`를 쓰는 드문 경우는 셋째 줄처럼 "처음 값"의 틀로 쓸 때입니다.
+
+    `static`에는 조건이 하나 더 있습니다. 어느 thread에서나 보이므로 타입이 `Sync`여야 합니다. `static CACHE: RefCell<...>`은 그래서 컴파일되지 않습니다.
+  en: |-
+    ```text
+    0 1 2
+    0 0 0
+    0 1
+    ```
+
+    | | What it is | What `&NAME` points at |
+    |---|---|---|
+    | `static` | One **place** in memory | Always the same place |
+    | `const` | A **value** with a name | A value made anew at each use |
+
+    `next(&START)` is the same as writing `next(&AtomicU32::new(0))`. Three calls make three new counters, and each goes from 0 to 1 and is thrown away. `mine` on the third line holds one such value in a variable, so the second call sees 1.
+
+    There is not a single warning in this code. rustc has a lint for code that changes a `const` directly, as in `START.fetch_add(...)`, but passing `&START` to a function does not trigger it.
+
+    ```text
+    warning: mutation of an interior mutable `const` item with call to `fetch_add`
+      = note: each usage of a `const` item creates a new temporary
+    ```
+
+    A line that puts an atomic, a `Mutex` or a `Cell` in a `const` is suspicious in itself. The type exists to be changed, and the change does not stay. Most of the time a `static` was meant. The rare real use of the `const` is as a mould for a "starting value", as on the third line.
+
+    A `static` has one more condition. It is visible from every thread, so its type has to be `Sync`. That is why `static CACHE: RefCell<...>` does not compile.

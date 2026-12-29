@@ -14,9 +14,10 @@ export const NO_ERROR_CODE = 'no-code';
 
 /**
  * A rustc error code, e.g. E0382. A few errors have none, such as "future
- * cannot be sent between threads safely": those are written `no-code`.
+ * cannot be sent between threads safely": those are written `no-code`. A lint
+ * that is an error by default goes by its name, e.g. `static_mut_refs`.
  */
-const ErrorCode = z.string().regex(/^(E\d{4}|no-code)$/);
+const ErrorCode = z.string().regex(/^(E\d{4}|no-code|[a-z]+(_[a-z]+)+)$/);
 
 const Rubric = z
   .array(z.strictObject({ id, point: L10n, core: z.boolean().default(true) }))

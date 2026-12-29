@@ -1,0 +1,213 @@
+id: advlab-design-two-currencies
+kind: design
+title:
+  ko: 원과 센트를 섞지 못하게
+  en: Keeping won and cents apart
+prompt:
+  ko: |-
+    결제 코드에 원으로 된 금액과 센트로 된 금액이 함께 나옵니다. 지금은 모두 `i64`이고, 지난달에 센트로 된 수수료를 원으로 된 합계에 더한 사고가 있었습니다. 요구사항은 다음과 같습니다.
+
+    - 원과 센트를 더하거나 비교하는 코드, 원을 받는 함수에 센트를 넘기는 코드는 **컴파일되지 않아야 한다.**
+    - 원끼리 더한 결과는 **여전히 원이다.** 그 결과를 다시 센트와 섞는 것도 막혀야 한다.
+    - 금액은 수백만 개를 `Vec`에 담는다. `i64`보다 커지지 않아야 한다.
+
+    금액의 타입으로 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    Payment code handles amounts in won and amounts in cents side by side. They are all `i64` today, and last month a fee in cents was added to a total in won. The requirements are:
+
+    - Code that adds or compares won and cents, or passes cents to a function that takes won, **must not compile.**
+    - Won added to won **is still won.** Mixing that result with cents has to be stopped as well.
+    - Millions of amounts are kept in a `Vec`. They must not grow larger than an `i64`.
+
+    Pick the right type for the amounts, and say why.
+options:
+  - id: A
+    title:
+      ko: "type alias로 이름을 나눈다"
+      en: "Separate names with type aliases"
+    code: |
+      type Won = i64;
+      type Cents = i64;
+
+      fn total(prices: &[Won]) -> Won {
+          prices.iter().sum()
+      }
+  - id: B
+    title:
+      ko: "enum 하나로 묶고, 더할 때 통화를 확인한다"
+      en: "One enum, with the currency checked on every addition"
+    code: |
+      #[derive(Debug, Clone, Copy, PartialEq)]
+      enum Money {
+          Won(i64),
+          Cents(i64),
+      }
+
+      impl Money {
+          fn add(self, other: Money) -> Result<Money, String> {
+              match (self, other) {
+                  (Money::Won(a), Money::Won(b)) => Ok(Money::Won(a + b)),
+                  (Money::Cents(a), Money::Cents(b)) => Ok(Money::Cents(a + b)),
+                  _ => Err(String::from("different currencies")),
+              }
+          }
+      }
+
+      fn total(prices: &[Money]) -> Result<Money, String> {
+          prices.iter().try_fold(Money::Won(0), |sum, price| sum.add(*price))
+      }
+  - id: C
+    title:
+      ko: "newtype으로 나누고, 쓰기 편하게 i64로 Deref한다"
+      en: "Newtypes, with a Deref to i64 for convenience"
+    code: |
+      use std::ops::Deref;
+
+      struct Won(i64);
+      struct Cents(i64);
+
+      impl Deref for Won {
+          type Target = i64;
+
+          fn deref(&self) -> &i64 {
+              &self.0
+          }
+      }
+
+      impl Deref for Cents {
+          type Target = i64;
+
+          fn deref(&self) -> &i64 {
+              &self.0
+          }
+      }
+
+      fn total(prices: &[Won]) -> Won {
+          Won(prices.iter().map(|price| **price).sum())
+      }
+  - id: D
+    title:
+      ko: "newtype으로 나누고, 필요한 연산만 자기 타입으로 구현한다"
+      en: "Newtypes, implementing only the needed operations on themselves"
+    code: |
+      use std::ops::Add;
+
+      #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+      struct Won(i64);
+      #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+      struct Cents(i64);
+
+      impl Add for Won {
+          type Output = Won;
+
+          fn add(self, other: Won) -> Won {
+              Won(self.0 + other.0)
+          }
+      }
+
+      impl Add for Cents {
+          type Output = Cents;
+
+          fn add(self, other: Cents) -> Cents {
+              Cents(self.0 + other.0)
+          }
+      }
+
+      fn total(prices: &[Won]) -> Won {
+          prices.iter().fold(Won(0), |sum, price| sum + *price)
+      }
+best: D
+rubric:
+  - id: alias-is-the-same-type
+    point:
+      ko: |-
+        A의 `Won`과 `Cents`는 둘 다 `i64`의 다른 이름이다. 새 타입이 아니므로 `won + cents`도, `total(&[won, cents])`도 경고 없이 컴파일된다. 사고가 난 코드에 이름만 붙인 것이다.
+      en: |-
+        `Won` and `Cents` in A are both other names for `i64`. They are not new types, so `won + cents` and `total(&[won, cents])` compile without a warning. It only puts names on the code that caused the accident.
+  - id: enum-moves-the-check-to-run-time
+    point:
+      ko: |-
+        B는 두 통화가 한 타입이라서 섞는 코드가 컴파일되고, 실행해야 `Err`가 나온다. 첫 번째 요구사항은 컴파일되지 않는 것이다. 게다가 어느 통화인지를 값마다 들고 다니므로 16바이트가 되어 크기 조건도 어긴다.
+      en: |-
+        In B the two currencies are one type, so mixing them compiles, and only running it gives the `Err`. The first requirement is that it does not compile. Each value also carries which currency it is, which makes it 16 bytes and breaks the size condition.
+  - id: deref-opens-the-back-door
+    point:
+      ko: |-
+        C는 newtype이지만 `Deref`가 안의 `i64`를 다시 꺼내 준다. `*won + *cents`가 컴파일되고 결과는 단위 없는 `i64`다. `&i64`를 받는 함수에는 `&cents`가 deref coercion으로 그대로 들어간다. newtype으로 막은 것을 `Deref`가 열어 준다.
+      en: |-
+        C uses newtypes, but the `Deref` hands the `i64` inside back out. `*won + *cents` compiles, and the result is an `i64` with no unit. A function that takes `&i64` accepts `&cents` as it is through deref coercion. What the newtype closed, the `Deref` opens.
+  - id: add-with-output-self-keeps-the-unit
+    point:
+      ko: |-
+        D의 `impl Add for Won`은 `Won + Won`만 정의하고 `Output`이 `Won`이다. `won + cents`는 `E0308`이고, 더한 결과도 `Won`이라 다음 연산에서도 막힌다. 비교도 derive한 `PartialEq`와 `PartialOrd`가 같은 타입끼리만 한다.
+      en: |-
+        `impl Add for Won` in D defines only `Won + Won`, with `Won` as the `Output`. `won + cents` is `E0308`, and the sum is again a `Won`, so the next operation is guarded too. Comparisons are the same: the derived `PartialEq` and `PartialOrd` compare only a type with itself.
+  - id: newtype-is-free-at-run-time
+    core: false
+    point:
+      ko: |-
+        D의 `Won`은 field 하나인 struct라 크기가 `i64`와 같은 8바이트다. 구분은 컴파일할 때만 있고 실행할 때는 비용이 없다.
+      en: |-
+        `Won` in D is a struct with one field and has the size of an `i64`, 8 bytes. The distinction exists only while compiling and costs nothing at run time.
+  - id: boilerplate-is-the-price
+    core: false
+    point:
+      ko: |-
+        D의 값은 되풀이되는 코드다. 필요한 연산을 타입마다 구현해야 한다. 통화가 많아지면 `macro_rules!`나 `Money<C>` 같은 generic으로 줄일 수 있다. 필요하지 않은 연산(금액 곱하기 금액)이 없는 것은 단점이 아니라 장점이다.
+      en: |-
+        The price of D is repeated code: each operation has to be implemented for each type. With many currencies, a `macro_rules!` or a generic such as `Money<C>` cuts it down. That operations nobody needs (an amount times an amount) are missing is an advantage, not a drawback.
+explain:
+  ko: |-
+    **D가 맞습니다.**
+
+    12,000원에 250센트를 더하는 코드를 네 구현에서 써 봤습니다.
+
+    | 구현 | 쓴 코드 | 결과 |
+    |---|---|---|
+    | A alias | `total(&[won, cents])` | 컴파일된다. **12250** |
+    | B enum | `won.add(cents)` | 컴파일된다. 실행하면 `Err("different currencies")` |
+    | C `Deref` | `*won + *cents` | 컴파일된다. **12250** (`i64`) |
+    | D `Add` | `won + cents` | **`E0308`.** expected `Won`, found `Cents` |
+
+    **A는 문서입니다.** alias는 긴 타입을 짧게 쓰는 도구이고, 구분하는 도구가 아닙니다. 읽는 사람에게는 도움이 되지만 컴파일러에게는 아무 말도 하지 않습니다.
+
+    **B는 다른 문제의 답입니다.** 통화가 실행 중에 정해진다면(사용자가 고른 통화, 파일에서 읽은 통화) enum이 맞습니다. 여기서는 어느 금액이 원인지 코드를 쓰는 때에 이미 압니다. 그때 아는 것은 타입에 적는 편이 낫습니다.
+
+    **C가 함정입니다.** newtype을 쓰면 안쪽 타입의 method를 못 쓴다는 불편이 있고, `Deref`는 그것을 한꺼번에 풀어 줍니다. 한꺼번에 푸는 것이 문제입니다. `Meters`를 `f64`처럼 쓸 수 있게 하면 `Meters`를 만든 이유가 사라집니다. `Deref`는 `Box`나 `Rc`처럼 **다른 값을 가리키는 타입**의 것입니다.
+
+    | newtype을 만든 이유 | `Deref` |
+    |---|---|
+    | 섞이는 것을 막는다 (단위, id) | 구현하지 않는다 |
+    | 조건을 지킨다 (정렬된 `Vec`, 검증된 이메일) | 읽기만 하는 method를 골라서 넘긴다 |
+    | 남의 타입에 남의 trait을 구현한다 | 편의를 위해 고려할 수 있다 |
+
+    **D의 `Output`을 보세요.** `type Output = i64`라고 적었다면 `won + won`이 `i64`가 되고, 그 다음 줄에서 센트와 섞여도 막지 못합니다. 연산이 **단위를 잃지 않는지**가 두 번째 요구사항입니다.
+
+    값을 꺼내야 하는 자리(DB에 쓰기, 화면에 표시)는 `won.0`으로 꺼냅니다. 그 자리들은 검색해서 셀 수 있고, 리뷰는 거기에 집중하면 됩니다.
+  en: |-
+    **D is right.**
+
+    Adding 250 cents to 12,000 won was written in all four.
+
+    | Implementation | Code | Result |
+    |---|---|---|
+    | A alias | `total(&[won, cents])` | Compiles. **12250** |
+    | B enum | `won.add(cents)` | Compiles. When run, `Err("different currencies")` |
+    | C `Deref` | `*won + *cents` | Compiles. **12250** (an `i64`) |
+    | D `Add` | `won + cents` | **`E0308`:** expected `Won`, found `Cents` |
+
+    **A is documentation.** An alias is a tool for writing a long type in short, not for telling types apart. It helps the reader and says nothing to the compiler.
+
+    **B answers a different problem.** If the currency is decided at run time (one the user picked, one read from a file), an enum is right. Here, which amounts are won is known when the code is written, and what is known then is better written in the type.
+
+    **C is the trap.** A newtype has the inconvenience that the methods of the inner type are gone, and `Deref` brings them back all at once. All at once is the problem. If `Meters` can be used as an `f64`, the reason for making `Meters` is gone. `Deref` belongs to **types that point at another value**, like `Box` and `Rc`.
+
+    | Why the newtype was made | `Deref` |
+    |---|---|
+    | To stop mixing (units, ids) | Do not implement it |
+    | To keep a condition (a sorted `Vec`, a validated email) | Pass through chosen methods that only read |
+    | To implement someone else's trait on someone else's type | Can be considered, for convenience |
+
+    **Look at the `Output` of D.** Had it been `type Output = i64`, `won + won` would be an `i64`, and nothing would stop it from being mixed with cents on the next line. The second requirement is that an operation **does not lose the unit**.
+
+    Where the value has to come out (writing to a database, showing it on a screen), take it out with `won.0`. Those places can be searched for and counted, and review can concentrate on them.

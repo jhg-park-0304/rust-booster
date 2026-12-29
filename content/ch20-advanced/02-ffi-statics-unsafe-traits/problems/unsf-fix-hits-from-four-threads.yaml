@@ -1,0 +1,155 @@
+id: unsf-fix-hits-from-four-threads
+kind: fix
+title:
+  ko: thread 넷이 바꾸는 전역 변수
+  en: A global changed by four threads
+prompt:
+  ko: |-
+    thread 넷이 각각 1000번씩 `HITS`를 늘립니다. 지금은 `E0133`으로 컴파일되지 않습니다. **언제 돌려도** 4000이 나오도록 고치세요. `record_hit()`을 인자 없이 부르는 것은 그대로 둡니다.
+
+    기대하는 출력:
+
+    ```text
+    hits: 4000
+    ```
+  en: |-
+    Four threads each increase `HITS` 1000 times. Right now it does not compile, with `E0133`. Fix it so that the result is 4000 **every time it runs**. Keep calling `record_hit()` without arguments.
+
+    Expected output:
+
+    ```text
+    hits: 4000
+    ```
+code: |
+  use std::thread;
+
+  static mut HITS: u32 = 0;
+
+  fn record_hit() {
+      HITS += 1;
+  }
+
+  fn main() {
+      let workers: Vec<_> = (0..4)
+          .map(|_| {
+              thread::spawn(|| {
+                  for _ in 0..1000 {
+                      record_hit();
+                  }
+              })
+          })
+          .collect();
+
+      for worker in workers {
+          worker.join().unwrap();
+      }
+
+      println!("hits: {}", unsafe { HITS });
+  }
+starter:
+  error: E0133
+expect:
+  stdout: |
+    hits: 4000
+solution: |
+  use std::sync::atomic::{AtomicU32, Ordering};
+  use std::thread;
+
+  static HITS: AtomicU32 = AtomicU32::new(0);
+
+  fn record_hit() {
+      HITS.fetch_add(1, Ordering::Relaxed);
+  }
+
+  fn main() {
+      let workers: Vec<_> = (0..4)
+          .map(|_| {
+              thread::spawn(|| {
+                  for _ in 0..1000 {
+                      record_hit();
+                  }
+              })
+          })
+          .collect();
+
+      for worker in workers {
+          worker.join().unwrap();
+      }
+
+      println!("hits: {}", HITS.load(Ordering::Relaxed));
+  }
+forbid:
+  - pattern: \bunsafe\b
+    message:
+      ko: "`unsafe`로 감싸면 컴파일은 되지만 data race가 그대로 남습니다. `unsafe` 없이 고치세요."
+      en: "Wrapping it in `unsafe` compiles but leaves the data race in place. Fix it without `unsafe`."
+  - pattern: static\s+mut
+    message:
+      ko: "`static mut` 대신 여러 thread가 함께 써도 되는 타입을 쓰세요."
+      en: "Instead of `static mut`, use a type that several threads may share."
+require:
+  - pattern: record_hit\(\);
+    message:
+      ko: "`record_hit()`은 인자 없이 부르는 모양 그대로 두세요."
+      en: "Keep the call `record_hit()` without arguments."
+explain:
+  ko: |-
+    ```rust
+    static HITS: AtomicU32 = AtomicU32::new(0);
+
+    fn record_hit() {
+        HITS.fetch_add(1, Ordering::Relaxed);
+    }
+    ```
+
+    읽을 때는 `HITS.load(Ordering::Relaxed)`입니다.
+
+    에러 메시지만 따라가면 6번 줄을 `unsafe { HITS += 1 };`로 바꾸게 됩니다. 컴파일되고, 돌려 보면 4000보다 작은 수가 나옵니다. 여기서 실제로 돌렸을 때는 1254였고, 매번 다릅니다. `HITS += 1`은 읽고, 더하고, 쓰는 세 단계인데 두 thread가 같은 값을 읽으면 하나가 사라집니다.
+
+    틀린 수가 나오는 것보다 나쁜 것은 이것이 UB라는 점입니다. Miri의 판정입니다.
+
+    ```text
+    error: Undefined Behavior: Data race detected between (1) non-atomic write on thread `unnamed-1` and (2) non-atomic read on thread `unnamed-2` at alloc1
+    ```
+
+    `fetch_add`는 읽고 더하고 쓰는 일을 나눌 수 없는 한 동작으로 합니다. `&self`로 바꿀 수 있어서 `static`에 `mut`이 필요 없고, 여러 thread가 함께 써도 되는 타입(`Sync`)이라 `unsafe`도 필요 없습니다.
+
+    `static HITS: Mutex<u32> = Mutex::new(0);`도 맞는 답입니다. 고르는 기준은 이렇습니다.
+
+    | 전역에 둘 것 | 쓸 타입 |
+    |---|---|
+    | 수나 flag 하나 | `AtomicU32`, `AtomicBool` |
+    | 여러 값을 함께 바꾸는 상태 | `Mutex<T>` |
+    | 처음 쓸 때 한 번 만들고 바꾸지 않는 값 | `LazyLock<T>`, `OnceLock<T>` |
+
+    이 셋으로 되지 않는 경우는 드뭅니다. 새 코드에서 `static mut`을 보면 셋 중 무엇으로 바꿀지부터 이야기하세요.
+  en: |-
+    ```rust
+    static HITS: AtomicU32 = AtomicU32::new(0);
+
+    fn record_hit() {
+        HITS.fetch_add(1, Ordering::Relaxed);
+    }
+    ```
+
+    To read it, use `HITS.load(Ordering::Relaxed)`.
+
+    Follow only the error message and you end up changing line 6 to `unsafe { HITS += 1 };`. That compiles, and running it gives a number smaller than 4000. When it was actually run here it was 1254, and it differs each time. `HITS += 1` is three steps, read, add and write, and when two threads read the same value one increase is lost.
+
+    Worse than a wrong number is that this is UB. Here is what Miri says.
+
+    ```text
+    error: Undefined Behavior: Data race detected between (1) non-atomic write on thread `unnamed-1` and (2) non-atomic read on thread `unnamed-2` at alloc1
+    ```
+
+    `fetch_add` reads, adds and writes as one step that cannot be divided. It changes the value through `&self`, so the `static` needs no `mut`, and it is a type several threads may share (`Sync`), so no `unsafe` is needed either.
+
+    `static HITS: Mutex<u32> = Mutex::new(0);` is a correct answer too. This is how to choose.
+
+    | What goes in the global | Type to use |
+    |---|---|
+    | One number or flag | `AtomicU32`, `AtomicBool` |
+    | State where several values change together | `Mutex<T>` |
+    | A value made once on first use and never changed | `LazyLock<T>`, `OnceLock<T>` |
+
+    Cases that none of these cover are rare. When you see a `static mut` in new code, start by discussing which of the three replaces it.

@@ -1,0 +1,127 @@
+id: advty-fix-a-generic-that-takes-str
+kind: fix
+title:
+  ko: 문자열 literal만 못 받는 generic 함수
+  en: A generic function that refuses only string literals
+prompt:
+  ko: |-
+    `boxed_line`은 찍을 수 있는 것이면 무엇이든 빌려서 받는 함수입니다. `String`과 숫자는 되는데 문자열 literal에서 `E0277`이 납니다. **`main`은 그대로 두고** 함수를 고치세요.
+
+    기대하는 출력:
+
+    ```text
+    | report |
+    | 7 |
+    | draft |
+    ```
+  en: |-
+    `boxed_line` borrows anything that can be printed. A `String` and a number work, but a string literal gives `E0277`. Fix the function, and **leave `main` as it is**.
+
+    Expected output:
+
+    ```text
+    | report |
+    | 7 |
+    | draft |
+    ```
+code: |
+  use std::fmt::Display;
+
+  fn boxed_line<T: Display>(text: &T) -> String {
+      format!("| {text} |")
+  }
+
+  fn main() {
+      let owned = String::from("report");
+      println!("{}", boxed_line(&owned));
+      println!("{}", boxed_line(&7));
+      println!("{}", boxed_line("draft"));
+  }
+starter:
+  error: E0277
+expect:
+  stdout: |
+    | report |
+    | 7 |
+    | draft |
+solution: |
+  use std::fmt::Display;
+
+  fn boxed_line<T: Display + ?Sized>(text: &T) -> String {
+      format!("| {text} |")
+  }
+
+  fn main() {
+      let owned = String::from("report");
+      println!("{}", boxed_line(&owned));
+      println!("{}", boxed_line(&7));
+      println!("{}", boxed_line("draft"));
+  }
+require:
+  - pattern: boxed_line\("draft"\)
+    message:
+      ko: '`main`의 `boxed_line("draft")`는 그대로 두세요.'
+      en: 'Keep `boxed_line("draft")` in `main` as it is.'
+  - pattern: boxed_line\(&owned\)[\s\S]*boxed_line\(&7\)
+    message:
+      ko: "`main`의 다른 두 호출도 그대로 두세요."
+      en: "Keep the other two calls in `main` as well."
+explain:
+  ko: |-
+    ```text
+    error[E0277]: the size for values of type `str` cannot be known at compilation time
+      --> src/main.rs:11:31
+       |
+    11 |     println!("{}", boxed_line("draft"));
+       |                               ^^^^^^^ doesn't have a size known at compile-time
+       |
+    note: required by an implicit `Sized` bound in `boxed_line`
+    ```
+
+    `"draft"`는 `&str`이고, 함수가 받는 것은 `&T`입니다. 둘을 맞추면 `T`는 `str`입니다. 그런데 rustc는 모든 generic parameter에 `Sized`를 **적지 않아도 붙입니다.**
+
+    ```rust
+    fn boxed_line<T: Display>(text: &T)            // 쓴 것
+    fn boxed_line<T: Display + Sized>(text: &T)    // rustc가 읽는 것
+    ```
+
+    `?Sized`는 그 숨은 조건을 떼는 표시입니다. "`Sized`일 수도, 아닐 수도 있다"고 읽습니다. 이 `?`는 `Sized`에만 씁니다.
+
+    ```rust
+    fn boxed_line<T: Display + ?Sized>(text: &T) -> String {
+    ```
+
+    이제 본문에서 `T` 값을 직접 변수에 담을 수는 없습니다. `&T`로만 다루어야 하는데, 이 함수는 처음부터 그렇게 하고 있었습니다.
+
+    `fn boxed_line(text: impl Display)`나 `text: &dyn Display`로 바꾸는 것은 어떨까요. 앞의 것은 됩니다. `&str`도 `Display`이고 크기를 아는 타입이라 `T`가 `&str`이 되기 때문입니다. 뒤의 것은 세 번째 호출에서 다시 막힙니다. `&str`을 `&dyn Display`로 바꾸려면 `str`이 `Sized`여야 합니다.
+
+    library에서 `&T`를 받는 함수를 만들 때 `?Sized`를 붙여 두면 `str`, slice, `dyn Trait`까지 받습니다. 표준 라이브러리의 `size_of_val<T: ?Sized>(val: &T)`나 `Box<T: ?Sized>`가 그렇습니다.
+  en: |-
+    ```text
+    error[E0277]: the size for values of type `str` cannot be known at compilation time
+      --> src/main.rs:11:31
+       |
+    11 |     println!("{}", boxed_line("draft"));
+       |                               ^^^^^^^ doesn't have a size known at compile-time
+       |
+    note: required by an implicit `Sized` bound in `boxed_line`
+    ```
+
+    `"draft"` is a `&str`, and the function takes a `&T`. Line them up and `T` is `str`. But rustc adds `Sized` to every generic parameter **without your writing it**.
+
+    ```rust
+    fn boxed_line<T: Display>(text: &T)            // what was written
+    fn boxed_line<T: Display + Sized>(text: &T)    // what rustc reads
+    ```
+
+    `?Sized` takes that hidden bound away. Read it as "may or may not be `Sized`". This `?` is used only with `Sized`.
+
+    ```rust
+    fn boxed_line<T: Display + ?Sized>(text: &T) -> String {
+    ```
+
+    Now the body cannot put a `T` in a variable directly. It has to work through `&T`, which this function was doing from the start.
+
+    What about changing it to `fn boxed_line(text: impl Display)`, or to `text: &dyn Display`? The first works. `&str` is itself `Display` and has a known size, so `T` becomes `&str`. The second is stopped again at the third call. Turning a `&str` into a `&dyn Display` requires `str` to be `Sized`.
+
+    When you write a library function that takes a `&T`, adding `?Sized` lets it accept `str`, slices and `dyn Trait` as well. `size_of_val<T: ?Sized>(val: &T)` and `Box<T: ?Sized>` in the standard library do so.

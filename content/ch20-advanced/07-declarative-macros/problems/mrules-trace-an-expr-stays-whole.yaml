@@ -1,0 +1,102 @@
+id: mrules-trace-an-expr-stays-whole
+kind: trace
+title:
+  ko: 괄호가 없는 macro
+  en: Macros without parentheses
+prompt:
+  ko: |-
+    두 macro의 본문에는 괄호가 없습니다. C의 `#define SQUARE(x) x * x`와 같은 모양입니다. 출력을 예측하세요.
+  en: |-
+    The bodies of these two macros have no parentheses. They look like C's `#define SQUARE(x) x * x`. Predict the output.
+code: |
+  macro_rules! square {
+      ($x:expr) => {
+          $x * $x
+      };
+  }
+
+  macro_rules! sum {
+      ($x:expr, $y:expr) => {
+          $x + $y
+      };
+  }
+
+  fn main() {
+      println!("{}", square!(1 + 2));
+      println!("{}", square!(sum!(1, 2)));
+      println!("{}", sum!(1, 2) * 10);
+      println!("{}", 10 - sum!(1, 2));
+      println!("{}", -square!(3));
+  }
+expect:
+  stdout: |
+    9
+    9
+    30
+    7
+    -9
+explain:
+  ko: |-
+    ```text
+    9
+    9
+    30
+    7
+    -9
+    ```
+
+    글자를 그대로 붙여 넣는다면 `square!(1 + 2)`는 `1 + 2 * 1 + 2`가 되어 5입니다. C의 macro가 그렇습니다. Rust에서는 그렇지 않습니다.
+
+    macro가 다루는 것은 글자가 아니라 **이미 읽어서 묶은 코드 조각**입니다. 두 방향에서 보호됩니다.
+
+    | | 규칙 | 예 |
+    |---|---|---|
+    | 들어갈 때 | `$x:expr`은 식 하나로 묶인 채 들어간다 | `(1 + 2) * (1 + 2)` |
+    | 나올 때 | 식의 자리에서 부른 macro의 결과는 식 하나로 묶인다 | `(1 + 2) * 10`, `10 - (1 + 2)` |
+
+    그래서 `sum!(1, 2) * 10`은 `1 + 2 * 10`인 21이 아니라 30입니다. C에서 괄호를 겹겹이 쓰던 습관은 필요하지 않습니다.
+
+    `tt`(token 하나)로 받으면 이 보호가 없습니다.
+
+    ```rust
+    macro_rules! square {
+        ($($x:tt)*) => { $($x)* * $($x)* };
+    }
+    square!(1 + 2)      // 1 + 2 * 1 + 2 = 5
+    ```
+
+    `tt`는 문법을 새로 만들 때 필요한 도구입니다. 식 하나를 받을 자리에 `tt`를 쓴 macro를 보면 이유를 물으세요.
+
+    묶이는 것과 여러 번 계산되는 것은 다른 문제입니다. `square!(next())`는 묶여 있지만 여전히 `next()`를 두 번 부릅니다.
+  en: |-
+    ```text
+    9
+    9
+    30
+    7
+    -9
+    ```
+
+    If the characters were pasted as they are, `square!(1 + 2)` would be `1 + 2 * 1 + 2`, which is 5. That is what a C macro does. Rust does not.
+
+    What a macro handles is not characters but **pieces of code already read and grouped**. The protection works in two directions.
+
+    | | Rule | Example |
+    |---|---|---|
+    | Going in | `$x:expr` goes in as one grouped expression | `(1 + 2) * (1 + 2)` |
+    | Coming out | The result of a macro called where an expression goes is one grouped expression | `(1 + 2) * 10`, `10 - (1 + 2)` |
+
+    So `sum!(1, 2) * 10` is 30, not the 21 of `1 + 2 * 10`. The C habit of layering parentheses is not needed.
+
+    Take the argument as `tt` (a single token) and this protection is gone.
+
+    ```rust
+    macro_rules! square {
+        ($($x:tt)*) => { $($x)* * $($x)* };
+    }
+    square!(1 + 2)      // 1 + 2 * 1 + 2 = 5
+    ```
+
+    `tt` is a tool for creating new syntax. When you see a macro that uses `tt` where one expression is taken, ask why.
+
+    Being grouped and being computed several times are separate matters. `square!(next())` is grouped, and still calls `next()` twice.

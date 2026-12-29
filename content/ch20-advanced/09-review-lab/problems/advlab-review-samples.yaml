@@ -1,0 +1,354 @@
+id: advlab-review-samples
+kind: review
+title:
+  ko: unsafe로 빠르게 만든 Samples
+  en: A Samples made fast with unsafe
+prompt:
+  ko: |-
+    AI가 작성한 코드입니다. 경고 없이 컴파일되고, 기존 테스트인 아래 `main`의 출력도 기대한 값과 같습니다. 요구사항은 다음과 같습니다.
+
+    - `Samples`의 method는 모두 safe 함수다. **safe 코드에서 어떻게 부르더라도** undefined behavior가 없어야 한다.
+    - `get`은 그 자리에 값이 없으면 `None`이다.
+    - `pair_mut(i, j)`는 두 값을 함께 고치게 해 준다. 줄 수 없으면 `None`이다.
+    - `get`은 **여러 스레드가 동시에** 부른다. `reads`는 `get`이 불린 횟수를 정확히 센다.
+    - 성능은 재어 보지 않았고, 따로 정한 목표도 없다.
+
+    리뷰 코멘트를 작성하세요. 문제마다 어느 줄인지, 왜 문제인지, 어떻게 고칠지를 씁니다.
+  en: |-
+    An AI wrote this code. It compiles with no warnings, and the output of the existing test, the `main` below, is what was expected. The requirements are:
+
+    - Every method of `Samples` is a safe function. **However safe code calls them**, there must be no undefined behavior.
+    - `get` gives `None` when there is no value at that place.
+    - `pair_mut(i, j)` lets two values be changed together. It gives `None` when it cannot hand them out.
+    - `get` is called by **several threads at the same time**. `reads` counts exactly how often `get` was called.
+    - Performance has not been measured, and no target has been set.
+
+    Write your review comments. For each problem say which line, why it is a problem, and how to fix it.
+code: |
+  mod samples {
+      use std::cell::Cell;
+
+      /// Two values to change together.
+      pub type Pair<'a> = (&'a mut i32, &'a mut i32);
+
+      /// Measurements in the order they came in.
+      pub struct Samples {
+          values: Vec<i32>,
+          reads: Cell<u64>,
+      }
+
+      // `get` is called from several threads.
+      unsafe impl Sync for Samples {}
+
+      impl Samples {
+          pub fn new(values: Vec<i32>) -> Samples {
+              Samples { values, reads: Cell::new(0) }
+          }
+
+          /// The value at `index`, or `None` when there is none.
+          pub fn get(&self, index: usize) -> Option<i32> {
+              self.reads.set(self.reads.get() + 1);
+              if index > self.values.len() {
+                  return None;
+              }
+              let first = self.values.as_ptr();
+              Some(unsafe { *first.add(index) })
+          }
+
+          /// The values at `i` and `j`, or `None` when they cannot be given out.
+          pub fn pair_mut(&mut self, i: usize, j: usize) -> Option<Pair<'_>> {
+              if i >= self.values.len() || j >= self.values.len() {
+                  return None;
+              }
+              let first = self.values.as_mut_ptr();
+              unsafe { Some((&mut *first.add(i), &mut *first.add(j))) }
+          }
+
+          /// The largest distance from zero.
+          pub fn peak(&self) -> u32 {
+              let mut peak = 0;
+              for i in 0..self.values.len() {
+                  peak = peak.max(unsafe { self.values.get_unchecked(i) }.unsigned_abs());
+              }
+              peak
+          }
+
+          /// The same memory as bytes, to be written to a file.
+          pub fn as_bytes(&self) -> &[u8] {
+              let len = size_of_val(self.values.as_slice());
+              // SAFETY: `len` bytes are initialized, `u8` has no alignment to keep,
+              // and the bytes are borrowed from `self`.
+              unsafe { std::slice::from_raw_parts(self.values.as_ptr().cast::<u8>(), len) }
+          }
+
+          pub fn reads(&self) -> u64 {
+              self.reads.get()
+          }
+      }
+  }
+harness: |
+  use samples::Samples;
+
+  fn main() {
+      let mut samples = Samples::new(vec![3, -8, 5]);
+
+      if let Some((a, b)) = samples.pair_mut(0, 2) {
+          std::mem::swap(a, b);
+      }
+      println!("{:?} {:?} {:?}", samples.get(0), samples.get(2), samples.get(9));
+      println!("peak {}, {} bytes", samples.peak(), samples.as_bytes().len());
+
+      std::thread::scope(|scope| {
+          scope.spawn(|| println!("from a thread: {:?}", samples.get(1)));
+      });
+      println!("{} reads", samples.reads());
+  }
+expect:
+  stdout: |
+    Some(5) Some(3) None
+    peak 8, 12 bytes
+    from a thread: Some(-8)
+    4 reads
+issues:
+  - id: get-reads-one-past-the-end
+    severity: major
+    lines: [24, 28]
+    title:
+      ko: "`get`의 검사가 `index > len`이라 `index`가 길이와 같을 때 통과하고, 28번 줄이 `Vec`의 끝 다음 자리를 읽는다"
+      en: "The check in `get` is `index > len`, so an `index` equal to the length passes and line 28 reads the place after the end of the `Vec`"
+    detail:
+      ko: |-
+        값이 3개면 쓸 수 있는 index는 0, 1, 2다. 24번 줄은 `>`라서 3을 막지 못하고, 28번 줄이 할당된 메모리 밖의 4바이트를 읽는다. undefined behavior다. 요구사항대로라면 `None`이어야 하는데 `Some(아무 값)`이 나온다. 기존 테스트는 9만 시험해서 드러나지 않는다. `>=`로 바꾸면 고쳐지지만, 더 나은 고침은 24~28번 줄을 `self.values.get(index).copied()` 한 줄로 바꾸는 것이다. 같은 검사를 표준 라이브러리가 하고 `unsafe`가 사라진다.
+      en: |-
+        With 3 values, the usable indexes are 0, 1 and 2. Line 24 is `>` and does not stop 3, and line 28 reads 4 bytes outside the allocated memory. That is undefined behavior. The requirement says `None`, and what comes out is `Some(anything)`. The existing test tries only 9, so it does not show. Changing it to `>=` fixes it, but the better fix is to replace lines 24 to 28 with `self.values.get(index).copied()`. The standard library does the same check and the `unsafe` is gone.
+  - id: pair-mut-hands-out-the-same-value-twice
+    severity: major
+    lines: [33, 37]
+    title:
+      ko: "`pair_mut`이 `i == j`를 막지 않아서 37번 줄이 같은 값의 `&mut`를 둘 만든다"
+      en: "`pair_mut` does not stop `i == j`, so line 37 makes two `&mut` to the same value"
+    detail:
+      ko: |-
+        33번 줄은 두 index가 범위 안인지만 본다. `pair_mut(1, 1)`은 통과하고 같은 `i32`를 가리키는 `&mut` 둘을 돌려준다. `&mut`는 그 값을 보는 유일한 길이어야 하므로 두 reference가 존재하는 것만으로 undefined behavior다. safe 함수라서 부르는 쪽은 이 조건이 있는지도 모른다. 요구사항은 줄 수 없으면 `None`이다. 고침은 조건에 `|| i == j`를 더하거나, 33~37번 줄을 `let [a, b] = self.values.get_disjoint_mut([i, j]).ok()?;`로 바꾸는 것이다. 뒤의 것은 범위와 겹침을 함께 검사하고 `unsafe`가 없다.
+      en: |-
+        Line 33 only looks at whether both indexes are in range. `pair_mut(1, 1)` passes and returns two `&mut` to the same `i32`. A `&mut` has to be the only way to that value, so the mere existence of both references is undefined behavior. It is a safe function, so the caller does not even know there is such a condition. The requirement is `None` when the values cannot be handed out. The fix is to add `|| i == j` to the condition, or to replace lines 33 to 37 with `let [a, b] = self.values.get_disjoint_mut([i, j]).ok()?;`. The latter checks both range and overlap, with no `unsafe`.
+  - id: unsafe-impl-sync-hides-a-data-race
+    severity: major
+    lines: [10, 14, 23]
+    title:
+      ko: "`reads`가 `Cell<u64>`인데 14번 줄의 `unsafe impl Sync`가 여러 스레드의 공유를 허락해서, 23번 줄이 data race가 되고 횟수도 틀린다"
+      en: "`reads` is a `Cell<u64>`, and the `unsafe impl Sync` on line 14 permits sharing between threads, which makes line 23 a data race and the count wrong"
+    detail:
+      ko: |-
+        `Cell`은 한 스레드에서만 쓰는 타입이라 `Sync`가 아니다. 그래서 rustc는 원래 `Samples`를 스레드끼리 공유하는 코드를 `E0277`로 막는다. 14번 줄은 그 검사를 끄면서 "여러 스레드가 동시에 써도 안전하다"고 약속하는데, 23번 줄이 그 약속을 어긴다. 두 스레드가 함께 `get`을 부르면 읽고, 더하고, 쓰는 일이 겹친다. undefined behavior이고, 실제로 횟수가 모자라게 나온다. 기존 테스트의 스레드는 하나뿐이라 겹치지 않는다. 고침은 `reads`를 `AtomicU64`로 바꾸고 `fetch_add(1, Ordering::Relaxed)`로 세는 것이다. 그러면 `Samples`는 저절로 `Sync`가 되므로 14번 줄은 지운다.
+      en: |-
+        `Cell` is a type for one thread only and is not `Sync`. That is why rustc would otherwise stop code that shares `Samples` between threads, with `E0277`. Line 14 turns that check off while promising "safe for several threads to use at once", and line 23 breaks the promise. When two threads call `get` together, their reading, adding and writing overlap. It is undefined behavior, and in practice the count comes out too low. The existing test has only one thread, so nothing overlaps. The fix is to make `reads` an `AtomicU64` and count with `fetch_add(1, Ordering::Relaxed)`. `Samples` is then `Sync` by itself, so line 14 is deleted.
+  - id: unchecked-loop-buys-nothing
+    severity: minor
+    lines: [43, 44]
+    title:
+      ko: "`peak`의 `get_unchecked`는 지금은 맞지만 필요 없는 `unsafe`다. iterator로 쓰면 검사도 `unsafe`도 없다"
+      en: "The `get_unchecked` in `peak` is correct today but is an `unsafe` nobody needs. With an iterator there is neither a check nor `unsafe`"
+    detail:
+      ko: |-
+        `i`가 `0..len`에서만 오므로 44번 줄은 지금 안전하다. 문제는 얻는 것이 없다는 점이다. 재어 본 적도 목표도 없는데, 앞으로 이 loop의 범위를 고치는 사람마다 `unsafe`의 조건을 다시 증명해야 한다. 이유를 적은 `SAFETY` 주석도 없다. `self.values.iter().map(|v| v.unsigned_abs()).max().unwrap_or(0)`은 index를 쓰지 않으므로 범위 검사가 처음부터 없고, 읽기도 쉽다.
+      en: |-
+        `i` comes only from `0..len`, so line 44 is safe today. The trouble is that it gains nothing. Nothing was measured and there is no target, yet everyone who later edits the range of this loop has to prove the condition of the `unsafe` again. There is no `SAFETY` comment giving the reason either. `self.values.iter().map(|v| v.unsigned_abs()).max().unwrap_or(0)` uses no index, so there is no bounds check to begin with, and it is easier to read.
+decoys:
+  - id: as-ptr-must-be-inside-unsafe
+    severity: major
+    lines: [27, 36]
+    title:
+      ko: "as_ptr()와 as_mut_ptr()로 raw pointer를 만드는 줄이 unsafe block 밖에 있으니 안으로 옮겨야 한다는 지적"
+      en: "The claim that the lines making raw pointers with as_ptr() and as_mut_ptr() are outside the unsafe block and have to be moved in"
+    detail:
+      ko: |-
+        사실이 아니다. raw pointer를 **만드는** 것은 safe 코드에서 할 수 있다(20.1). 위험한 것은 그 pointer가 가리키는 곳을 읽거나 쓰는 일이고, 그것은 28번과 37번 줄의 `unsafe` 안에 있다. 27번 줄을 안으로 옮겨도 달라지는 것은 없고, `unsafe` block만 커져서 어디를 살펴봐야 하는지 흐려진다.
+      en: |-
+        Not true. **Making** a raw pointer can be done in safe code (20.1). What is dangerous is reading or writing where it points, and that is inside the `unsafe` on lines 28 and 37. Moving line 27 in changes nothing; it only makes the `unsafe` block larger and blurs where to look.
+  - id: bytes-of-i32-is-undefined
+    severity: major
+    lines: [54]
+    title:
+      ko: "as_bytes가 i32의 메모리를 u8로 읽는 것은 타입이 달라 undefined behavior이므로 값을 하나씩 변환해 새 Vec<u8>을 만들어야 한다는 지적"
+      en: "The claim that as_bytes reading i32 memory as u8 is undefined behavior because the types differ, and that a new Vec<u8> has to be built value by value"
+    detail:
+      ko: |-
+        사실이 아니다. `i32`의 모든 바이트는 초기화되어 있고, `u8`은 어떤 바이트든 올바른 값이고, 정렬 조건도 1이라 어느 주소에서나 읽을 수 있다. 길이도 `size_of_val`로 바이트 수를 구했고, 결과는 `&self`에서 빌린 것이라 `Samples`보다 오래 살 수 없다. 52~53번 줄의 주석이 이 조건들을 적고 있다. Miri로 돌려도 문제가 없다. 이 파일에서 근거가 있는 `unsafe`는 여기뿐이다. 바이트의 순서(endianness)가 컴퓨터마다 다를 수 있다는 것은 파일 형식에 대한 질문으로 남길 만하다.
+      en: |-
+        Not true. Every byte of an `i32` is initialized, any byte is a valid `u8`, and with an alignment of 1 a `u8` can be read at any address. The length is a number of bytes, from `size_of_val`, and the result is borrowed from `&self`, so it cannot outlive the `Samples`. The comment on lines 52 and 53 states these conditions. Miri has no complaint either. This is the one `unsafe` in the file with a reason. That the order of the bytes (endianness) can differ between computers is worth asking about, as a question on the file format.
+  - id: functions-with-unsafe-inside-must-be-unsafe-fn
+    severity: major
+    lines: [41, 50]
+    title:
+      ko: "본문에 unsafe block이 있는 peak와 as_bytes는 unsafe fn으로 선언해야 한다는 지적"
+      en: "The claim that peak and as_bytes have an unsafe block in their body and have to be declared unsafe fn"
+    detail:
+      ko: |-
+        사실이 아니다. `unsafe fn`은 **부르는 쪽이 지켜야 할 조건이 있다**는 표시다. `peak`와 `as_bytes`는 어떻게 불러도 조건이 스스로 지켜지므로 safe 함수가 맞다. `unsafe`를 안에 감추고 safe한 함수를 내놓는 것이 20.1의 safe abstraction이고, `split_at_mut`도 그렇게 되어 있다. `unsafe fn`으로 바꾸면 부르는 자리마다 필요 없는 `unsafe`가 퍼진다. `get`과 `pair_mut`의 문제도 `unsafe fn`이 아니라 빠진 검사를 채워서 고친다.
+      en: |-
+        Not true. `unsafe fn` is a sign that **the caller has a condition to keep**. `peak` and `as_bytes` keep their own conditions however they are called, so being safe functions is right. Hiding `unsafe` inside and offering a safe function is the safe abstraction of 20.1, and `split_at_mut` is made that way. Making them `unsafe fn` would spread needless `unsafe` to every call. The problems of `get` and `pair_mut` are fixed by adding the missing check too, not by `unsafe fn`.
+  - id: type-alias-needs-a-conversion
+    severity: minor
+    lines: [5, 32]
+    title:
+      ko: "Pair는 새로운 타입이라 부르는 쪽이 tuple로 바꿔야 쓸 수 있으므로 From을 구현해야 한다는 지적"
+      en: "The claim that Pair is a new type the caller has to turn into a tuple before using it, so From has to be implemented"
+    detail:
+      ko: |-
+        사실이 아니다. `type Pair<'a> = (&'a mut i32, &'a mut i32);`는 type alias다. 새 타입이 아니라 그 tuple의 다른 이름이고(20.3), 기존 테스트의 `if let Some((a, b)) = samples.pair_mut(0, 2)`처럼 바로 tuple로 풀린다. 새 타입을 만드는 것은 `struct Pair<'a>(...)`다.
+      en: |-
+        Not true. `type Pair<'a> = (&'a mut i32, &'a mut i32);` is a type alias. It is not a new type but another name for that tuple (20.3), and comes apart as a tuple directly, as in the existing test's `if let Some((a, b)) = samples.pair_mut(0, 2)`. What makes a new type is `struct Pair<'a>(...)`.
+improved:
+  code: |
+    mod samples {
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        /// Two values to change together.
+        pub type Pair<'a> = (&'a mut i32, &'a mut i32);
+
+        /// Measurements in the order they came in.
+        pub struct Samples {
+            values: Vec<i32>,
+            reads: AtomicU64,
+        }
+
+        impl Samples {
+            pub fn new(values: Vec<i32>) -> Samples {
+                Samples { values, reads: AtomicU64::new(0) }
+            }
+
+            /// The value at `index`, or `None` when there is none.
+            pub fn get(&self, index: usize) -> Option<i32> {
+                self.reads.fetch_add(1, Ordering::Relaxed);
+                self.values.get(index).copied()
+            }
+
+            /// The values at `i` and `j`, or `None` when they cannot be given out.
+            pub fn pair_mut(&mut self, i: usize, j: usize) -> Option<Pair<'_>> {
+                let [a, b] = self.values.get_disjoint_mut([i, j]).ok()?;
+                Some((a, b))
+            }
+
+            /// The largest distance from zero.
+            pub fn peak(&self) -> u32 {
+                self.values.iter().map(|value| value.unsigned_abs()).max().unwrap_or(0)
+            }
+
+            /// The same memory as bytes, to be written to a file.
+            pub fn as_bytes(&self) -> &[u8] {
+                let len = size_of_val(self.values.as_slice());
+                // SAFETY: `len` bytes are initialized, `u8` has no alignment to keep,
+                // and the bytes are borrowed from `self`.
+                unsafe { std::slice::from_raw_parts(self.values.as_ptr().cast::<u8>(), len) }
+            }
+
+            pub fn reads(&self) -> u64 {
+                self.reads.load(Ordering::Relaxed)
+            }
+        }
+    }
+  harness: |
+    use samples::Samples;
+
+    fn main() {
+        let mut samples = Samples::new(vec![3, -8, 5]);
+
+        if let Some((a, b)) = samples.pair_mut(0, 2) {
+            std::mem::swap(a, b);
+        }
+        println!("{:?} {:?} {:?}", samples.get(0), samples.get(2), samples.get(9));
+        println!("peak {}, {} bytes", samples.peak(), samples.as_bytes().len());
+        println!("one past the end: {}", samples.get(3).is_none());
+        println!("the same value twice: {}", samples.pair_mut(1, 1).is_none());
+
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for _ in 0..100_000 {
+                        samples.get(1);
+                    }
+                });
+            }
+        });
+        println!("{} reads", samples.reads());
+    }
+  expect:
+    stdout: |
+      Some(5) Some(3) None
+      peak 8, 12 bytes
+      one past the end: true
+      the same value twice: true
+      400004 reads
+  note:
+    ko: |-
+      고친 코드의 `main`은 원래 테스트가 건드리지 않던 세 가지를 더 확인합니다.
+
+      | 확인하는 것 | 고친 코드 | 같은 `main`을 원래 코드에 돌리면 |
+      |---|---|---|
+      | 값이 3개일 때 `get(3)` | `None` | `Some`. 할당된 메모리 밖을 읽었다 |
+      | `pair_mut(1, 1)` | `None` | `Some`. 같은 값의 `&mut` 둘 |
+      | 네 스레드가 `get`을 10만 번씩 | `400004 reads` | 돌릴 때마다 다르다. 한 번은 108222, 한 번은 129297이었다 |
+
+      원래 코드의 오른쪽 결과는 모두 undefined behavior를 실행한 것이라 컴퓨터와 버전에 따라 달라집니다.
+
+      | | 원래 | 고친 뒤 |
+      |---|---|---|
+      | `unsafe`의 수 | 다섯(`unsafe impl` 하나 포함) | 하나(`as_bytes`) |
+      | 세는 방법 | `Cell` + `unsafe impl Sync` | `AtomicU64`. `Sync`는 저절로 된다 |
+
+      **어려운 `unsafe`를 맞게 쓴 것이 아니라 없앴습니다.** 표준 라이브러리에 `get`, `get_disjoint_mut`, iterator, atomic이 이미 있습니다. 남은 하나는 표준 라이브러리에 안전한 대안이 없는 일이고, 조건이 주석에 적혀 있습니다. 실제 프로젝트에서는 이것도 `bytemuck` 같은 crate에 맡길 수 있습니다.
+    en: |-
+      The `main` of the fixed code checks three more things the original test did not touch.
+
+      | What is checked | Fixed code | The same `main` run on the original code |
+      |---|---|---|
+      | `get(3)` with 3 values | `None` | `Some`. It read outside the allocated memory |
+      | `pair_mut(1, 1)` | `None` | `Some`. Two `&mut` to one value |
+      | Four threads calling `get` 100,000 times each | `400004 reads` | Different on every run. Once it was 108222, once 129297 |
+
+      The results on the right all come from running undefined behavior, so they vary with the computer and the version.
+
+      | | Original | Fixed |
+      |---|---|---|
+      | Number of `unsafe` | Five (one of them an `unsafe impl`) | One (`as_bytes`) |
+      | Way of counting | `Cell` + `unsafe impl Sync` | `AtomicU64`. `Sync` comes by itself |
+
+      **The hard `unsafe` was not written correctly but removed.** The standard library already has `get`, `get_disjoint_mut`, iterators and atomics. The one that is left does something the standard library has no safe alternative for, and its conditions are in the comment. In a real project even that can be left to a crate such as `bytemuck`.
+explain:
+  ko: |-
+    이 코드의 `unsafe` 다섯 곳을 하나씩 "조건이 무엇인가, 누가 지키는가"로 읽으면 결함이 나옵니다.
+
+    | 줄 | 필요한 조건 | 지키는 코드 | 판정 |
+    |---|---|---|---|
+    | 14 | 여러 스레드가 `&Samples`를 써도 data race가 없다 | 없다. 23번 줄이 어긴다 | 결함 |
+    | 28 | `index < len` | 24번 줄은 `index <= len`까지 통과시킨다 | 결함 |
+    | 37 | 둘 다 범위 안, 그리고 `i != j` | 33번 줄은 범위만 본다 | 결함 |
+    | 44 | `i < len` | `0..len` | 맞지만 필요 없다 |
+    | 54 | 초기화된 바이트, 정렬, 길이, 수명 | 51번 줄과 `&self` | 맞다 |
+
+    **테스트가 통과한 이유.** undefined behavior는 "틀린 값이 나온다"가 아니라 "무엇이든 될 수 있다"입니다. 기존 테스트는 범위 안의 값과 아주 먼 9, 서로 다른 두 자리, 스레드 하나만 씁니다. `unsafe`의 조건을 확인하는 테스트는 **경계(길이와 같은 수), 같은 수 둘, 동시에 부르기**입니다. 그리고 Miri로 돌리면 셋을 모두 짚습니다.
+
+    **셋째가 가장 찾기 어렵습니다.** `unsafe impl Sync for Samples {}`에는 `unsafe` block이 없고, 틀린 줄(23)은 평범한 safe 코드입니다. 이런 `impl`을 보면 모든 field를 하나씩 훑으면서 `Sync`가 아닌 것을 찾습니다. 여기서는 `Cell` 하나입니다. rustc가 막아 준 이유를 없애지 않고 막는 것만 껐습니다.
+
+    **넷째가 minor인 이유.** 지금 틀린 곳이 없습니다. 하지만 `unsafe`는 읽는 사람이 증명을 다시 해야 하는 코드이고, 그 값을 치를 만한 이득이 있어야 합니다. "성능은 재어 보지 않았다"가 답입니다.
+
+    가짜 지적 넷은 `unsafe`를 무서워하기만 할 때 나오는 말입니다. pointer를 만드는 것도 위험하다, 다른 타입으로 읽으면 무조건 안 된다, 안에 `unsafe`가 있으면 함수도 `unsafe`여야 한다. **어떤 조건이 어떤 입력에서 깨지는지** 말할 수 있어야 리뷰 코멘트입니다.
+  en: |-
+    Read each of the five `unsafe` in this code by asking "what is the condition, and who keeps it", and the defects come out.
+
+    | Line | Condition needed | Code that keeps it | Verdict |
+    |---|---|---|---|
+    | 14 | No data race when several threads use a `&Samples` | None. Line 23 breaks it | Defect |
+    | 28 | `index < len` | Line 24 lets everything up to `index <= len` through | Defect |
+    | 37 | Both in range, and `i != j` | Line 33 looks at the range only | Defect |
+    | 44 | `i < len` | `0..len` | Right, but not needed |
+    | 54 | Initialized bytes, alignment, length, lifetime | Line 51 and `&self` | Right |
+
+    **Why the test passed.** Undefined behavior is not "a wrong value comes out" but "anything can happen". The existing test uses values in range and a distant 9, two different places, and one thread. The tests that check the conditions of `unsafe` are **the boundary (a number equal to the length), the same number twice, and calls at the same time**. Run them under Miri and it points at all three.
+
+    **The third is the hardest to find.** `unsafe impl Sync for Samples {}` has no `unsafe` block, and the line that is wrong (23) is ordinary safe code. On seeing such an `impl`, go through every field and look for one that is not `Sync`. Here it is the `Cell`. The reason rustc was stopping it was left in place, and only the stopping was turned off.
+
+    **Why the fourth is minor.** Nothing is wrong today. But `unsafe` is code whose proof every reader has to do again, and there has to be a gain worth that price. "Performance has not been measured" is the answer.
+
+    The four false comments are what comes out when `unsafe` is merely feared: making a pointer is dangerous too, reading as another type is never allowed, a function with `unsafe` inside has to be `unsafe`. A review comment has to be able to say **which condition breaks on which input**.

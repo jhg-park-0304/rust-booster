@@ -1,0 +1,14 @@
+id: ch20-review-lab
+title:
+  ko: 리뷰 실습
+  en: Review lab
+kind: lab
+book:
+  section: "20"
+  url: https://doc.rust-lang.org/book/ch20-00-advanced-features.html
+problems:
+  - advlab-compare-merging-two-carts
+  - advlab-compare-three-retries
+  - advlab-review-samples
+  - advlab-design-two-currencies
+  - advlab-design-one-value-per-channel

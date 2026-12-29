@@ -1,0 +1,76 @@
+id: fnptr-trace-functions-in-an-array
+kind: trace
+title:
+  ko: 함수를 배열에 담기
+  en: Keeping functions in an array
+prompt:
+  ko: |-
+    `do_twice`는 함수를 받아 두 번 부른 결과를 더합니다. `steps`는 함수 둘과 closure 하나를 담은 배열입니다. 출력을 예측하세요.
+  en: |-
+    `do_twice` takes a function and adds up the results of calling it twice. `steps` is an array holding two functions and a closure. Predict the output.
+code: |
+  fn add_one(n: i32) -> i32 {
+      n + 1
+  }
+
+  fn square(n: i32) -> i32 {
+      n * n
+  }
+
+  fn do_twice(f: fn(i32) -> i32, value: i32) -> i32 {
+      f(value) + f(value)
+  }
+
+  fn main() {
+      println!("{}", do_twice(add_one, 5));
+      println!("{}", do_twice(square, 3));
+
+      let steps: [fn(i32) -> i32; 3] = [add_one, square, |n| n - 3];
+      let mut value = 4;
+      for step in steps {
+          value = step(value);
+      }
+      println!("{value}");
+  }
+expect:
+  stdout: |
+    12
+    18
+    22
+explain:
+  ko: |-
+    ```text
+    12
+    18
+    22
+    ```
+
+    `do_twice`는 "두 번 적용"이 아니라 **두 결과의 합**입니다. `add_one(5) + add_one(5)`는 `6 + 6`이고, `square(3) + square(3)`은 `9 + 9`입니다. `f(f(value))`로 읽었다면 7과 81이 나왔을 것입니다. 이름과 본문이 다른 말을 하는 함수입니다.
+
+    반복문은 정말로 이어서 적용합니다.
+
+    | `step` | `value` |
+    |---|---|
+    | `add_one` | 4 → 5 |
+    | `square` | 5 → 25 |
+    | `\|n\| n - 3` | 25 → 22 |
+
+    `steps`의 타입 표시가 하는 일이 있습니다. 함수와 closure는 하나하나가 자기만의 타입을 갖는데, `[fn(i32) -> i32; 3]`이라고 적어 두면 셋 모두 같은 `fn(i32) -> i32`로 바뀌어 한 배열에 들어갑니다. closure가 아무것도 붙잡지 않아서 가능합니다. 하나라도 변수를 붙잡으면 `Box<dyn Fn(i32) -> i32>`의 배열이나 `Vec`이 필요합니다.
+  en: |-
+    ```text
+    12
+    18
+    22
+    ```
+
+    `do_twice` is not "apply twice" but **the sum of two results**. `add_one(5) + add_one(5)` is `6 + 6`, and `square(3) + square(3)` is `9 + 9`. Read as `f(f(value))`, it would have been 7 and 81. The name and the body of this function say different things.
+
+    The loop does apply one after another.
+
+    | `step` | `value` |
+    |---|---|
+    | `add_one` | 4 → 5 |
+    | `square` | 5 → 25 |
+    | `\|n\| n - 3` | 25 → 22 |
+
+    The type annotation on `steps` does some work. Every function and every closure has a type of its own, and writing `[fn(i32) -> i32; 3]` turns all three into the same `fn(i32) -> i32` so that they fit in one array. That is possible because the closure captures nothing. If even one of them captured a variable, it would take an array or `Vec` of `Box<dyn Fn(i32) -> i32>`.

@@ -1,0 +1,136 @@
+id: pmac-compile-an-error-of-its-own
+kind: compile
+title:
+  ko: macro가 직접 내는 에러
+  en: An error made by the macro
+prompt:
+  ko: |-
+    `FieldCount`는 struct의 field 수를 상수로 만들어 줍니다. 이번에는 `enum`에도 붙였습니다. 빌드될까요? 안 된다면 에러가 나는 파일과 줄을 고르세요.
+  en: |-
+    `FieldCount` makes a constant out of the number of fields of a struct. This time it is put on an `enum` as well. Does it build? If not, pick the file and line of the error.
+files:
+  - path: app/src/main.rs
+    code: |
+      use field_count::FieldCount;
+
+      #[derive(FieldCount)]
+      struct Point(i32, i32);
+
+      #[derive(FieldCount)]
+      enum Shape {
+          Dot(Point),
+          Line(Point, Point),
+      }
+
+      fn main() {
+          println!("{}", Point::FIELD_COUNT);
+      }
+  - path: field_count/src/lib.rs
+    code: |
+      use proc_macro::TokenStream;
+      use quote::quote;
+      use syn::{Data, DeriveInput, Error, parse_macro_input};
+
+      #[proc_macro_derive(FieldCount)]
+      pub fn derive_field_count(input: TokenStream) -> TokenStream {
+          let ast = parse_macro_input!(input as DeriveInput);
+          let name = &ast.ident;
+          let Data::Struct(data) = &ast.data else {
+              return Error::new_spanned(name, "FieldCount works on structs only")
+                  .to_compile_error()
+                  .into();
+          };
+          let count = data.fields.len();
+
+          quote! {
+              impl #name {
+                  const FIELD_COUNT: usize = #count;
+              }
+          }
+          .into()
+      }
+  - path: Cargo.toml
+    code: |
+      [workspace]
+      resolver = "3"
+      members = ["app", "field_count"]
+  - path: app/Cargo.toml
+    code: |
+      [package]
+      name = "app"
+      version = "0.1.0"
+      edition = "2024"
+
+      [dependencies]
+      field_count = { path = "../field_count" }
+  - path: field_count/Cargo.toml
+    code: |
+      [package]
+      name = "field_count"
+      version = "0.1.0"
+      edition = "2024"
+
+      [lib]
+      proc-macro = true
+
+      # This app links syn and quote by itself. In a project of your own:
+      # [dependencies]
+      # syn = { version = "3", features = ["full"] }
+      # quote = "1"
+test: true
+expect:
+  compiles: false
+  error: no-code
+  file: app/src/main.rs
+  line: 7
+explain:
+  ko: |-
+    컴파일되지 않습니다. `app/src/main.rs`의 7번 줄입니다.
+
+    ```text
+    error: FieldCount works on structs only
+     --> app/src/main.rs:7:6
+      |
+    7 | enum Shape {
+      |      ^^^^^
+    ```
+
+    rustc의 에러처럼 보이지만 문장은 `field_count`를 만든 사람이 적었습니다. 그래서 번호(`E....`)가 없습니다.
+
+    위치도 macro가 골랐습니다. `Error::new_spanned(name, "...")`은 `name`이 원래 있던 자리, 곧 `Shape`라는 글자를 가리킵니다. token에는 어느 파일의 몇 번째 글자인지(span)가 붙어 다닙니다.
+
+    같은 상황을 `panic!`이나 `unwrap()`으로 처리해도 빌드는 멈춥니다. 다른 것은 사용자가 보는 글입니다.
+
+    | macro의 코드 | 사용자가 보는 것 | 가리키는 곳 |
+    |---|---|---|
+    | `panic!("...")` | `proc-macro derive panicked` + 문장 | `#[derive(...)]`의 macro 이름 |
+    | `Error::new_spanned(name, "...")` | 적은 문장이 그대로 에러가 된다 | 잘못된 바로 그 자리 |
+
+    `to_compile_error()`가 만드는 것은 `compile_error!("...")`를 부르는 코드입니다. macro는 이때도 코드를 돌려줄 뿐이고, 그 코드가 에러를 냅니다.
+
+    derive macro의 첫 리뷰 질문은 "**지원하지 않는 모양에서 무엇이 일어나는가**"입니다. enum, tuple struct, field가 없는 struct, generic이 있는 struct를 하나씩 넣어 보세요.
+  en: |-
+    It does not compile, on line 7 of `app/src/main.rs`.
+
+    ```text
+    error: FieldCount works on structs only
+     --> app/src/main.rs:7:6
+      |
+    7 | enum Shape {
+      |      ^^^^^
+    ```
+
+    It looks like an error of rustc, but the sentence was written by whoever made `field_count`. That is why it has no number (`E....`).
+
+    The macro chose the place as well. `Error::new_spanned(name, "...")` points at where `name` was originally, the text `Shape`. Every token carries which file and which characters it came from (its span).
+
+    Handling the same case with `panic!` or `unwrap()` stops the build too. What differs is what the user reads.
+
+    | Code in the macro | What the user sees | Where it points |
+    |---|---|---|
+    | `panic!("...")` | `proc-macro derive panicked` plus the sentence | The macro's name in `#[derive(...)]` |
+    | `Error::new_spanned(name, "...")` | The sentence itself is the error | The very place that is wrong |
+
+    What `to_compile_error()` makes is code that calls `compile_error!("...")`. Even here the macro only gives back code, and that code raises the error.
+
+    The first question when reviewing a derive macro is "**what happens with a shape it does not support?**" Try an enum, a tuple struct, a struct without fields and a struct with generics, one at a time.

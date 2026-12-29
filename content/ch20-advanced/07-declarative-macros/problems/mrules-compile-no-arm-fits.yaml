@@ -1,0 +1,93 @@
+id: mrules-compile-no-arm-fits
+kind: compile
+title:
+  ko: 맞는 arm이 없는 호출
+  en: A call no arm fits
+prompt:
+  ko: |-
+    `point!`에는 arm이 둘 있습니다. 네 번 부릅니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `point!` has two arms and is called four times. Does this code compile? If not, pick the line rustc points at.
+code: |
+  macro_rules! point {
+      ($x:expr, $y:expr) => {
+          ($x, $y)
+      };
+      ($v:expr) => {
+          ($v, $v)
+      };
+  }
+
+  fn main() {
+      println!("{:?}", point!(1, 2));
+      println!("{:?}", point!(7));
+      println!("{:?}", point!(1 + 1, 2 * 3));
+      println!("{:?}", point!(1; 2));
+  }
+expect:
+  compiles: false
+  error: no-code
+  line: 14
+explain:
+  ko: |-
+    컴파일되지 않습니다. 14번 줄입니다. macro의 pattern이 맞지 않는 에러에는 `E0308` 같은 번호가 없습니다.
+
+    ```text
+    error: no rules expected `;`
+      --> src/main.rs:14:30
+       |
+    14 |     println!("{:?}", point!(1; 2));
+       |                              ^ no rules expected this token in macro call
+       |
+    note: while trying to match `,`
+      --> src/main.rs:2:13
+       |
+     2 |     ($x:expr, $y:expr) => {
+       |             ^
+    ```
+
+    macro의 pattern은 값이 아니라 **코드의 모양**에 맞춰 봅니다. `$x:expr` 사이의 쉼표는 글자 그대로의 쉼표입니다. `;`는 어느 arm에도 없습니다.
+
+    | 호출 | 맞는 arm | 펼친 결과 |
+    |---|---|---|
+    | `point!(1, 2)` | 첫째 | `(1, 2)` |
+    | `point!(7)` | 둘째 | `(7, 7)` |
+    | `point!(1 + 1, 2 * 3)` | 첫째 | `(1 + 1, 2 * 3)` |
+    | `point!(1; 2)` | 없음 | 에러 |
+
+    arm은 위에서부터 봅니다. 인자의 개수가 달라도 되는 것이 함수와 다른 점입니다.
+
+    표준 라이브러리에는 `;`를 받는 macro가 있습니다. `vec![0; 10]`은 `vec![0, 10]`과 전혀 다른 arm으로 갑니다. 앞의 것은 0 열 개, 뒤의 것은 원소 둘입니다. 한 글자가 다른 pattern을 고르는 것이니 리뷰에서 눈여겨볼 자리입니다.
+
+    에러가 가리키는 곳이 macro 안이 아니라 **부른 자리**라는 것도 기억하세요. macro를 잘못 만들었어도 에러는 쓴 사람의 코드에 표시됩니다.
+  en: |-
+    It does not compile, on line 14. An error from a macro pattern that does not match has no number such as `E0308`.
+
+    ```text
+    error: no rules expected `;`
+      --> src/main.rs:14:30
+       |
+    14 |     println!("{:?}", point!(1; 2));
+       |                              ^ no rules expected this token in macro call
+       |
+    note: while trying to match `,`
+      --> src/main.rs:2:13
+       |
+     2 |     ($x:expr, $y:expr) => {
+       |             ^
+    ```
+
+    A macro's pattern is matched against **the shape of code**, not a value. The comma between the `$x:expr`s is a literal comma. No arm has a `;`.
+
+    | Call | Arm that fits | Expands to |
+    |---|---|---|
+    | `point!(1, 2)` | first | `(1, 2)` |
+    | `point!(7)` | second | `(7, 7)` |
+    | `point!(1 + 1, 2 * 3)` | first | `(1 + 1, 2 * 3)` |
+    | `point!(1; 2)` | none | error |
+
+    Arms are tried from the top. Unlike with a function, the number of arguments may vary.
+
+    The standard library has a macro that takes a `;`. `vec![0; 10]` goes to an entirely different arm than `vec![0, 10]`. The first is ten 0s, and the second is two elements. One character picks a different pattern, so it is a place to look at closely in review.
+
+    Remember too that the error points at **the call**, not inside the macro. Even if the macro is what is wrong, the error is shown in the code of the person using it.

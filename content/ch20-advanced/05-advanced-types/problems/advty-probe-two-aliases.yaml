@@ -1,0 +1,79 @@
+id: advty-probe-two-aliases
+kind: compile
+title:
+  ko: UserId와 OrderId
+  en: UserId and OrderId
+prompt:
+  ko: |-
+    `type`으로 id의 이름을 둘 만들었습니다. 12번 줄은 인자의 순서가 뒤바뀌어 있습니다. 이 코드는 컴파일될까요? 된다면 출력을 쓰고, 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `type` gives names to two kinds of id. On line 12 the arguments are in the wrong order. Does this code compile? If it does, write its output. If not, pick the line rustc points at.
+code: |
+  type UserId = u64;
+  type OrderId = u64;
+
+  fn cancel(user: UserId, order: OrderId) -> String {
+      format!("user {user} cancels order {order}")
+  }
+
+  fn main() {
+      let user: UserId = 7;
+      let order: OrderId = 1001;
+
+      println!("{}", cancel(order, user));
+      println!("{}", user + order);
+  }
+expect:
+  compiles: true
+  stdout: |
+    user 1001 cancels order 7
+    1008
+explain:
+  ko: |-
+    컴파일됩니다. 경고도 없습니다.
+
+    ```text
+    user 1001 cancels order 7
+    1008
+    ```
+
+    `type UserId = u64;`는 새 타입을 만들지 않습니다. `u64`에 **별명**을 붙일 뿐입니다. rustc에게 `UserId`, `OrderId`, `u64`는 같은 타입이고, `cancel(order, user)`는 `u64` 둘을 `u64` 둘에 넘기는 올바른 호출입니다.
+
+    그래서 엉뚱한 주문이 취소됩니다. signature에는 `UserId`, `OrderId`라고 적혀 있어서, 읽는 사람은 지켜지고 있다고 믿기 쉽습니다. 아무것도 지켜 주지 않는데 지켜 주는 것처럼 보인다는 점이 별명을 id에 쓸 때의 문제입니다. 둘째 줄에서 사용자 번호와 주문 번호를 더하는 것도 막지 않습니다.
+
+    구분이 필요하면 newtype입니다.
+
+    ```rust
+    struct UserId(u64);
+    struct OrderId(u64);
+    ```
+
+    | | `type UserId = u64` | `struct UserId(u64)` |
+    |---|---|---|
+    | 무엇인가 | 같은 타입의 다른 이름 | 새 타입 |
+    | `OrderId`와 섞어 쓰기 | 된다 | 컴파일 에러 |
+    | 쓰는 목적 | 긴 타입을 짧게 쓰기 | 뜻이 다른 값을 구분하기 |
+  en: |-
+    It compiles, without a warning.
+
+    ```text
+    user 1001 cancels order 7
+    1008
+    ```
+
+    `type UserId = u64;` does not make a new type. It only gives `u64` **another name**. To rustc, `UserId`, `OrderId` and `u64` are the same type, and `cancel(order, user)` is a correct call that passes two `u64`s for two `u64`s.
+
+    So the wrong order gets cancelled. The signature says `UserId` and `OrderId`, and a reader easily believes that something is keeping them apart. That is the trouble with aliases for ids: they look like protection and protect nothing. Adding a user number to an order number, on the second line, is not stopped either.
+
+    To tell them apart, use a newtype.
+
+    ```rust
+    struct UserId(u64);
+    struct OrderId(u64);
+    ```
+
+    | | `type UserId = u64` | `struct UserId(u64)` |
+    |---|---|---|
+    | What it is | Another name for the same type | A new type |
+    | Mixing with `OrderId` | Works | Compile error |
+    | What it is for | Writing a long type shorter | Telling apart values that mean different things |

@@ -1,0 +1,89 @@
+id: unsf-compile-printing-a-static-mut
+kind: compile
+title:
+  ko: static mut을 세고 찍기
+  en: Counting in a static mut and printing it
+prompt:
+  ko: |-
+    전역 변수에 요청 수를 셉니다. thread는 하나뿐이고, `REQUESTS`를 건드리는 자리는 모두 `unsafe` 안에 있습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    This counts requests in a global variable. There is only one thread, and every place that touches `REQUESTS` is inside `unsafe`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  static mut REQUESTS: u32 = 0;
+
+  /// # Safety
+  /// Must not be called from more than one thread at a time.
+  unsafe fn count_request() {
+      unsafe {
+          REQUESTS += 1;
+      }
+  }
+
+  fn main() {
+      unsafe {
+          count_request();
+          count_request();
+          println!("requests: {REQUESTS}");
+      }
+  }
+expect:
+  compiles: false
+  error: static_mut_refs
+  line: 15
+explain:
+  ko: |-
+    컴파일되지 않습니다. 7번 줄이 아니라 15번 줄입니다.
+
+    ```text
+    error: creating a shared reference to mutable static
+      --> src/main.rs:15:30
+       |
+    15 |         println!("requests: {REQUESTS}");
+       |                              ^^^^^^^^ shared reference to mutable static
+       |
+       = note: shared references to mutable statics are dangerous; it's undefined behavior if the static is mutated or if a mutable reference is created for it while the shared reference lives
+       = note: `#[deny(static_mut_refs)]` (part of `#[deny(rust_2024_compatibility)]`) on by default
+    ```
+
+    `println!`은 인자를 **reference로** 받습니다. 그래서 15번 줄은 눈에 보이지 않는 `&REQUESTS`를 만듭니다. 7번 줄의 `REQUESTS += 1`은 값을 바로 읽고 쓰므로 `unsafe`로 충분합니다.
+
+    `static mut`에 대한 reference가 왜 따로 막혀 있을까요. `&T`는 "내가 살아 있는 동안 이 값은 바뀌지 않는다"는 약속입니다. 전역 변수는 어디서든 바꿀 수 있으므로 이 약속을 지키고 있는지 누구도 확인할 수 없고, 어기면 UB입니다. edition 2024부터 이 lint는 경고가 아니라 에러입니다.
+
+    값을 복사하거나 raw pointer를 거치면 컴파일됩니다.
+
+    ```rust
+    let now = REQUESTS;                               // u32를 복사한다
+    println!("requests: {now}");
+
+    println!("requests: {}", *(&raw const REQUESTS)); // Book의 모양
+    ```
+
+    하지만 이 프로그램에 대한 좋은 답은 `static mut`을 버리는 것입니다. `static REQUESTS: AtomicU32`이면 `unsafe`도, `# Safety` 주석도, 이 에러도 모두 사라집니다. 주석의 "한 번에 한 thread만"이라는 조건은 지금은 지켜지지만, 나중에 thread를 더하는 사람이 이 주석을 읽으리라는 보장이 없습니다.
+  en: |-
+    It does not compile, and the line is 15, not 7.
+
+    ```text
+    error: creating a shared reference to mutable static
+      --> src/main.rs:15:30
+       |
+    15 |         println!("requests: {REQUESTS}");
+       |                              ^^^^^^^^ shared reference to mutable static
+       |
+       = note: shared references to mutable statics are dangerous; it's undefined behavior if the static is mutated or if a mutable reference is created for it while the shared reference lives
+       = note: `#[deny(static_mut_refs)]` (part of `#[deny(rust_2024_compatibility)]`) on by default
+    ```
+
+    `println!` takes its arguments **by reference**, so line 15 makes a `&REQUESTS` that you cannot see. `REQUESTS += 1` on line 7 reads and writes the value directly, and `unsafe` is enough for that.
+
+    Why are references to a `static mut` blocked separately? A `&T` is a promise that "this value does not change while I am alive". A global can be changed from anywhere, so nobody can check that the promise is kept, and breaking it is UB. From edition 2024 this lint is an error instead of a warning.
+
+    Copying the value, or going through a raw pointer, compiles.
+
+    ```rust
+    let now = REQUESTS;                               // copies the u32
+    println!("requests: {now}");
+
+    println!("requests: {}", *(&raw const REQUESTS)); // the shape in the Book
+    ```
+
+    The good answer for this program, though, is to give up `static mut`. With `static REQUESTS: AtomicU32`, the `unsafe`, the `# Safety` comment and this error all disappear. The condition in the comment, "one thread at a time", is met today, but nothing guarantees that whoever adds a thread later will read it.

@@ -1,0 +1,115 @@
+id: unsf-trace-c-strings
+kind: trace
+title:
+  ko: 0 byte에서 끝나는 문자열
+  en: Strings that end at a 0 byte
+prompt:
+  ko: |-
+    `c_len`은 C의 `strlen`을 감싼 안전한 함수입니다. 출력을 예측하세요.
+  en: |-
+    `c_len` is a safe function wrapped around C's `strlen`. Predict the output.
+notes:
+  ko: |-
+    - `strlen`은 시작 주소부터 0 byte가 나올 때까지 byte를 셉니다. 0 byte는 세지 않습니다.
+    - `CString::new(s)`는 `s`의 뒤에 0 byte를 붙인 C 문자열을 만듭니다. `s` 안에 이미 0 byte가 있으면 `Err`이고, `nul_position()`이 그 자리를 알려 줍니다.
+    - `"\0"`은 0 byte 하나입니다. UTF-8에서 `é`는 2 byte입니다.
+  en: |-
+    - `strlen` counts bytes from the start address until it meets a 0 byte. The 0 byte is not counted.
+    - `CString::new(s)` makes a C string with a 0 byte added after `s`. If `s` already has a 0 byte inside, it is an `Err`, and `nul_position()` says where.
+    - `"\0"` is a single 0 byte. In UTF-8, `é` is 2 bytes.
+code: |
+  use std::ffi::{CStr, CString, c_char};
+
+  unsafe extern "C" {
+      fn strlen(text: *const c_char) -> usize;
+  }
+
+  fn c_len(text: &CStr) -> usize {
+      // SAFETY: a CStr always ends with a nul byte.
+      unsafe { strlen(text.as_ptr()) }
+  }
+
+  fn main() {
+      println!("{}", c_len(c"rust"));
+      println!("{}", c_len(c"café"));
+
+      for name in ["a.txt", "a\0b.txt"] {
+          match CString::new(name) {
+              Ok(text) => println!("{} {}", name.len(), c_len(&text)),
+              Err(e) => println!("nul byte at {}", e.nul_position()),
+          }
+      }
+  }
+expect:
+  stdout: |
+    4
+    5
+    5 5
+    nul byte at 1
+explain:
+  ko: |-
+    ```text
+    4
+    5
+    5 5
+    nul byte at 1
+    ```
+
+    `strlen`은 글자가 아니라 **byte**를 셉니다. `café`는 글자로는 넷이지만 `é`가 2 byte라서 5입니다. `str`의 `len()`과 같은 기준이고, 그래서 셋째 줄의 두 수가 같습니다.
+
+    넷째 줄이 두 언어의 차이입니다.
+
+    | | 길이를 아는 방법 | 안에 0 byte가 있으면 |
+    |---|---|---|
+    | Rust `&str` | 길이를 따로 갖고 있다 | 보통 글자다 |
+    | C 문자열 | 0 byte가 나올 때까지 센다 | 거기서 끝난 것으로 본다 |
+
+    `"a\0b.txt"`를 그대로 C에 넘기면 C는 `a`라는 이름으로 읽습니다. Rust 쪽 검사는 `.txt`로 끝나는 이름이라고 통과시키고, 실제로 열리는 파일은 `a`가 됩니다. `CString::new`는 이런 문자열을 `Err`로 돌려줘서 이 어긋남을 막습니다. 리뷰에서 `CString::new(user_input).unwrap()`을 보면 사용자가 넣은 0 byte로 프로그램이 panic할 수 있다는 뜻입니다.
+
+    반대로 `&str`의 pointer를 바로 넘기는 것은 더 나쁩니다.
+
+    ```rust
+    let name = "rust";
+    unsafe { strlen(name.as_ptr().cast()) }     // 끝에 0 byte가 없다
+    ```
+
+    이 코드는 컴파일되고, 여기서 실제로 돌려 보면 `4`가 나오기까지 합니다. 우연히 뒤에 0이 있었기 때문입니다. Miri는 이렇게 말합니다.
+
+    ```text
+    error: Undefined Behavior: memory access failed: attempting to access 1 byte, but got alloc1+0x4 which is at or beyond the end of the allocation of size 4 bytes
+    ```
+
+    `c_len`이 `&str`이 아니라 `&CStr`을 받는 것이 이 함수의 핵심입니다. "0 byte로 끝난다"는 조건을 타입이 갖고 있으므로 `c_len`은 `unsafe fn`이 아니어도 됩니다.
+  en: |-
+    ```text
+    4
+    5
+    5 5
+    nul byte at 1
+    ```
+
+    `strlen` counts **bytes**, not characters. `café` is four characters, but `é` is 2 bytes, so it is 5. That is the same measure as `len()` on a `str`, which is why the two numbers on the third line agree.
+
+    The fourth line is where the two languages differ.
+
+    | | How the length is known | A 0 byte inside |
+    |---|---|---|
+    | Rust `&str` | It carries its length | An ordinary character |
+    | C string | Counted until a 0 byte | Taken as the end |
+
+    Hand `"a\0b.txt"` to C as it is and C reads the name `a`. A check on the Rust side lets it through as a name ending in `.txt`, and the file that is really opened is `a`. `CString::new` returns an `Err` for such a string and prevents the mismatch. When you see `CString::new(user_input).unwrap()` in review, it means a 0 byte typed by a user can make the program panic.
+
+    Passing the pointer of a `&str` directly is worse.
+
+    ```rust
+    let name = "rust";
+    unsafe { strlen(name.as_ptr().cast()) }     // there is no 0 byte at the end
+    ```
+
+    This compiles, and when actually run here it even gives `4`, because there happened to be a 0 after it. Miri says this.
+
+    ```text
+    error: Undefined Behavior: memory access failed: attempting to access 1 byte, but got alloc1+0x4 which is at or beyond the end of the allocation of size 4 bytes
+    ```
+
+    That `c_len` takes a `&CStr` and not a `&str` is the heart of the function. The type carries the condition "ends with a 0 byte", so `c_len` does not have to be an `unsafe fn`.

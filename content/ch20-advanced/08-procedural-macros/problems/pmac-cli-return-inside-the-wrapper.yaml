@@ -1,0 +1,167 @@
+id: pmac-cli-return-inside-the-wrapper
+kind: cli
+title:
+  ko: "#[logged]가 감싼 함수"
+  en: "The function #[logged] wrapped"
+prompt:
+  ko: |-
+    `#[logged]`는 함수의 앞뒤에 출력을 더하는 attribute macro입니다. 받은 함수를 `vis`(`pub` 같은 것), `sig`(signature), `block`(본문)으로 나눈 뒤 새 함수를 만들어 **바꿔 넣습니다**.
+
+    아래 명령의 stdout, stderr, exit code를 예측하세요.
+  en: |-
+    `#[logged]` is an attribute macro that prints before and after a function. It splits the function it is given into `vis` (such as `pub`), `sig` (the signature) and `block` (the body), then makes a new function that **takes its place**.
+
+    Predict stdout, stderr and the exit code of the command below.
+files:
+  - path: app/src/main.rs
+    code: |
+      use logged::logged;
+
+      #[logged]
+      fn discount(total: u32) -> u32 {
+          if total < 100 {
+              return 0;
+          }
+          total / 10
+      }
+
+      fn main() {
+          println!("{}", discount(200));
+          println!("{}", discount(50));
+      }
+  - path: logged/src/lib.rs
+    code: |
+      use proc_macro::TokenStream;
+      use quote::quote;
+      use syn::{ItemFn, parse_macro_input};
+
+      #[proc_macro_attribute]
+      pub fn logged(_attr: TokenStream, item: TokenStream) -> TokenStream {
+          let ItemFn { vis, sig, block, .. } = parse_macro_input!(item as ItemFn);
+          let name = &sig.ident;
+
+          quote! {
+              #vis #sig {
+                  println!("enter {}", stringify!(#name));
+                  let result = #block;
+                  println!("leave {}", stringify!(#name));
+                  result
+              }
+          }
+          .into()
+      }
+  - path: Cargo.toml
+    code: |
+      [workspace]
+      resolver = "3"
+      members = ["app", "logged"]
+  - path: app/Cargo.toml
+    code: |
+      [package]
+      name = "app"
+      version = "0.1.0"
+      edition = "2024"
+
+      [dependencies]
+      logged = { path = "../logged" }
+  - path: logged/Cargo.toml
+    code: |
+      [package]
+      name = "logged"
+      version = "0.1.0"
+      edition = "2024"
+
+      [lib]
+      proc-macro = true
+
+      # This app links syn and quote by itself. In a project of your own:
+      # [dependencies]
+      # syn = { version = "3", features = ["full"] }
+      # quote = "1"
+run:
+  args: []
+  package: app
+expect:
+  stdout: |
+    enter discount
+    leave discount
+    20
+    enter discount
+    0
+  stderr: none
+  exit: 0
+explain:
+  ko: |-
+    ```text
+    enter discount
+    leave discount
+    20
+    enter discount
+    0
+    ```
+
+    두 번째 호출에는 `leave`가 없습니다. 펼친 함수를 보면 이유가 보입니다.
+
+    ```rust
+    fn discount(total: u32) -> u32 {
+        println!("enter {}", "discount");
+        let result = {
+            if total < 100 {
+                return 0;              // block이 아니라 discount에서 나간다
+            }
+            total / 10
+        };
+        println!("leave {}", "discount");
+        result
+    }
+    ```
+
+    본문을 `{ }`에 넣어도 `return`은 **가장 가까운 함수**에서 나갑니다. 본문이 옮겨진 곳은 여전히 `discount`라는 함수 하나입니다. `?`도 마찬가지로, 에러일 때 `leave`를 건너뜁니다. 하필 가장 알고 싶은 경우에 기록이 빠집니다.
+
+    고치는 방법:
+
+    | 방법 | `return` | 주의할 점 |
+    |---|---|---|
+    | `let result = (\|\| #block)();` | closure에서만 나간다 | `async fn`에는 맞지 않고, 빌린 값에서 새 에러가 날 수 있다 |
+    | 앞에서 값을 하나 만들고 그 값의 `Drop`에서 `leave`를 출력 | 어떻게 나가든 출력된다 | `result`의 값은 볼 수 없다 |
+
+    두 번째는 panic으로 나갈 때도 출력합니다. 함수를 감싸는 유명한 macro들이 이 방법을 많이 씁니다.
+
+    attribute macro를 리뷰할 때의 질문: **본문이 어디로 옮겨지는가.** 옮겨진 자리에서 `return`, `?`, `.await`가 같은 뜻인지 보세요.
+  en: |-
+    ```text
+    enter discount
+    leave discount
+    20
+    enter discount
+    0
+    ```
+
+    The second call has no `leave`. The expanded function shows why.
+
+    ```rust
+    fn discount(total: u32) -> u32 {
+        println!("enter {}", "discount");
+        let result = {
+            if total < 100 {
+                return 0;              // leaves discount, not the block
+            }
+            total / 10
+        };
+        println!("leave {}", "discount");
+        result
+    }
+    ```
+
+    Even with the body inside `{ }`, `return` leaves the **nearest function**. The place the body moved to is still the one function `discount`. `?` behaves the same and skips `leave` on an error, so the record is missing in just the case you most want to know about.
+
+    Ways to fix it:
+
+    | Way | `return` | Watch out for |
+    |---|---|---|
+    | `let result = (\|\| #block)();` | Leaves only the closure | Does not fit an `async fn`, and may cause new errors about borrowed values |
+    | Make a value first and print `leave` in its `Drop` | Printed however the function is left | Cannot see the value of `result` |
+
+    The second one prints even when a panic is what ends the function. Many well-known macros that wrap functions work this way.
+
+    The question when reviewing an attribute macro: **where does the body move to?** Check that `return`, `?` and `.await` mean the same in the new place.

@@ -1,0 +1,81 @@
+id: fnptr-trace-names-in-place-of-closures
+kind: trace
+title:
+  ko: map에 이름만 넘기기
+  en: Passing only a name to map
+prompt:
+  ko: |-
+    `map`에 closure 대신 이름을 넘깁니다. method, enum variant, tuple struct의 이름입니다. 출력을 예측하세요.
+  en: |-
+    `map` gets names instead of closures: of a method, an enum variant, a tuple struct. Predict the output.
+code: |
+  #[derive(Debug, PartialEq)]
+  enum Status {
+      Value(u32),
+      Stop,
+  }
+
+  #[derive(Debug, PartialEq)]
+  struct Meters(f64);
+
+  fn main() {
+      let words: Vec<String> = [1, 20].iter().map(ToString::to_string).collect();
+      println!("{words:?}");
+
+      let mut list: Vec<Status> = (0..3).map(Status::Value).collect();
+      list.push(Status::Stop);
+      println!("{list:?}");
+
+      let half = Some(1.5).map(Meters);
+      println!("{half:?}");
+
+      let lengths: Vec<usize> = ["a", "bcd"].into_iter().map(str::len).collect();
+      println!("{lengths:?}");
+  }
+expect:
+  stdout: |
+    ["1", "20"]
+    [Value(0), Value(1), Value(2), Stop]
+    Some(Meters(1.5))
+    [1, 3]
+explain:
+  ko: |-
+    ```text
+    ["1", "20"]
+    [Value(0), Value(1), Value(2), Stop]
+    Some(Meters(1.5))
+    [1, 3]
+    ```
+
+    `Value(u32)`처럼 괄호로 값을 담는 variant와 `Meters(f64)` 같은 tuple struct의 이름은 **함수이기도 합니다.** `Status::Value`는 `fn(u32) -> Status`처럼 부를 수 있습니다. 그래서 `|n| Status::Value(n)`을 `Status::Value`로 줄일 수 있습니다.
+
+    | 쓴 것 | 같은 뜻의 closure |
+    |---|---|
+    | `ToString::to_string` | `\|n\| n.to_string()` |
+    | `Status::Value` | `\|n\| Status::Value(n)` |
+    | `Meters` | `\|n\| Meters(n)` |
+    | `str::len` | `\|s\| s.len()` |
+
+    `Status::Stop`은 담는 값이 없으므로 함수가 아니라 값입니다. 그래서 14번 줄처럼 바로 `push`합니다.
+
+    method를 이름으로 넘길 때는 `self`가 첫 번째 인자가 됩니다. `str::len`은 `fn(&str) -> usize`이고, iterator가 내는 `&str`과 딱 맞습니다. **타입이 정확히 맞아야 한다**는 것이 이 방법의 까다로운 점입니다. `["a", "bcd"].iter()`였다면 `&&str`이 나와서 `str::len`은 컴파일되지 않고, closure `|s| s.len()`은 됩니다. method를 점으로 부를 때는 자동으로 역참조해 주지만 이름으로 넘길 때는 해 주지 않기 때문입니다.
+  en: |-
+    ```text
+    ["1", "20"]
+    [Value(0), Value(1), Value(2), Stop]
+    Some(Meters(1.5))
+    [1, 3]
+    ```
+
+    The name of a variant that holds values in parentheses, such as `Value(u32)`, and of a tuple struct such as `Meters(f64)`, **is also a function**. `Status::Value` can be called like a `fn(u32) -> Status`. So `|n| Status::Value(n)` can be shortened to `Status::Value`.
+
+    | Written | Closure with the same meaning |
+    |---|---|
+    | `ToString::to_string` | `\|n\| n.to_string()` |
+    | `Status::Value` | `\|n\| Status::Value(n)` |
+    | `Meters` | `\|n\| Meters(n)` |
+    | `str::len` | `\|s\| s.len()` |
+
+    `Status::Stop` holds nothing, so it is a value and not a function. That is why it is `push`ed directly on line 14.
+
+    When a method is passed by name, `self` becomes the first argument. `str::len` is a `fn(&str) -> usize`, a perfect fit for the `&str` the iterator gives. That **the types have to match exactly** is the demanding part. With `["a", "bcd"].iter()` the items would be `&&str`, and `str::len` would not compile while the closure `|s| s.len()` would. Calling a method with a dot dereferences automatically; passing its name does not.

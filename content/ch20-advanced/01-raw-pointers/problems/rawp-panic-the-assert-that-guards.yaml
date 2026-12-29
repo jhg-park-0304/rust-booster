@@ -1,0 +1,104 @@
+id: rawp-panic-the-assert-that-guards
+kind: panic
+title:
+  ko: unsafe 앞의 assert
+  en: The assert in front of the unsafe
+prompt:
+  ko: |-
+    표준 라이브러리의 `split_at_mut`을 직접 만든 것입니다. slice를 `mid`에서 둘로 나눕니다. 원소는 네 개입니다. `INPUT` 자리에 아래 값을 넣었을 때 **panic하는 입력을 모두** 고르세요.
+  en: |-
+    This is a hand-made version of `split_at_mut` from the standard library. It splits a slice in two at `mid`. There are four elements. Select **every input that panics** when substituted for `INPUT`.
+notes:
+  ko: |-
+    - `slice::from_raw_parts_mut(p, n)`은 `p`에서 시작하는 원소 `n`개짜리 `&mut [T]`를 만드는 `unsafe` 함수입니다. 그 `n`개가 정말 있는지는 확인하지 않습니다.
+    - `ptr.add(mid)`는 원소 `mid`개만큼 뒤를 가리키는 pointer입니다.
+  en: |-
+    - `slice::from_raw_parts_mut(p, n)` is an `unsafe` function that makes a `&mut [T]` of `n` elements starting at `p`. It does not check that those `n` elements exist.
+    - `ptr.add(mid)` is a pointer `mid` elements further on.
+code: |
+  use std::slice;
+
+  fn split_at_mut(values: &mut [i32], mid: usize) -> (&mut [i32], &mut [i32]) {
+      let len = values.len();
+      let ptr = values.as_mut_ptr();
+
+      assert!(mid <= len);
+
+      unsafe {
+          (
+              slice::from_raw_parts_mut(ptr, mid),
+              slice::from_raw_parts_mut(ptr.add(mid), len - mid),
+          )
+      }
+  }
+
+  fn main() {
+      let mut values = [1, 2, 3, 4];
+      let (left, right) = split_at_mut(&mut values, {{INPUT}});
+      left.fill(0);
+      println!("{left:?} {right:?}");
+  }
+cases:
+  - id: zero
+    input: "0"
+    panics: false
+  - id: two
+    input: "2"
+    panics: false
+  - id: four
+    input: "4"
+    panics: false
+  - id: five
+    input: "5"
+    panics: true
+explain:
+  ko: |-
+    panic하는 것은 `5`뿐입니다.
+
+    ```text
+    assertion failed: mid <= len
+    ```
+
+    | `mid` | `mid <= 4` | 왼쪽 | 오른쪽 |
+    |---|---|---|---|
+    | 0 | 참 | `[]` | 네 개 |
+    | 2 | 참 | 두 개 | 두 개 |
+    | 4 | 참 | 네 개 | `[]` |
+    | 5 | **거짓** | | |
+
+    0과 4는 경계이지만 잘못된 값이 아닙니다. 한쪽이 빈 slice가 될 뿐입니다. `mid`가 4이면 `ptr.add(4)`는 마지막 원소의 바로 다음을 가리키는데, 길이 0인 slice의 시작으로는 괜찮은 자리입니다. 조건이 `mid < len`이었다면 멀쩡한 입력을 거절했을 것입니다.
+
+    중요한 것은 이 `assert!`가 없을 때입니다. `mid`가 5이면 `from_raw_parts_mut(ptr, 5)`는 네 개짜리 배열에서 다섯 개짜리 slice를 만듭니다. panic도 에러도 약속되지 않습니다. Miri는 이렇게 판정합니다.
+
+    ```text
+    error: Undefined Behavior: constructing invalid value of type &mut [i32]: encountered a dangling reference (going beyond the bounds of its allocation)
+    ```
+
+    그래서 `split_at_mut`이 `unsafe fn`이 **아닌데도** 괜찮은 이유가 7번 줄입니다. 이 함수는 어떤 인자로 불러도 UB가 나지 않습니다. 잘못된 `mid`는 `unsafe` block에 닿기 전에 panic으로 끝납니다. 안쪽에 `unsafe`가 있고 바깥에서는 무엇을 넣어도 안전한 함수를 **safe abstraction**이라고 부릅니다.
+
+    리뷰에서 `unsafe` block을 볼 때는 block 안보다 **그 앞줄**을 먼저 읽으세요. 안의 코드가 요구하는 조건을 무엇이 보장하는지가 거기 있어야 합니다. 이 함수에서 `assert!`를 "느리니까" 지우는 변경은 성능 개선이 아니라, 안전한 함수를 안전하지 않게 만드는 변경입니다.
+  en: |-
+    Only `5` panics.
+
+    ```text
+    assertion failed: mid <= len
+    ```
+
+    | `mid` | `mid <= 4` | Left | Right |
+    |---|---|---|---|
+    | 0 | true | `[]` | four |
+    | 2 | true | two | two |
+    | 4 | true | four | `[]` |
+    | 5 | **false** | | |
+
+    0 and 4 are at the edges but are not wrong. One side just becomes an empty slice. With a `mid` of 4, `ptr.add(4)` points just past the last element, which is a fine place for a slice of length 0 to start. A condition of `mid < len` would have rejected perfectly good input.
+
+    What matters is the case without this `assert!`. With a `mid` of 5, `from_raw_parts_mut(ptr, 5)` makes a slice of five out of an array of four. Neither a panic nor an error is promised. Miri judges it like this.
+
+    ```text
+    error: Undefined Behavior: constructing invalid value of type &mut [i32]: encountered a dangling reference (going beyond the bounds of its allocation)
+    ```
+
+    So line 7 is why it is fine that `split_at_mut` is **not** an `unsafe fn`. No argument you can call it with leads to UB. A bad `mid` ends in a panic before reaching the `unsafe` block. A function with `unsafe` inside that is safe from the outside whatever you pass is called a **safe abstraction**.
+
+    When you see an `unsafe` block in review, read **the lines before it** ahead of the block itself. Whatever guarantees the conditions the inner code needs should be there. A change that deletes this `assert!` "because it is slow" is not a performance improvement but a change that makes a safe function unsafe.

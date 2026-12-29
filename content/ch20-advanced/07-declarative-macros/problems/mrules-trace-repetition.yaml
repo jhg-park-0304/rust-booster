@@ -1,0 +1,123 @@
+id: mrules-trace-repetition
+kind: trace
+title:
+  ko: 되풀이되는 부분 펼치기
+  en: Expanding the repeated part
+prompt:
+  ko: |-
+    `$( ... )*`는 되풀이되는 부분입니다. 출력을 예측하세요.
+  en: |-
+    `$( ... )*` is the part that repeats. Predict the output.
+notes:
+  ko: |-
+    - `$( ... ),*`는 쉼표로 나뉜 0번 이상, `+`는 1번 이상, `$(,)?`는 쉼표가 있거나 없거나를 뜻합니다.
+    - `ident`는 이름 하나입니다. `stringify!`는 코드 조각을 계산하지 않고 문자열로 만듭니다.
+  en: |-
+    - `$( ... ),*` means zero or more, separated by commas. `+` means one or more, and `$(,)?` a comma that may or may not be there.
+    - `ident` is a single name. `stringify!` turns a piece of code into a string without computing it.
+code: |
+  macro_rules! total {
+      () => {
+          0
+      };
+      ($first:expr $(, $rest:expr)*) => {
+          $first $(+ $rest)*
+      };
+  }
+
+  macro_rules! report {
+      ($($name:ident = $value:expr),+ $(,)?) => {
+          $(
+              println!("{} = {}", stringify!($name), $value);
+          )+
+      };
+  }
+
+  fn main() {
+      println!("{}", total!());
+      println!("{}", total!(4));
+      println!("{}", total!(4, 5 * 2, 6));
+
+      let width = 3;
+      report!(area = width * 2, sides = total!(width, width),);
+  }
+expect:
+  stdout: |
+    0
+    4
+    20
+    area = 6
+    sides = 6
+explain:
+  ko: |-
+    ```text
+    0
+    4
+    20
+    area = 6
+    sides = 6
+    ```
+
+    왼쪽에서 되풀이된 만큼 오른쪽도 되풀이됩니다.
+
+    | 호출 | `$first` | `$rest`의 되풀이 | 펼친 결과 |
+    |---|---|---|---|
+    | `total!()` | | | `0` (첫째 arm) |
+    | `total!(4)` | `4` | 0번 | `4` |
+    | `total!(4, 5 * 2, 6)` | `4` | 2번 | `4 + 5 * 2 + 6` |
+
+    `report!`는 문장을 되풀이합니다. 마지막 줄은 이렇게 펼쳐집니다.
+
+    ```rust
+    println!("{} = {}", stringify!(area), width * 2);
+    println!("{} = {}", stringify!(sides), total!(width, width));
+    ```
+
+    `area`와 `sides`라는 변수는 어디에도 없습니다. `$name:ident`는 이름의 **모양**만 요구하고, `stringify!`는 그 글자를 문자열로 만듭니다. 이름 자체를 다룰 수 있다는 것이 함수로는 할 수 없는 일입니다. `total!(width, width)` 안의 macro는 그 뒤에 다시 펼쳐집니다.
+
+    되풀이를 읽는 방법은 이렇습니다.
+
+    ```text
+    $( $name:ident = $value:expr ),+  $(,)?
+    ^^ ^^^^^^^^^^^^^^^^^^^^^^^^^^  ^^ ^^^^^
+    |  한 번에 받는 것             |  마지막에 쉼표가 있어도 된다
+    되풀이의 시작                  쉼표로 나누고 한 번 이상
+    ```
+
+    `*`와 `+` 중 무엇인지가 빈 호출을 결정합니다. `report!()`은 `+`라서 컴파일되지 않습니다.
+  en: |-
+    ```text
+    0
+    4
+    20
+    area = 6
+    sides = 6
+    ```
+
+    The right side repeats as many times as the left side did.
+
+    | Call | `$first` | Repeats of `$rest` | Expands to |
+    |---|---|---|---|
+    | `total!()` | | | `0` (the first arm) |
+    | `total!(4)` | `4` | 0 | `4` |
+    | `total!(4, 5 * 2, 6)` | `4` | 2 | `4 + 5 * 2 + 6` |
+
+    `report!` repeats statements. The last line expands to this.
+
+    ```rust
+    println!("{} = {}", stringify!(area), width * 2);
+    println!("{} = {}", stringify!(sides), total!(width, width));
+    ```
+
+    There are no variables called `area` or `sides` anywhere. `$name:ident` asks only for **the shape** of a name, and `stringify!` turns its letters into a string. Handling the name itself is something a function cannot do. The macro inside, `total!(width, width)`, is expanded after that.
+
+    This is how to read a repetition.
+
+    ```text
+    $( $name:ident = $value:expr ),+  $(,)?
+    ^^ ^^^^^^^^^^^^^^^^^^^^^^^^^^  ^^ ^^^^^
+    |  what one round takes        |  a comma at the end is fine
+    start of the repetition        separated by commas, one or more
+    ```
+
+    Whether it is `*` or `+` decides the empty call. `report!()` does not compile, because it is `+`.

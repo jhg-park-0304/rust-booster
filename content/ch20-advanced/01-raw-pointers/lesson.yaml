@@ -1,0 +1,16 @@
+id: ch20-raw-pointers
+title:
+  ko: "unsafe와 raw pointer"
+  en: "unsafe and raw pointers"
+book:
+  section: "20.1"
+  url: https://doc.rust-lang.org/book/ch20-01-unsafe-rust.html
+probes:
+  - rawp-probe-make-or-read
+problems:
+  - rawp-compile-unsafe-keeps-the-borrow-checker
+  - rawp-compile-pointer-outlives-the-value
+  - rawp-trace-counting-in-elements
+  - rawp-trace-two-pointers-one-place
+  - rawp-panic-the-assert-that-guards
+  - rawp-fix-last-reading

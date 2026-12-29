@@ -1,0 +1,95 @@
+id: fnptr-compile-two-opaque-types
+kind: compile
+title:
+  ko: 글자까지 같은 반환 타입 둘
+  en: Two return types that are the same to the letter
+prompt:
+  ko: |-
+    `plus_one`과 `plus`의 반환 타입은 똑같이 `impl Fn(i32) -> i32`입니다. 돌려받은 closure를 배열에 담습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `plus_one` and `plus` have the very same return type, `impl Fn(i32) -> i32`. The closures they return go into arrays. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn plus_one() -> impl Fn(i32) -> i32 {
+      |x| x + 1
+  }
+
+  fn plus(amount: i32) -> impl Fn(i32) -> i32 {
+      move |x| x + amount
+  }
+
+  fn main() {
+      let same = [plus(1), plus(10)];
+      println!("{}", same[1](5));
+
+      let steps = [plus_one(), plus(10)];
+      println!("{}", steps[1](5));
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 13
+explain:
+  ko: |-
+    컴파일되지 않습니다. 10번 줄은 되고 13번 줄에서 `E0308`입니다.
+
+    ```text
+    error[E0308]: mismatched types
+      --> src/main.rs:13:30
+       |
+    13 |     let steps = [plus_one(), plus(10)];
+       |                              ^^^^^^^^ expected opaque type, found a different opaque type
+       |
+       = note: expected opaque type `impl Fn(i32) -> i32`
+                  found opaque type `impl Fn(i32) -> i32`
+       = note: distinct uses of `impl Trait` result in different opaque types
+    ```
+
+    `impl Fn(i32) -> i32`는 타입의 이름이 아닙니다. "이 trait을 구현하는 **어떤 한 타입**을 돌려준다. 무엇인지는 알려 주지 않는다"는 뜻입니다. 그 어떤 타입은 함수마다 다릅니다.
+
+    | 식 | 실제 타입 |
+    |---|---|
+    | `plus(1)`, `plus(10)` | 같은 함수가 돌려준 같은 closure 타입. 붙잡은 값만 다르다 |
+    | `plus_one()`, `plus(10)` | 서로 다른 두 closure 타입 |
+
+    크기부터 다릅니다. `plus_one`의 closure는 붙잡은 것이 없고, `plus`의 closure는 `i32` 하나를 갖고 있습니다. 배열의 원소는 모두 같은 크기여야 합니다.
+
+    함께 담으려면 타입을 하나로 맞춥니다.
+
+    ```rust
+    fn plus_one() -> Box<dyn Fn(i32) -> i32> { Box::new(|x| x + 1) }
+    fn plus(amount: i32) -> Box<dyn Fn(i32) -> i32> { Box::new(move |x| x + amount) }
+    ```
+
+    함수의 signature를 바꾸지 않고 담는 자리에서 `Box::new(plus_one()) as Box<dyn Fn(i32) -> i32>`로 감싸도 됩니다. 한 종류만 돌려주는 함수는 `impl Fn`으로 두고, 섞어 담는 쪽에서 `Box`를 고르게 하는 것이 보통 더 좋습니다. 섞지 않는 사람은 비용을 내지 않습니다.
+  en: |-
+    It does not compile. Line 10 is fine, and line 13 is `E0308`.
+
+    ```text
+    error[E0308]: mismatched types
+      --> src/main.rs:13:30
+       |
+    13 |     let steps = [plus_one(), plus(10)];
+       |                              ^^^^^^^^ expected opaque type, found a different opaque type
+       |
+       = note: expected opaque type `impl Fn(i32) -> i32`
+                  found opaque type `impl Fn(i32) -> i32`
+       = note: distinct uses of `impl Trait` result in different opaque types
+    ```
+
+    `impl Fn(i32) -> i32` is not the name of a type. It means "this returns **some one type** that implements this trait, and will not say which". That type differs from function to function.
+
+    | Expression | Actual type |
+    |---|---|
+    | `plus(1)`, `plus(10)` | One closure type, returned by one function. Only the captured value differs |
+    | `plus_one()`, `plus(10)` | Two different closure types |
+
+    They differ in size to begin with. The closure of `plus_one` captures nothing, and the closure of `plus` holds an `i32`. All elements of an array have to be the same size.
+
+    To keep them together, make the types one.
+
+    ```rust
+    fn plus_one() -> Box<dyn Fn(i32) -> i32> { Box::new(|x| x + 1) }
+    fn plus(amount: i32) -> Box<dyn Fn(i32) -> i32> { Box::new(move |x| x + amount) }
+    ```
+
+    You can also leave the signatures alone and wrap where they are collected, with `Box::new(plus_one()) as Box<dyn Fn(i32) -> i32>`. It is usually better to leave a function that returns one kind as `impl Fn` and let the side that mixes them choose `Box`. Those who do not mix pay nothing.

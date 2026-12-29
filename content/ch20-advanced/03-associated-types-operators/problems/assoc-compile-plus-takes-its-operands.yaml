@@ -1,0 +1,107 @@
+id: assoc-compile-plus-takes-its-operands
+kind: compile
+title:
+  ko: 더한 뒤에 다시 쓰기
+  en: Using a value again after adding it
+prompt:
+  ko: |-
+    장바구니 두 개를 `+`로 합칩니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    This joins two baskets with `+`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::ops::Add;
+
+  #[derive(Debug)]
+  struct Basket {
+      items: Vec<String>,
+  }
+
+  impl Add for Basket {
+      type Output = Basket;
+      fn add(mut self, other: Basket) -> Basket {
+          self.items.extend(other.items);
+          self
+      }
+  }
+
+  fn main() {
+      let fruit = Basket { items: vec![String::from("apple"), String::from("pear")] };
+      let bread = Basket { items: vec![String::from("bagel")] };
+
+      let all = fruit + bread;
+      println!("{} items", all.items.len());
+      println!("{} fruits", fruit.items.len());
+  }
+expect:
+  compiles: false
+  error: E0382
+  line: 22
+explain:
+  ko: |-
+    컴파일되지 않습니다. 22번 줄에서 `E0382`입니다.
+
+    ```text
+    error[E0382]: borrow of moved value: `fruit`
+      --> src/main.rs:22:27
+       |
+    20 |     let all = fruit + bread;
+       |               ------------- `fruit` moved due to usage in operator
+    21 |     println!("{} items", all.items.len());
+    22 |     println!("{} fruits", fruit.items.len());
+       |                           ^^^^^^^^^^^ value borrowed here after move
+    ```
+
+    `fruit + bread`는 `Add::add(fruit, bread)`입니다. `fn add(self, other: Rhs)`는 둘 다 **값으로** 받습니다. 기호로 쓰여 있어도 함수 호출이고, 인자가 옮겨지는 규칙도 같습니다. `i32`나 `Copy`를 derive한 타입에서 이 일을 느끼지 못하는 것은 옮기는 대신 복사되기 때문입니다.
+
+    값으로 받는 데에는 이유가 있습니다. 10번 줄이 `self.items`를 새로 만들지 않고 왼쪽 `Vec`을 그대로 늘려 씁니다. `String + &str`도 같은 방식으로 왼쪽 버퍼를 재사용합니다.
+
+    둘 다 남겨 두고 싶다면 reference에 대해 구현합니다.
+
+    ```rust
+    impl Add for &Basket {
+        type Output = Basket;
+        fn add(self, other: &Basket) -> Basket {
+            let mut items = self.items.clone();
+            items.extend_from_slice(&other.items);
+            Basket { items }
+        }
+    }
+
+    let all = &fruit + &bread;      // 둘 다 그대로 쓸 수 있다
+    ```
+
+    복사 비용이 `&` 표시와 함께 드러난다는 것이 이 모양의 장점입니다. 다만 장바구니를 합치는 일에 `+`가 최선인지는 다른 문제입니다. `fruit.merge(bread)`라면 무엇을 하는지, 무엇이 옮겨지는지가 이름과 signature에 바로 보입니다.
+  en: |-
+    It does not compile: `E0382` on line 22.
+
+    ```text
+    error[E0382]: borrow of moved value: `fruit`
+      --> src/main.rs:22:27
+       |
+    20 |     let all = fruit + bread;
+       |               ------------- `fruit` moved due to usage in operator
+    21 |     println!("{} items", all.items.len());
+    22 |     println!("{} fruits", fruit.items.len());
+       |                           ^^^^^^^^^^^ value borrowed here after move
+    ```
+
+    `fruit + bread` is `Add::add(fruit, bread)`. `fn add(self, other: Rhs)` takes both **by value**. Written as a symbol it is still a function call, and arguments move by the same rules. You do not notice this with `i32` or with types that derive `Copy`, because they are copied instead of moved.
+
+    There is a reason to take them by value. Line 10 builds no new `items` but extends the `Vec` on the left. `String + &str` reuses the buffer on the left in the same way.
+
+    To keep both, implement it for references.
+
+    ```rust
+    impl Add for &Basket {
+        type Output = Basket;
+        fn add(self, other: &Basket) -> Basket {
+            let mut items = self.items.clone();
+            items.extend_from_slice(&other.items);
+            Basket { items }
+        }
+    }
+
+    let all = &fruit + &bread;      // both can still be used
+    ```
+
+    The good side of this shape is that the cost of copying shows, along with the `&`. Whether `+` is the best way to join baskets at all is another question. With `fruit.merge(bread)`, what it does and what is moved is plain from the name and the signature.

@@ -1,0 +1,16 @@
+id: ch20-same-names-supertraits-newtypes
+title:
+  ko: "이름이 같은 method, supertrait, newtype"
+  en: "Same-named methods, supertraits and newtypes"
+book:
+  section: "20.2"
+  url: https://doc.rust-lang.org/book/ch20-02-advanced-traits.html#disambiguating-between-identically-named-methods
+probes:
+  - disamb-probe-three-ways-to-fly
+problems:
+  - disamb-compile-two-candidates
+  - disamb-trace-spot-or-puppy
+  - disamb-compile-no-self-to-look-at
+  - disamb-compile-supertrait-is-a-requirement
+  - disamb-trace-through-the-supertrait
+  - disamb-fix-display-for-a-vec

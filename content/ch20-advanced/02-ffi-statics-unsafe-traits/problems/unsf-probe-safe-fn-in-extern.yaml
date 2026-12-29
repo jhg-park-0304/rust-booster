@@ -1,0 +1,96 @@
+id: unsf-probe-safe-fn-in-extern
+kind: compile
+title:
+  ko: C 함수 둘 부르기
+  en: Calling two C functions
+prompt:
+  ko: |-
+    C 표준 라이브러리의 함수 둘을 선언하고 부릅니다. `main`에는 `unsafe` block이 없습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    This declares and calls two functions of the C standard library. There is no `unsafe` block in `main`. Does this code compile? If not, pick the line rustc points at.
+notes:
+  ko: |-
+    - `extern "C" { ... }`는 다른 언어로 쓰인 함수의 signature를 적는 자리입니다. 본문은 link할 때 찾습니다.
+    - `c"ferris"`는 끝에 0 byte가 붙은 C 문자열 literal이고 타입은 `&CStr`입니다. `c_char`는 C의 `char`입니다.
+  en: |-
+    - `extern "C" { ... }` is where the signatures of functions written in another language go. Their bodies are found when linking.
+    - `c"ferris"` is a C string literal, with a 0 byte at the end, of type `&CStr`. `c_char` is C's `char`.
+code: |
+  use std::ffi::{CStr, c_char};
+
+  unsafe extern "C" {
+      safe fn abs(input: i32) -> i32;
+      fn strlen(text: *const c_char) -> usize;
+  }
+
+  fn main() {
+      let word: &CStr = c"ferris";
+
+      println!("{}", abs(-3));
+      println!("{}", strlen(word.as_ptr()));
+  }
+expect:
+  compiles: false
+  error: E0133
+  line: 12
+explain:
+  ko: |-
+    컴파일되지 않습니다. 11번 줄은 되고 12번 줄에서 `E0133`입니다.
+
+    ```text
+    error[E0133]: call to unsafe function `strlen` is unsafe and requires unsafe block
+      --> src/main.rs:12:20
+       |
+    12 |     println!("{}", strlen(word.as_ptr()));
+       |                    ^^^^^^^^^^^^^^^^^^^^^ call to unsafe function
+    ```
+
+    `extern` block 안의 함수는 따로 적지 않으면 모두 `unsafe`입니다. rustc는 C 코드를 볼 수 없으므로 무엇도 보증하지 못합니다. 선언하는 사람이 "이 함수는 어떤 인자로 불러도 괜찮다"고 판단하면 `safe fn`이라고 적을 수 있습니다.
+
+    | 함수 | 어떤 인자로도 괜찮은가 | 그래서 |
+    |---|---|---|
+    | `abs(i32)` | 메모리를 건드리지 않는다 | `safe fn` |
+    | `strlen(*const c_char)` | 아니다. 0 byte로 끝나는 살아 있는 문자열이어야 한다 | 그대로 `unsafe` |
+
+    누가 책임지는지가 두 곳으로 나뉩니다.
+
+    - 3번 줄의 `unsafe extern`은 **선언한 사람**의 서명입니다. "아래에 적은 이름과 타입이 진짜 C 함수와 일치한다"는 뜻입니다. rustc는 대조해 보지 않습니다. `strlen`의 반환 타입을 잘못 적어도 컴파일됩니다.
+    - 12번 줄에 필요한 `unsafe`는 **부르는 사람**의 서명입니다. "이번에 넘기는 pointer는 조건을 만족한다"는 뜻입니다.
+
+    edition 2024에서는 `unsafe` 없이 `extern "C" {`로 쓰면 이렇게 거절됩니다. 예전 코드에서는 볼 수 있는 모양입니다.
+
+    ```text
+    error: extern blocks must be unsafe
+    ```
+
+    12번 줄은 `unsafe { strlen(word.as_ptr()) }`로 쓰면 컴파일되고 `6`을 찍습니다.
+  en: |-
+    It does not compile. Line 11 is fine, and line 12 is `E0133`.
+
+    ```text
+    error[E0133]: call to unsafe function `strlen` is unsafe and requires unsafe block
+      --> src/main.rs:12:20
+       |
+    12 |     println!("{}", strlen(word.as_ptr()));
+       |                    ^^^^^^^^^^^^^^^^^^^^^ call to unsafe function
+    ```
+
+    Every function in an `extern` block is `unsafe` unless written otherwise. rustc cannot see the C code, so it can vouch for nothing. If the person writing the declaration judges that "this function is fine with any argument", they can write `safe fn`.
+
+    | Function | Fine with any argument? | So |
+    |---|---|---|
+    | `abs(i32)` | It touches no memory | `safe fn` |
+    | `strlen(*const c_char)` | No. It has to be a live string ending in a 0 byte | stays `unsafe` |
+
+    Responsibility is split between two places.
+
+    - The `unsafe extern` on line 3 is the signature of **whoever wrote the declaration**. It means "the names and types below match the real C functions". rustc does not compare them. Write the wrong return type for `strlen` and it still compiles.
+    - The `unsafe` needed on line 12 is the signature of **the caller**. It means "the pointer I am passing this time meets the condition".
+
+    In edition 2024, `extern "C" {` without `unsafe` is rejected like this. You can still see that shape in older code.
+
+    ```text
+    error: extern blocks must be unsafe
+    ```
+
+    Written as `unsafe { strlen(word.as_ptr()) }`, line 12 compiles and prints `6`.

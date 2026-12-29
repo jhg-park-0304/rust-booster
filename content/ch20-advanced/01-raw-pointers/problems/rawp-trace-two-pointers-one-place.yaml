@@ -1,0 +1,99 @@
+id: rawp-trace-two-pointers-one-place
+kind: trace
+title:
+  ko: 같은 곳을 바꾸는 pointer 둘
+  en: Two pointers that change one place
+prompt:
+  ko: |-
+    `bump`는 `counter`가 가리키는 값을 `by`만큼 늘리고, **늘리기 전의 값**을 돌려줍니다. 출력을 예측하세요.
+  en: |-
+    `bump` adds `by` to the value `counter` points at and returns **the value from before**. Predict the output.
+code: |
+  /// # Safety
+  /// `counter` must point to a live `u32` that nothing else is using.
+  unsafe fn bump(counter: *mut u32, by: u32) -> u32 {
+      unsafe {
+          let before = *counter;
+          *counter += by;
+          before
+      }
+  }
+
+  fn main() {
+      let mut visits = 10;
+      let first = &raw mut visits;
+      let second = first;
+
+      let a = unsafe { bump(first, 5) };
+      let b = unsafe { bump(second, 1) };
+      let copy = unsafe { *first };
+      unsafe { *second = 100 };
+
+      println!("{a} {b} {copy} {visits}");
+  }
+expect:
+  stdout: |
+    10 15 16 100
+explain:
+  ko: |-
+    ```text
+    10 15 16 100
+    ```
+
+    `let second = first;`는 pointer를 **복사**합니다. raw pointer는 `*mut`이어도 `Copy`입니다. `&mut u32`였다면 이 줄은 옮기는 것(move)이 되고, 뒤에서 `first`를 다시 쓸 수 없습니다. 복사된 pointer 둘은 같은 `visits`를 가리킵니다.
+
+    | 줄 | `visits` | 돌려받은 값 |
+    |---|---|---|
+    | `bump(first, 5)` | 10 → 15 | `a` = 10 |
+    | `bump(second, 1)` | 15 → 16 | `b` = 15 |
+    | `*first` 읽기 | 16 | `copy` = 16 |
+    | `*second = 100` | 100 | |
+
+    `copy`는 `u32` 값의 복사본이라 뒤의 쓰기에 영향을 받지 않습니다. `visits`는 원래 변수를 그대로 읽으므로 100입니다.
+
+    이 코드에는 `unsafe`가 두 가지 뜻으로 쓰입니다.
+
+    | 쓴 곳 | 뜻 |
+    |---|---|
+    | `unsafe fn bump` | 부르는 쪽이 지켜야 할 조건이 있다. `# Safety` 주석에 적는다 |
+    | `unsafe { bump(first, 5) }` | 그 조건을 확인했다 |
+
+    `bump`의 본문에도 `unsafe` block이 따로 있습니다. `unsafe fn`이라고 해서 본문 전체가 허락되는 것은 아니기 때문입니다. block 없이 `*counter`를 쓰면 edition 2024에서 경고가 나옵니다.
+
+    ```text
+    warning[E0133]: dereference of raw pointer is unsafe and requires unsafe block
+    note: an unsafe function restricts its caller, but its body is safe by default
+    ```
+
+    여기서는 pointer 둘이 차례로 쓰여서 문제가 없습니다. 두 thread가 `first`와 `second`로 동시에 바꾸면 data race이고 undefined behavior입니다. 주석의 "nothing else is using"이 바로 그 조건입니다.
+  en: |-
+    ```text
+    10 15 16 100
+    ```
+
+    `let second = first;` **copies** the pointer. A raw pointer is `Copy`, even a `*mut`. With a `&mut u32` this line would be a move, and `first` could not be used again later. The two copies point at the same `visits`.
+
+    | Line | `visits` | Returned |
+    |---|---|---|
+    | `bump(first, 5)` | 10 → 15 | `a` = 10 |
+    | `bump(second, 1)` | 15 → 16 | `b` = 15 |
+    | Reading `*first` | 16 | `copy` = 16 |
+    | `*second = 100` | 100 | |
+
+    `copy` is a copy of the `u32` value, so the later write does not touch it. `visits` reads the original variable and is 100.
+
+    `unsafe` is used with two meanings in this code.
+
+    | Where | Meaning |
+    |---|---|
+    | `unsafe fn bump` | The caller has conditions to keep. They go in the `# Safety` comment |
+    | `unsafe { bump(first, 5) }` | I have checked those conditions |
+
+    The body of `bump` has an `unsafe` block of its own, because `unsafe fn` does not permit everything in the body. Use `*counter` without the block and edition 2024 gives a warning.
+
+    ```text
+    warning[E0133]: dereference of raw pointer is unsafe and requires unsafe block
+    note: an unsafe function restricts its caller, but its body is safe by default
+    ```
+
+    Here the two pointers are used one after the other and nothing is wrong. If two threads changed the value through `first` and `second` at once, it would be a data race and undefined behavior. The "nothing else is using" in the comment is exactly that condition.

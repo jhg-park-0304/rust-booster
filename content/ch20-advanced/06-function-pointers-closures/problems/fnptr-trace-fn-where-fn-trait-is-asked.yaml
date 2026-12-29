@@ -1,0 +1,96 @@
+id: fnptr-trace-fn-where-fn-trait-is-asked
+kind: trace
+title:
+  ko: 이름으로 함수 고르기
+  en: Picking a function by name
+prompt:
+  ko: |-
+    `pick`은 이름에 맞는 함수를 `Option`에 담아 돌려줍니다. `describe`는 `impl Fn`을 받습니다. 출력을 예측하세요.
+  en: |-
+    `pick` returns the function for a name, in an `Option`. `describe` takes an `impl Fn`. Predict the output.
+notes:
+  ko: |-
+    - `i32::signum`은 양수면 1, 0이면 0, 음수면 -1을 돌려줍니다. `i32::abs`는 절댓값입니다.
+  en: |-
+    - `i32::signum` returns 1 for a positive number, 0 for 0 and -1 for a negative one. `i32::abs` is the absolute value.
+code: |
+  fn describe(f: impl Fn(i32) -> i32) -> i32 {
+      f(1)
+  }
+
+  fn pick(name: &str) -> Option<fn(i32) -> i32> {
+      match name {
+          "abs" => Some(i32::abs),
+          "neg" => Some(|n| -n),
+          _ => None,
+      }
+  }
+
+  fn main() {
+      let offset = 100;
+      println!("{}", describe(|n| n + offset));
+      println!("{}", describe(i32::signum));
+
+      for name in ["abs", "neg", "sqrt"] {
+          match pick(name) {
+              Some(f) => println!("{name} {}", describe(f) + f(-7)),
+              None => println!("{name} ?"),
+          }
+      }
+  }
+expect:
+  stdout: |
+    101
+    1
+    abs 8
+    neg 6
+    sqrt ?
+explain:
+  ko: |-
+    ```text
+    101
+    1
+    abs 8
+    neg 6
+    sqrt ?
+    ```
+
+    | 식 | 계산 |
+    |---|---|
+    | `describe(\|n\| n + offset)` | 1 + 100 |
+    | `describe(i32::signum)` | `signum(1)` = 1 |
+    | `abs` | `abs(1) + abs(-7)` = 1 + 7 |
+    | `neg` | `-1 + 7` |
+
+    두 방향을 보세요.
+
+    - `describe`는 `impl Fn`을 받으므로 변수를 붙잡은 closure, 함수 이름, function pointer를 모두 받습니다.
+    - `pick`은 **어느 함수일지 실행할 때 정해지는** 값을 돌려줍니다. 반환 타입이 하나여야 하므로 `impl Fn`으로는 쓸 수 없고, `fn(i32) -> i32`가 셋 모두를 한 타입으로 묶습니다.
+
+    23번 줄에서 `f`를 `describe`에 넘긴 뒤 다시 부릅니다. function pointer는 주소 하나라서 `Copy`입니다. `Box<dyn Fn>`이었다면 넘기는 순간 옮겨져서 `describe(&f)`라고 써야 했을 것입니다.
+
+    명령 이름을 함수에 연결하는 표를 만들 때 이 모양이 가볍고 읽기 쉽습니다. 함수가 상태를 가져야 하는 순간(예: 연결 하나를 붙잡은 handler)이 오면 `Box<dyn Fn(...)>`로 바꿉니다.
+  en: |-
+    ```text
+    101
+    1
+    abs 8
+    neg 6
+    sqrt ?
+    ```
+
+    | Expression | Computation |
+    |---|---|
+    | `describe(\|n\| n + offset)` | 1 + 100 |
+    | `describe(i32::signum)` | `signum(1)` = 1 |
+    | `abs` | `abs(1) + abs(-7)` = 1 + 7 |
+    | `neg` | `-1 + 7` |
+
+    Look at the two directions.
+
+    - `describe` takes an `impl Fn`, so it accepts a closure that captures a variable, the name of a function, and a function pointer.
+    - `pick` returns a value where **which function it is gets settled at run time**. There has to be one return type, so it cannot be written with `impl Fn`; `fn(i32) -> i32` brings them all under a single type.
+
+    On line 23 `f` is passed to `describe` and then called again. A function pointer is a single address, so it is `Copy`. A `Box<dyn Fn>` would have moved when passed, and it would have to be `describe(&f)`.
+
+    For a table that connects command names to functions, this shape is light and easy to read. When the functions need state (say, a handler that captures a connection), switch to `Box<dyn Fn(...)>`.

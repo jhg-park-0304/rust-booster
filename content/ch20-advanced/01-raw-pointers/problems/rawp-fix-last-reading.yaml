@@ -1,0 +1,123 @@
+id: rawp-fix-last-reading
+kind: fix
+title:
+  ko: unsafe를 요구하는 마지막 원소
+  en: A last element that asks for unsafe
+prompt:
+  ko: |-
+    `last_reading`은 마지막 측정값을 돌려주고, 측정값이 없으면 `None`을 돌려주기로 했습니다. 지금은 `E0133`으로 컴파일되지 않습니다. 컴파일되고 **주석에 적힌 대로** 동작하게 고치세요.
+
+    기대하는 출력:
+
+    ```text
+    Some(19)
+    Some(7)
+    None
+    ```
+  en: |-
+    `last_reading` is supposed to return the last reading, or `None` when there are no readings. Right now it does not compile, with `E0133`. Make it compile and behave **as the comment says**.
+
+    Expected output:
+
+    ```text
+    Some(19)
+    Some(7)
+    None
+    ```
+notes:
+  ko: |-
+    - `get_unchecked(i)`는 `i`가 범위 안인지 확인하지 않고 원소의 reference를 돌려주는 `unsafe` method입니다.
+  en: |-
+    - `get_unchecked(i)` is an `unsafe` method that returns a reference to an element without checking that `i` is in range.
+code: |
+  /// Returns the last reading, or `None` when there are no readings.
+  fn last_reading(readings: &[i32]) -> Option<i32> {
+      let index = readings.len() - 1;
+      Some(*readings.get_unchecked(index))
+  }
+
+  fn main() {
+      println!("{:?}", last_reading(&[18, 21, 19]));
+      println!("{:?}", last_reading(&[7]));
+      println!("{:?}", last_reading(&[]));
+  }
+starter:
+  error: E0133
+expect:
+  stdout: |
+    Some(19)
+    Some(7)
+    None
+solution: |
+  /// Returns the last reading, or `None` when there are no readings.
+  fn last_reading(readings: &[i32]) -> Option<i32> {
+      readings.last().copied()
+  }
+
+  fn main() {
+      println!("{:?}", last_reading(&[18, 21, 19]));
+      println!("{:?}", last_reading(&[7]));
+      println!("{:?}", last_reading(&[]));
+  }
+require:
+  - pattern: fn last_reading\(readings:\s*&\[i32\]\)\s*->\s*Option<i32>
+    message:
+      ko: "`last_reading`의 signature는 그대로 두세요."
+      en: "Keep the signature of `last_reading` as it is."
+explain:
+  ko: |-
+    가장 좋은 고침은 `unsafe`를 쓰지 않는 것입니다.
+
+    ```rust
+    fn last_reading(readings: &[i32]) -> Option<i32> {
+        readings.last().copied()
+    }
+    ```
+
+    에러 메시지가 시키는 대로 `unsafe { ... }`로 감싸면 컴파일은 됩니다. 앞의 두 줄도 맞게 나옵니다. 세 번째에서 이렇게 됩니다.
+
+    ```text
+    attempt to subtract with overflow
+    ```
+
+    빈 slice에서 `readings.len() - 1`은 `0 - 1`입니다. debug build는 여기서 panic합니다. release build는 이 뺄셈을 검사하지 않으므로 `index`가 `usize`의 가장 큰 값이 되고, `get_unchecked`는 그 자리를 확인 없이 읽습니다. undefined behavior입니다. **개발할 때는 panic, 배포한 뒤에는 UB**인 코드가 됩니다.
+
+    `E0133`이 말하는 것은 "`unsafe`를 붙여라"가 아니라 "부르기 전에 확인할 조건이 있다"입니다. `get_unchecked`의 문서에 적힌 조건은 index가 범위 안이어야 한다는 것이고, 이 함수에는 그것을 보장하는 줄이 없습니다. `unsafe`를 꼭 써야 한다면 검사가 앞에 와야 합니다.
+
+    ```rust
+    fn last_reading(readings: &[i32]) -> Option<i32> {
+        let index = readings.len().checked_sub(1)?;
+        // SAFETY: readings is not empty, so index is its last position.
+        Some(unsafe { *readings.get_unchecked(index) })
+    }
+    ```
+
+    이 코드도 맞습니다. 다만 검사를 이미 했으므로 얻는 것이 거의 없습니다. `last()`가 하는 일이 이것이고, 표준 라이브러리는 이미 검증되어 있습니다. 측정해서 병목임을 확인하기 전에는 `get_unchecked`를 쓸 이유가 없습니다.
+  en: |-
+    The best fix uses no `unsafe`.
+
+    ```rust
+    fn last_reading(readings: &[i32]) -> Option<i32> {
+        readings.last().copied()
+    }
+    ```
+
+    Do what the message seems to ask, wrap it in `unsafe { ... }`, and it compiles. The first two lines are right as well. The third goes like this.
+
+    ```text
+    attempt to subtract with overflow
+    ```
+
+    For an empty slice, `readings.len() - 1` is `0 - 1`. A debug build panics here. A release build does not check this subtraction, so `index` becomes the largest `usize`, and `get_unchecked` reads that position without checking. That is undefined behavior. The code would be **a panic during development and UB once shipped**.
+
+    What `E0133` says is not "add `unsafe`" but "there is a condition to check before you call this". The condition in the documentation of `get_unchecked` is that the index is in range, and no line of this function guarantees it. If `unsafe` really has to be used, the check comes first.
+
+    ```rust
+    fn last_reading(readings: &[i32]) -> Option<i32> {
+        let index = readings.len().checked_sub(1)?;
+        // SAFETY: readings is not empty, so index is its last position.
+        Some(unsafe { *readings.get_unchecked(index) })
+    }
+    ```
+
+    This is correct too. It just gains next to nothing, since the check has already been made. It is what `last()` does, and the standard library has been checked already. Until a measurement shows a bottleneck, there is no reason to use `get_unchecked`.

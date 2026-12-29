@@ -1,0 +1,97 @@
+id: assoc-compile-adding-two-days
+kind: compile
+title:
+  ko: 날짜끼리의 뺄셈과 덧셈
+  en: Subtracting and adding days
+prompt:
+  ko: |-
+    `Day`는 날짜(기준일부터 센 날수), `Span`은 기간입니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `Day` is a date (days counted from a fixed one) and `Span` is a length of time. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::ops::{Add, Sub};
+
+  #[derive(Debug, Clone, Copy, PartialEq)]
+  struct Day(i32);
+
+  #[derive(Debug, Clone, Copy, PartialEq)]
+  struct Span(i32);
+
+  impl Sub for Day {
+      type Output = Span;
+      fn sub(self, other: Day) -> Span {
+          Span(self.0 - other.0)
+      }
+  }
+
+  impl Add<Span> for Day {
+      type Output = Day;
+      fn add(self, span: Span) -> Day {
+          Day(self.0 + span.0)
+      }
+  }
+
+  fn main() {
+      let start = Day(100);
+      let end = Day(130);
+
+      let trip = end - start;
+      println!("{trip:?}");
+      println!("{:?}", end + trip);
+
+      let middle = start + end;
+      println!("{middle:?}");
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 31
+explain:
+  ko: |-
+    컴파일되지 않습니다. 31번 줄에서 `E0308`입니다.
+
+    ```text
+    error[E0308]: mismatched types
+      --> src/main.rs:31:26
+       |
+    31 |     let middle = start + end;
+       |                          ^^^ expected `Span`, found `Day`
+    ```
+
+    27번 줄에서 `Day - Day`의 결과가 `Day`가 아니라 `Span`인 것은 문제가 없습니다. `type Output = Span`이 그렇게 정했습니다. 연산의 결과 타입은 피연산자와 같을 필요가 없습니다.
+
+    | 식 | 구현 | 결과 |
+    |---|---|---|
+    | `Day - Day` | `Sub for Day` | `Span` |
+    | `Day + Span` | `Add<Span> for Day` | `Day` |
+    | `Day + Day` | 없다 | 컴파일 에러 |
+
+    `Day + Day`가 없는 것은 빠뜨린 것이 아니라 설계입니다. "1월 1일 + 1월 31일"에는 뜻이 없습니다. 안에 든 것은 똑같은 `i32`라서, 타입이 없었다면 230이라는 수가 조용히 나왔을 것입니다.
+
+    표준 라이브러리의 `Instant`와 `Duration`이 이 모양입니다. `Instant - Instant`는 `Duration`이고, `Instant + Instant`는 없습니다.
+
+    operator를 구현할 때는 "무엇을 더할 수 있게 할까"만큼 "무엇을 더할 수 **없게** 둘까"를 정하세요. 리뷰에서 `impl Add for Day`를 추가하는 변경을 보면, 에러를 없애려고 뜻이 없는 연산을 만든 것은 아닌지 물어볼 만합니다. 가운데 날짜가 필요하다면 `start + Span((end - start).0 / 2)`입니다.
+  en: |-
+    It does not compile: `E0308` on line 31.
+
+    ```text
+    error[E0308]: mismatched types
+      --> src/main.rs:31:26
+       |
+    31 |     let middle = start + end;
+       |                          ^^^ expected `Span`, found `Day`
+    ```
+
+    There is nothing wrong with `Day - Day` on line 27 giving a `Span` and not a `Day`. `type Output = Span` decided that. The result of an operator does not have to have the type of its operands.
+
+    | Expression | Implementation | Result |
+    |---|---|---|
+    | `Day - Day` | `Sub for Day` | `Span` |
+    | `Day + Span` | `Add<Span> for Day` | `Day` |
+    | `Day + Day` | none | compile error |
+
+    The lack of `Day + Day` is not an omission but the design. "January 1 plus January 31" has no meaning. Inside, both are the same `i32`, so without the types the number 230 would have come out in silence.
+
+    `Instant` and `Duration` in the standard library have this shape. `Instant - Instant` is a `Duration`, and there is no `Instant + Instant`.
+
+    When you implement operators, decide what **cannot** be added as carefully as what can. If a change in review adds `impl Add for Day`, it is worth asking whether an operation without a meaning was created just to silence an error. If the middle date is what is needed, it is `start + Span((end - start).0 / 2)`.

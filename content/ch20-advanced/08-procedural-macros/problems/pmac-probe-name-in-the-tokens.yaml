@@ -1,0 +1,129 @@
+id: pmac-probe-name-in-the-tokens
+kind: cli
+title:
+  ko: derive가 받아 적은 이름
+  en: The name the derive wrote down
+prompt:
+  ko: |-
+    crate가 셋입니다. `hello_macro`는 trait을, `hello_macro_derive`는 그 trait을 구현해 주는 derive macro를, `pancakes`는 둘을 쓰는 프로그램을 담고 있습니다. `quote!` 안의 `#name`은 `struct` 뒤에 적힌 이름으로 바뀝니다.
+
+    아래 명령의 stdout, stderr, exit code를 예측하세요.
+  en: |-
+    There are three crates. `hello_macro` holds a trait, `hello_macro_derive` a derive macro that implements that trait, and `pancakes` a program that uses both. `#name` inside `quote!` turns into the name written after `struct`.
+
+    Predict stdout, stderr and the exit code of the command below.
+files:
+  - path: pancakes/src/main.rs
+    code: |
+      use hello_macro::HelloMacro;
+      use hello_macro_derive::HelloMacro;
+
+      #[derive(HelloMacro)]
+      struct Pancakes;
+
+      type Breakfast = Pancakes;
+
+      fn main() {
+          Pancakes::hello_macro();
+          Breakfast::hello_macro();
+      }
+  - path: hello_macro_derive/src/lib.rs
+    code: |
+      use proc_macro::TokenStream;
+      use quote::quote;
+
+      #[proc_macro_derive(HelloMacro)]
+      pub fn hello_macro_derive(input: TokenStream) -> TokenStream {
+          let ast: syn::DeriveInput = syn::parse(input).unwrap();
+          let name = &ast.ident;
+          let generated = quote! {
+              impl HelloMacro for #name {
+                  fn hello_macro() {
+                      println!("Hello, Macro! My name is {}!", stringify!(#name));
+                  }
+              }
+          };
+          generated.into()
+      }
+  - path: hello_macro/src/lib.rs
+    code: |
+      pub trait HelloMacro {
+          fn hello_macro();
+      }
+  - path: Cargo.toml
+    code: |
+      [workspace]
+      resolver = "3"
+      members = ["pancakes", "hello_macro", "hello_macro_derive"]
+  - path: pancakes/Cargo.toml
+    code: |
+      [package]
+      name = "pancakes"
+      version = "0.1.0"
+      edition = "2024"
+
+      [dependencies]
+      hello_macro = { path = "../hello_macro" }
+      hello_macro_derive = { path = "../hello_macro_derive" }
+  - path: hello_macro_derive/Cargo.toml
+    code: |
+      [package]
+      name = "hello_macro_derive"
+      version = "0.1.0"
+      edition = "2024"
+
+      [lib]
+      proc-macro = true
+
+      # This app links syn and quote by itself. In a project of your own:
+      # [dependencies]
+      # syn = { version = "3", features = ["full"] }
+      # quote = "1"
+  - path: hello_macro/Cargo.toml
+    code: |
+      [package]
+      name = "hello_macro"
+      version = "0.1.0"
+      edition = "2024"
+run:
+  args: []
+  package: pancakes
+expect:
+  stdout: |
+    Hello, Macro! My name is Pancakes!
+    Hello, Macro! My name is Pancakes!
+  stderr: none
+  exit: 0
+explain:
+  ko: |-
+    두 줄 모두 `Pancakes`입니다.
+
+    `#[derive(HelloMacro)]`는 컴파일하는 동안 `struct Pancakes;`라는 코드를 받아서 아래 코드를 만들고, 그 코드가 프로그램에 더해집니다.
+
+    ```rust
+    impl HelloMacro for Pancakes {
+        fn hello_macro() {
+            println!("Hello, Macro! My name is {}!", stringify!(Pancakes));
+        }
+    }
+    ```
+
+    이름은 이때 글자로 굳습니다. 실행할 때 타입의 이름을 알아내는 것이 아닙니다. `Breakfast`는 `Pancakes`의 다른 이름일 뿐이라 같은 `impl`을 부르고, 같은 글자가 나옵니다.
+
+    타입의 이름 하나만 필요하다면 macro가 없어도 됩니다. trait의 default method에서 `std::any::type_name::<Self>()`를 부르면 `pancakes::Pancakes` 같은 글자를 얻습니다. 다만 디버깅용이라 모양이 보장되지 않습니다. derive macro가 정말 필요한 때는 field의 이름과 개수처럼 **실행 중에는 알 길이 없는 것**으로 코드를 만들 때입니다.
+  en: |-
+    Both lines say `Pancakes`.
+
+    While compiling, `#[derive(HelloMacro)]` takes the code `struct Pancakes;` and makes the code below, which is added to the program.
+
+    ```rust
+    impl HelloMacro for Pancakes {
+        fn hello_macro() {
+            println!("Hello, Macro! My name is {}!", stringify!(Pancakes));
+        }
+    }
+    ```
+
+    The name is fixed as text at that moment. Nothing looks up the name of a type at run time. `Breakfast` is only another name for `Pancakes`, so it calls the same `impl` and the same text comes out.
+
+    If the name of the type is all you need, no macro is required. A default method of the trait can call `std::any::type_name::<Self>()` and get text such as `pancakes::Pancakes`. It is meant for debugging, though, and its form is not guaranteed. A derive macro is really needed when code has to be made out of what **cannot be found out at run time**, such as the names and number of fields.

@@ -1,0 +1,16 @@
+id: ch20-ffi-statics-unsafe-traits
+title:
+  ko: "extern, static mut, unsafe trait, union"
+  en: "extern, static mut, unsafe traits and unions"
+book:
+  section: "20.1"
+  url: https://doc.rust-lang.org/book/ch20-01-unsafe-rust.html#using-extern-functions-to-call-external-code
+probes:
+  - unsf-probe-safe-fn-in-extern
+problems:
+  - unsf-trace-c-strings
+  - unsf-compile-printing-a-static-mut
+  - unsf-fix-hits-from-four-threads
+  - unsf-trace-static-or-const
+  - unsf-compile-implementing-a-promise
+  - unsf-trace-union-shares-bytes

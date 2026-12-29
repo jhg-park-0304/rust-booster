@@ -1,0 +1,104 @@
+id: mrules-trace-names-do-not-collide
+kind: trace
+title:
+  ko: macro 안의 x와 밖의 x
+  en: The x inside the macro and the x outside
+prompt:
+  ko: |-
+    `clamp!`는 안에서 `x`라는 변수를 만들고, `swap_in!`은 `old`라는 변수를 만듭니다. `main`에도 같은 이름의 변수가 있습니다. 출력을 예측하세요.
+  en: |-
+    `clamp!` makes a variable called `x` inside, and `swap_in!` one called `old`. `main` has variables of the same names. Predict the output.
+code: |
+  macro_rules! clamp {
+      ($x:expr, $low:expr, $high:expr) => {{
+          let x = $x;
+          if x < $low { $low } else if x > $high { $high } else { x }
+      }};
+  }
+
+  macro_rules! swap_in {
+      ($slot:ident, $new:expr) => {{
+          let old = $slot;
+          $slot = $new;
+          old
+      }};
+  }
+
+  fn main() {
+      let x = 50;
+      println!("{}", clamp!(x * 3, 0, x));
+
+      let old = 7;
+      let mut slot = 1;
+      let previous = swap_in!(slot, old + 1);
+      println!("{previous} {slot} {old}");
+  }
+expect:
+  stdout: |
+    50
+    1 8 7
+explain:
+  ko: |-
+    ```text
+    50
+    1 8 7
+    ```
+
+    글자만 보면 `clamp!(x * 3, 0, x)`는 이렇게 펼쳐집니다.
+
+    ```rust
+    let x = x * 3;                       // 150
+    if x < 0 { 0 } else if x > x { x } else { x }
+    ```
+
+    글자가 전부라면 안쪽 `x`가 바깥 `x`를 가려서 `x > x`는 거짓이고 답은 150일 것입니다. 실제 답은 50입니다. rustc는 **macro 본문에 적힌 것**과 **부른 쪽이 넘긴 것**을 구분해서, 글자가 같은 두 `x`를 다른 이름으로 다룹니다. 이것을 hygiene이라고 부릅니다.
+
+    | `x`가 적힌 곳 | 가리키는 것 | 값 |
+    |---|---|---|
+    | `let x = $x;`의 왼쪽, `if x > ...` | macro의 변수 | 150 |
+    | `$x`, `$high`로 들어온 `x` | `main`의 변수 | 50 |
+
+    `swap_in!(slot, old + 1)`도 같습니다. 넘긴 `old`는 `main`의 7이라서 `slot`은 8이 되고, macro가 만든 `old`(1)가 돌아옵니다. `main`의 `old`는 그대로 7입니다. 바깥의 `slot`이 바뀐 것은 이름을 **넘겨주었기** 때문입니다.
+
+    반대 방향도 막힙니다. macro 본문이 만든 변수는 밖에서 보이지 않습니다.
+
+    ```text
+    error[E0425]: cannot find value `total` in this scope
+    help: an identifier with the same name is defined here, but is not accessible due to macro hygiene
+    ```
+
+    밖에서 쓸 변수를 macro가 만들게 하려면 이름을 인자로 받아야 합니다. `make_total!(total, price, 12)`처럼 부르고 `let $name = ...`으로 만듭니다. 부르는 자리에 이름이 보이니 읽는 사람에게도 좋습니다.
+
+    hygiene이 지키는 것은 지역 변수의 이름입니다. 함수나 타입의 이름은 부른 자리에서 찾으므로, 다른 crate에서 쓸 macro는 `$crate::helper()`처럼 경로를 적습니다.
+  en: |-
+    ```text
+    50
+    1 8 7
+    ```
+
+    Going by the letters alone, `clamp!(x * 3, 0, x)` expands like this.
+
+    ```rust
+    let x = x * 3;                       // 150
+    if x < 0 { 0 } else if x > x { x } else { x }
+    ```
+
+    If letters were all there is, the inner `x` would shadow the outer one, `x > x` would be false, and the answer would be 150. The real answer is 50. rustc keeps the **`x` written in the macro's body** and the **`x` passed by the caller** apart as different names. This is called hygiene.
+
+    | Where the `x` is written | What it refers to | Value |
+    |---|---|---|
+    | The left of `let x = $x;`, and `if x > ...` | the macro's variable | 150 |
+    | The `x` that came in through `$x` and `$high` | `main`'s variable | 50 |
+
+    `swap_in!(slot, old + 1)` is the same. The `old` passed in is `main`'s 7, so `slot` becomes 8, and the `old` made by the macro (1) comes back. `main`'s `old` is still 7. The outer `slot` changed because its name was **handed over**.
+
+    The other direction is closed too. A variable made in the macro's body cannot be seen outside.
+
+    ```text
+    error[E0425]: cannot find value `total` in this scope
+    help: an identifier with the same name is defined here, but is not accessible due to macro hygiene
+    ```
+
+    For a macro to make a variable used outside, it has to take the name as an argument: call it as `make_total!(total, price, 12)` and write `let $name = ...`. The name then shows at the call, which is good for the reader as well.
+
+    What hygiene protects is the names of local variables. Names of functions and types are looked up where the macro is called, so a macro meant for other crates writes the path, as in `$crate::helper()`.

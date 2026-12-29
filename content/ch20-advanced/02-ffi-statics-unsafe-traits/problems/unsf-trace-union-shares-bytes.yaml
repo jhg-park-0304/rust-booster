@@ -1,0 +1,90 @@
+id: unsf-trace-union-shares-bytes
+kind: trace
+title:
+  ko: field가 자리를 함께 쓰는 union
+  en: A union whose fields share their place
+prompt:
+  ko: |-
+    `union`은 struct처럼 생겼지만 모든 field가 **같은 메모리**를 씁니다. `#[repr(C)]`는 모든 field가 맨 앞에서 시작한다고 정합니다. 출력을 예측하세요.
+  en: |-
+    A `union` looks like a struct, but all its fields use **the same memory**. `#[repr(C)]` fixes that every field starts at the front. Predict the output.
+code: |
+  #[repr(C)]
+  union Packet {
+      all: [u8; 4],
+      head: [u8; 2],
+  }
+
+  fn main() {
+      let mut packet = Packet { all: [1, 2, 3, 4] };
+      println!("{:?}", unsafe { packet.head });
+
+      packet.head = [9, 8];
+      println!("{:?}", unsafe { packet.all });
+
+      println!("{}", size_of::<Packet>());
+  }
+expect:
+  stdout: |
+    [1, 2]
+    [9, 8, 3, 4]
+    4
+explain:
+  ko: |-
+    ```text
+    [1, 2]
+    [9, 8, 3, 4]
+    4
+    ```
+
+    ```text
+    처음        1 2 3 4      all: 네 byte 모두,  head: 앞의 두 byte
+    head 쓰기   9 8 3 4      뒤의 두 byte는 그대로다
+    ```
+
+    크기는 6이 아니라 **4**입니다. field를 나란히 놓는 struct와 달리 겹쳐 놓으므로 가장 큰 field의 크기가 됩니다.
+
+    12번 줄에는 `unsafe`가 없습니다. **쓰는 것은 safe이고, 읽는 것은 `unsafe` 동작입니다.** `union`은 마지막에 어느 field로 썼는지 기억하지 않으므로, 지금 든 byte가 읽으려는 타입의 올바른 값인지를 읽는 사람이 보증해야 합니다.
+
+    여기서는 두 field가 모두 `u8`이고 네 byte가 처음부터 다 채워져 있어서 어떻게 읽어도 괜찮습니다. 다음은 그렇지 않습니다.
+
+    ```rust
+    union Value { small: u8, big: u32 }
+    let v = Value { small: 1 };
+    unsafe { v.big }        // 나머지 3 byte는 채운 적이 없다
+    ```
+
+    ```text
+    error: Undefined Behavior: reading memory at alloc196[0x0..0x4], but memory is uninitialized at [0x1..0x4]
+    ```
+
+    `union`은 C의 `union`과 메모리를 주고받으려고 있는 기능입니다. Rust 안에서 "이것 아니면 저것"을 표현하려면 `enum`을 쓰세요. `enum`은 지금 무엇이 들었는지를 함께 저장하고, `match`는 `unsafe` 없이 그것을 확인합니다.
+  en: |-
+    ```text
+    [1, 2]
+    [9, 8, 3, 4]
+    4
+    ```
+
+    ```text
+    at first       1 2 3 4      all: all four bytes,  head: the first two
+    write to head  9 8 3 4      the last two bytes stay as they were
+    ```
+
+    The size is **4**, not 6. Unlike a struct, which lays its fields side by side, a union lays them on top of each other, so it is as big as its biggest field.
+
+    There is no `unsafe` on line 12. **Writing is safe, and reading is `unsafe`.** A `union` does not remember which field was written last, so the reader has to vouch that the bytes in it now are a valid value of the type being read.
+
+    Here both fields are `u8`s and all four bytes were filled from the start, so any reading is fine. This one is not.
+
+    ```rust
+    union Value { small: u8, big: u32 }
+    let v = Value { small: 1 };
+    unsafe { v.big }        // the other 3 bytes were never filled
+    ```
+
+    ```text
+    error: Undefined Behavior: reading memory at alloc196[0x0..0x4], but memory is uninitialized at [0x1..0x4]
+    ```
+
+    `union` exists for exchanging memory with C's `union`. To say "this or that" inside Rust, use an `enum`. An `enum` stores which one it holds along with the value, and `match` checks it with no `unsafe`.

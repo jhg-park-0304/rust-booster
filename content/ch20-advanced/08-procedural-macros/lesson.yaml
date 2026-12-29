@@ -1,0 +1,16 @@
+id: ch20-procedural-macros
+title:
+  ko: "procedural macro: 컴파일러가 실행하는 함수"
+  en: "Procedural macros: functions the compiler runs"
+book:
+  section: "20.5"
+  url: https://doc.rust-lang.org/book/ch20-05-macros.html#procedural-macros-for-generating-code-from-attributes
+probes:
+  - pmac-probe-name-in-the-tokens
+problems:
+  - pmac-compile-only-the-derive-imported
+  - pmac-cli-a-type-is-only-text
+  - pmac-compile-an-error-of-its-own
+  - pmac-fix-a-struct-with-generics
+  - pmac-cli-return-inside-the-wrapper
+  - pmac-compile-tested-in-its-own-crate

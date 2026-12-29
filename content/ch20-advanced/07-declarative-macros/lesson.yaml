@@ -1,0 +1,16 @@
+id: ch20-declarative-macros
+title:
+  ko: "macro_rules!: 코드를 코드로 바꾸기"
+  en: "macro_rules!: turning code into code"
+book:
+  section: "20.5"
+  url: https://doc.rust-lang.org/book/ch20-05-macros.html
+probes:
+  - mrules-probe-argument-pasted-twice
+problems:
+  - mrules-compile-no-arm-fits
+  - mrules-trace-an-expr-stays-whole
+  - mrules-trace-repetition
+  - mrules-trace-names-do-not-collide
+  - mrules-compile-called-before-defined
+  - mrules-fix-the-trailing-comma

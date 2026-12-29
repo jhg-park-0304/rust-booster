@@ -1,0 +1,98 @@
+id: assoc-probe-two-item-types
+kind: compile
+title:
+  ko: Item을 두 가지로 정하면
+  en: Setting Item to two things
+prompt:
+  ko: |-
+    `Source`는 표준 라이브러리의 `Iterator`처럼 생긴 trait입니다. `Countdown`이 수도 내고 문자열도 낼 수 있도록 `Item`을 달리해 두 번 구현했습니다. 받는 쪽은 `u32`라고 타입을 적었습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `Source` is a trait shaped like `Iterator` in the standard library. So that `Countdown` can give both numbers and strings, it is implemented twice with a different `Item`. The receiving side writes the type, `u32`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  trait Source {
+      type Item;
+      fn take(&mut self) -> Self::Item;
+  }
+
+  struct Countdown(u32);
+
+  impl Source for Countdown {
+      type Item = u32;
+      fn take(&mut self) -> u32 {
+          self.0 -= 1;
+          self.0
+      }
+  }
+
+  impl Source for Countdown {
+      type Item = String;
+      fn take(&mut self) -> String {
+          self.0 -= 1;
+          format!("T-{}", self.0)
+      }
+  }
+
+  fn main() {
+      let mut count = Countdown(3);
+      let left: u32 = count.take();
+      println!("{left}");
+  }
+expect:
+  compiles: false
+  error: E0119
+  line: 16
+explain:
+  ko: |-
+    컴파일되지 않습니다. 16번 줄에서 `E0119`입니다.
+
+    ```text
+    error[E0119]: conflicting implementations of trait `Source` for type `Countdown`
+      --> src/main.rs:16:1
+       |
+     8 | impl Source for Countdown {
+       | ------------------------- first implementation here
+    ...
+    16 | impl Source for Countdown {
+       | ^^^^^^^^^^^^^^^^^^^^^^^^^ conflicting implementation for `Countdown`
+    ```
+
+    한 타입은 한 trait을 **한 번만** 구현할 수 있습니다. 두 `impl`의 첫 줄은 글자까지 같습니다. `type Item`은 그 안에서 정하는 것이지 trait의 이름에 들어가지 않습니다.
+
+    `type Item`을 associated type이라고 부릅니다. trait이 자리만 비워 두고, 구현하는 쪽이 채웁니다. generic parameter와 비교하면 차이가 보입니다.
+
+    | | `trait Source { type Item; }` | `trait Source<T>` |
+    |---|---|---|
+    | 구현 | `impl Source for Countdown` | `impl Source<u32> for Countdown` |
+    | 한 타입이 몇 번 구현할 수 있나 | 한 번 | `T`마다 한 번 |
+    | 타입을 고르는 쪽 | 구현하는 쪽 | 부르는 쪽 |
+
+    "이 타입에서는 답이 하나로 정해진다"면 associated type이고, "여러 가지가 동시에 가능하다"면 generic parameter입니다. counter가 내는 값의 타입은 하나이므로 `Iterator`는 associated type을 씁니다. 덕분에 `counter.next()`를 부를 때 무슨 타입인지 적을 필요가 없습니다.
+
+    문자열도 필요하면 구현을 하나 더 만드는 대신 `map(|n| format!("T-{n}"))`처럼 결과를 바꿉니다.
+  en: |-
+    It does not compile: `E0119` on line 16.
+
+    ```text
+    error[E0119]: conflicting implementations of trait `Source` for type `Countdown`
+      --> src/main.rs:16:1
+       |
+     8 | impl Source for Countdown {
+       | ------------------------- first implementation here
+    ...
+    16 | impl Source for Countdown {
+       | ^^^^^^^^^^^^^^^^^^^^^^^^^ conflicting implementation for `Countdown`
+    ```
+
+    A type can implement a trait **only once**. The first lines of the two `impl`s are the same to the letter. `type Item` is set inside and is not part of the trait's name.
+
+    `type Item` is called an associated type. The trait leaves the place empty, and the implementor fills it. Compare it with a generic parameter and the difference shows.
+
+    | | `trait Source { type Item; }` | `trait Source<T>` |
+    |---|---|---|
+    | Implementation | `impl Source for Countdown` | `impl Source<u32> for Countdown` |
+    | How many times can one type implement it? | Once | Once per `T` |
+    | Who picks the type | The implementor | The caller |
+
+    If "for this type there is one answer", it is an associated type. If "several are possible at once", it is a generic parameter. A counter gives values of one type, so `Iterator` uses an associated type. That is why calling `counter.next()` never needs the type written out.
+
+    If strings are needed too, change the result, as in `map(|n| format!("T-{n}"))`, rather than adding another implementation.

@@ -1,0 +1,92 @@
+id: disamb-trace-through-the-supertrait
+kind: trace
+title:
+  ko: dyn Report로 찍기
+  en: Printing through a dyn Report
+prompt:
+  ko: |-
+    `Report`의 supertrait은 `Display`입니다. `show`가 받는 것은 `&dyn Report`뿐입니다. 출력을 예측하세요.
+  en: |-
+    The supertrait of `Report` is `Display`. All that `show` takes is a `&dyn Report`. Predict the output.
+notes:
+  ko: |-
+    - `{item:>6}`은 여섯 칸에 오른쪽으로 맞춰 찍습니다.
+  en: |-
+    - `{item:>6}` prints aligned to the right in six columns.
+code: |
+  use std::fmt::Display;
+
+  trait Report: Display {
+      fn title(&self) -> String;
+
+      fn render(&self) -> String {
+          format!("[{}] {self}", self.title())
+      }
+  }
+
+  impl Report for i32 {
+      fn title(&self) -> String {
+          String::from("number")
+      }
+  }
+
+  impl Report for &str {
+      fn title(&self) -> String {
+          format!("{} bytes", self.len())
+      }
+  }
+
+  fn show(item: &dyn Report) {
+      println!("{}", item.render());
+      println!("{item:>6}|");
+  }
+
+  fn main() {
+      show(&42);
+      show(&"ok");
+  }
+expect:
+  stdout: |
+    [number] 42
+        42|
+    [2 bytes] ok
+        ok|
+explain:
+  ko: |-
+    ```text
+    [number] 42
+        42|
+    [2 bytes] ok
+        ok|
+    ```
+
+    21번 줄은 `Report`의 method를 부르고, 22번 줄은 `Report`에 없는 일(`Display`로 찍기)을 합니다. 둘 다 됩니다. `dyn Report`인 값은 supertrait인 `Display`도 반드시 구현하므로, trait object를 통해서도 supertrait의 method를 쓸 수 있습니다.
+
+    | 줄 | 하는 일 | 근거 |
+    |---|---|---|
+    | 7 | `{self}`, `self.title()` | `Self: Display`는 supertrait이 보장한다. `title`은 구현하는 쪽이 채운다 |
+    | 21 | `item.render()` | `Report`의 기본 구현 |
+    | 22 | `{item:>6}` | `Display`가 supertrait이라서 |
+
+    `impl Report for i32`가 되는 것도 눈여겨보세요. `i32`는 표준 라이브러리의 타입이지만 `Report`가 이 crate의 trait이므로 구현할 수 있습니다. trait과 타입 중 **하나만** 자기 것이면 됩니다.
+
+    supertrait 없이 `&(dyn Report + Display)`라고 쓰는 것은 안 됩니다. trait object에는 `Send` 같은 auto trait을 빼면 trait을 하나만 쓸 수 있습니다. 둘이 필요하면 이렇게 supertrait으로 묶습니다.
+  en: |-
+    ```text
+    [number] 42
+        42|
+    [2 bytes] ok
+        ok|
+    ```
+
+    Line 21 calls a method of `Report`, and line 22 does something `Report` does not have (printing with `Display`). Both work. A value that is a `dyn Report` always implements the supertrait `Display` too, so the methods of the supertrait can be used through the trait object.
+
+    | Line | What it does | Why it may |
+    |---|---|---|
+    | 7 | `{self}`, `self.title()` | The supertrait guarantees `Self: Display`. The implementor fills in `title` |
+    | 21 | `item.render()` | The default implementation in `Report` |
+    | 22 | `{item:>6}` | `Display` is a supertrait |
+
+    Notice too that `impl Report for i32` works. `i32` is a type of the standard library, but `Report` is a trait of this crate, so it can be implemented. **Only one** of the trait and the type has to be your own.
+
+    Writing `&(dyn Report + Display)` without the supertrait is not allowed. Apart from auto traits such as `Send`, a trait object can name only one trait. When two are needed, they are tied together with a supertrait like this.

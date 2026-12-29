@@ -1,0 +1,195 @@
+id: advlab-compare-merging-two-carts
+kind: compare
+title:
+  ko: slice 안의 두 장바구니를 동시에 고치기
+  en: Changing two carts of one slice at the same time
+prompt:
+  ko: |-
+    `merge(carts, from, into)`는 `from` 장바구니의 물건을 모두 `into` 장바구니로 옮깁니다. `main`은 기존 테스트입니다. 요구사항은 다음과 같습니다.
+
+    - `from`과 `into`는 HTTP 요청에서 온다. **어떤 두 수가 와도** panic하지 않고, 합칠 수 없으면 `Err`를 돌려준다.
+    - 범위를 벗어난 수, 그리고 **같은 장바구니 둘**은 합칠 수 없는 경우다.
+    - `Err`일 때 장바구니는 하나도 바뀌지 않는다.
+
+    세 구현은 지금 같은 결과를 출력합니다. 이 요구사항에 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    `merge(carts, from, into)` moves everything in the cart `from` into the cart `into`. `main` is the existing test. The requirements are:
+
+    - `from` and `into` come from an HTTP request. **Whatever two numbers arrive**, it does not panic, and returns an `Err` when the carts cannot be merged.
+    - A number out of range, and **the same cart twice**, are cases that cannot be merged.
+    - On an `Err`, no cart has changed.
+
+    The three implementations print the same result now. Pick the one that fits these requirements and say why.
+variants:
+  - id: A
+    code: |
+      #[derive(Debug, Default)]
+      struct Cart {
+          items: Vec<String>,
+      }
+
+      fn merge(carts: &mut [Cart], from: usize, into: usize) -> Result<(), String> {
+          if from >= carts.len() || into >= carts.len() {
+              return Err(format!("cannot merge {from} into {into}"));
+          }
+          let first = carts.as_mut_ptr();
+          // SAFETY: both indexes were checked against the length above.
+          let (source, target) = unsafe { (&mut *first.add(from), &mut *first.add(into)) };
+          target.items.append(&mut source.items);
+          Ok(())
+      }
+
+      fn main() {
+          let mut carts = vec![Cart::default(), Cart::default(), Cart::default()];
+          carts[0].items.push(String::from("tea"));
+          carts[2].items.push(String::from("jam"));
+          carts[2].items.push(String::from("cup"));
+
+          println!("{:?}", merge(&mut carts, 2, 0));
+          println!("{:?}", carts[0].items);
+          println!("{:?}", carts[2].items);
+      }
+  - id: B
+    code: |
+      #[derive(Debug, Default)]
+      struct Cart {
+          items: Vec<String>,
+      }
+
+      fn merge(carts: &mut [Cart], from: usize, into: usize) -> Result<(), String> {
+          let Ok([source, target]) = carts.get_disjoint_mut([from, into]) else {
+              return Err(format!("cannot merge {from} into {into}"));
+          };
+          target.items.append(&mut source.items);
+          Ok(())
+      }
+
+      fn main() {
+          let mut carts = vec![Cart::default(), Cart::default(), Cart::default()];
+          carts[0].items.push(String::from("tea"));
+          carts[2].items.push(String::from("jam"));
+          carts[2].items.push(String::from("cup"));
+
+          println!("{:?}", merge(&mut carts, 2, 0));
+          println!("{:?}", carts[0].items);
+          println!("{:?}", carts[2].items);
+      }
+  - id: C
+    code: |
+      #[derive(Debug, Default)]
+      struct Cart {
+          items: Vec<String>,
+      }
+
+      fn merge(carts: &mut [Cart], from: usize, into: usize) -> Result<(), String> {
+          let (source, target) = if from < into {
+              let (left, right) = carts.split_at_mut(into);
+              (&mut left[from], &mut right[0])
+          } else {
+              let (left, right) = carts.split_at_mut(from);
+              (&mut right[0], &mut left[into])
+          };
+          target.items.append(&mut source.items);
+          Ok(())
+      }
+
+      fn main() {
+          let mut carts = vec![Cart::default(), Cart::default(), Cart::default()];
+          carts[0].items.push(String::from("tea"));
+          carts[2].items.push(String::from("jam"));
+          carts[2].items.push(String::from("cup"));
+
+          println!("{:?}", merge(&mut carts, 2, 0));
+          println!("{:?}", carts[0].items);
+          println!("{:?}", carts[2].items);
+      }
+expect:
+  stdout: |
+    Ok(())
+    ["tea", "jam", "cup"]
+    []
+best: B
+rubric:
+  - id: raw-pointers-miss-the-same-index
+    point:
+      ko: |-
+        A는 두 index가 범위 안인지만 확인하고 **서로 다른지는 확인하지 않는다.** `from`과 `into`가 같으면 12번 줄이 같은 `Cart`를 가리키는 `&mut`를 둘 만든다. undefined behavior다. 실제로 실행하면 `Ok(())`를 돌려주면서 장바구니가 비워진다.
+      en: |-
+        A checks only that both indexes are in range, **not that they differ.** When `from` and `into` are the same, line 12 makes two `&mut` to one `Cart`, which is undefined behavior. Run it, and it returns `Ok(())` with the cart emptied.
+  - id: safety-comment-names-half-the-condition
+    core: false
+    point:
+      ko: |-
+        A의 `SAFETY` 주석은 사실이지만 조건의 절반이다. `&mut` 둘을 만들려면 "범위 안"과 "겹치지 않음"이 모두 필요하다. 주석을 읽을 때는 적힌 말이 맞는지뿐 아니라 필요한 조건이 다 적혔는지 본다.
+      en: |-
+        The `SAFETY` comment of A is true, but it is half of the condition. Making two `&mut` needs both "in range" and "not overlapping". When reading such a comment, check not only that what it says is right but also that every condition is there.
+  - id: disjoint-mut-checks-both-and-returns-err
+    point:
+      ko: |-
+        B의 `get_disjoint_mut([from, into])`는 범위와 겹침을 **둘 다** 검사하고, 하나라도 어긋나면 `Err`를 준다. `let ... else`가 그것을 함수의 `Err`로 바꾼다. 검사가 끝나기 전에는 아무것도 바꾸지 않으므로 `Err`일 때 장바구니는 그대로다. `unsafe`는 표준 라이브러리 안에 있고 이 코드에는 없다.
+      en: |-
+        `get_disjoint_mut([from, into])` in B checks **both** the range and the overlap, and gives an `Err` if either is wrong. `let ... else` turns that into the function's own `Err`. Nothing changes before the check is over, so on an `Err` the carts are as they were. The `unsafe` is inside the standard library and there is none in this code.
+  - id: split-at-mut-panics
+    point:
+      ko: |-
+        C는 안전하지만 panic한다. 범위를 벗어난 수는 `split_at_mut`에서, 같은 두 수는 12번 줄의 `left[into]`에서 panic한다. undefined behavior는 아니지만 "어떤 두 수가 와도 panic하지 않는다"를 어긴다.
+      en: |-
+        C is safe, but it panics. A number out of range panics in `split_at_mut`, and two equal numbers at `left[into]` on line 12. That is not undefined behavior, but it breaks "whatever two numbers arrive, it does not panic".
+  - id: c-is-one-check-away
+    core: false
+    point:
+      ko: |-
+        C는 맨 앞에 범위와 `from == into` 검사를 더하면 맞는 코드가 된다. 틀렸을 때의 결과도 다르다. C는 검사를 빠뜨리면 멈추고, A는 검사를 빠뜨리면 틀린 채로 계속 간다.
+      en: |-
+        C becomes right once a check of the range and of `from == into` is put in front. What a mistake costs differs too: with a check missing, C stops, while A goes on with a wrong result.
+explain:
+  ko: |-
+    **B가 맞습니다.**
+
+    기존 테스트는 범위 안의 서로 다른 두 수만 넣습니다. 장바구니가 셋이고 1번에 물건이 둘 있을 때, 테스트가 넣지 않은 수를 넣어 봤습니다.
+
+    | `from`, `into` | A raw pointer | B `get_disjoint_mut` | C `split_at_mut` |
+    |---|---|---|---|
+    | 1, 9 | `Err` | `Err` | **panic.** `mid > len` |
+    | 9, 1 | `Err` | `Err` | **panic.** `mid > len` |
+    | 1, 1 | **`Ok(())`, 물건 둘이 사라진다** | `Err` | **panic.** `index out of bounds` |
+
+    **A가 놓친 것.** `append`는 `source`의 물건을 `target`으로 옮기고 `source`의 길이를 0으로 만듭니다. 둘이 같은 `Vec`이면 방금 채운 자신을 비웁니다. 고객의 장바구니가 비었는데 응답은 성공입니다. 이것도 이번 컴파일의 결과일 뿐이고, undefined behavior이므로 다음 버전에서 무엇이 될지는 알 수 없습니다. Miri는 12번 줄을 짚습니다.
+
+    ```text
+    error: Undefined Behavior: trying to retag from <1322> for Unique permission ...
+       |     let (source, target) = unsafe { (&mut *first.add(from), &mut *first.add(into)) };
+    ```
+
+    borrow checker가 막는 것은 정확히 이 상황입니다. `&mut carts[from]`과 `&mut carts[into]`를 나란히 쓰면 `E0499`인데, 이유는 rustc가 **두 수가 다르다는 것을 모르기** 때문입니다. A는 그 질문을 `unsafe`로 넘어갔고, 답을 확인하는 코드는 쓰지 않았습니다.
+
+    **B가 하는 일.** `get_disjoint_mut`은 여러 자리의 `&mut`를 한꺼번에 줍니다. 범위를 벗어나거나 겹치면 `Err`입니다. `split_at_mut`처럼 표준 라이브러리가 `unsafe`를 검사와 함께 감싸 둔 safe abstraction입니다.
+
+    **C가 놓친 것.** C는 메모리에서는 잘못이 없습니다. `split_at_mut`이 정말로 겹치지 않는 두 조각을 주기 때문입니다. 다만 틀린 입력에 panic으로 답합니다. 요청에서 온 수에 panic하는 것은 이 요구사항에서 버그입니다.
+
+    `unsafe`를 리뷰할 때의 첫 질문은 "이 주석이 맞는가"가 아니라 **표준 라이브러리에 이미 있는가**입니다.
+  en: |-
+    **B is right.**
+
+    The existing test uses only two different numbers in range. With three carts, and two things in cart 1, the implementations were given numbers the test does not try.
+
+    | `from`, `into` | A raw pointers | B `get_disjoint_mut` | C `split_at_mut` |
+    |---|---|---|---|
+    | 1, 9 | `Err` | `Err` | **panic:** `mid > len` |
+    | 9, 1 | `Err` | `Err` | **panic:** `mid > len` |
+    | 1, 1 | **`Ok(())`, and the two things are gone** | `Err` | **panic:** `index out of bounds` |
+
+    **What A missed.** `append` moves the things of `source` into `target` and sets the length of `source` to 0. If the two are the same `Vec`, it empties the one it has just filled. The customer's cart is empty and the response says success. Even that is only what this build does: it is undefined behavior, so there is no telling what the next version will do. Miri points at line 12.
+
+    ```text
+    error: Undefined Behavior: trying to retag from <1322> for Unique permission ...
+       |     let (source, target) = unsafe { (&mut *first.add(from), &mut *first.add(into)) };
+    ```
+
+    This is exactly what the borrow checker stops. Write `&mut carts[from]` next to `&mut carts[into]` and it is `E0499`, because rustc **does not know that the two numbers differ**. A stepped over that question with `unsafe` and wrote no code that checks the answer.
+
+    **What B does.** `get_disjoint_mut` gives out `&mut` to several places at once. Out of range or overlapping is an `Err`. Like `split_at_mut`, it is a safe abstraction in which the standard library wraps the `unsafe` together with its check.
+
+    **What C missed.** C does nothing wrong in memory, because `split_at_mut` gives two pieces that really do not overlap. It answers wrong input with a panic, though, and panicking on a number from a request is a bug under these requirements.
+
+    The first question when reviewing `unsafe` is not "is this comment right" but **"is it in the standard library already"**.

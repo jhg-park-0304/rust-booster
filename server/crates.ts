@@ -5,6 +5,9 @@
 // file there, and every problem of a chapter that names a crate is compiled
 // against that one build. A problem's own build downloads nothing and takes as
 // long as a build without crates.
+//
+// The procedural macros of chapter 20 need `syn` and `quote`. tokio's and
+// futures' own macros are written with them, so the same build has them already.
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn } from 'node:child_process';
@@ -19,7 +22,7 @@ const BUILD_DIR = path.join(process.env.RB_DATA_DIR ?? path.join(ROOT, '.data'),
 const BUILD_TIMEOUT_MS = 10 * 60_000;
 
 /** The names a problem can `use`. Each is a library that building `trpl` produces. */
-export const CRATE_NAMES = ['trpl', 'tokio', 'futures'] as const;
+export const CRATE_NAMES = ['trpl', 'tokio', 'futures', 'syn', 'quote'] as const;
 
 /** Raised when the crates cannot be built, with words for the person at the terminal. */
 export class CratesError extends Error {}
@@ -69,7 +72,7 @@ async function build(): Promise<Built> {
   if (!proc.ok) proc = await cargo(args);
   if (!proc.ok)
     throw new CratesError(
-      'Could not build the crates that the async chapter uses (tokio, futures).\n' +
+      'Could not build the crates that some chapters use (tokio, futures, syn, quote).\n' +
         'The first build downloads them from crates.io, so it needs a network connection once.\n\n' +
         proc.stderr.trim(),
     );

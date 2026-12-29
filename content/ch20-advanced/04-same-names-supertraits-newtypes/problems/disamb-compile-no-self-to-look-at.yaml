@@ -1,0 +1,86 @@
+id: disamb-compile-no-self-to-look-at
+kind: compile
+title:
+  ko: trait 이름만으로 부르기
+  en: Calling with only the name of the trait
+prompt:
+  ko: |-
+    `Animal`을 `Dog`와 `Cat`이 구현합니다. 함수를 부르는 방법 셋을 썼습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `Dog` and `Cat` implement `Animal`. The function is called in three ways. Does this code compile? If not, pick the line rustc points at.
+code: |
+  trait Animal {
+      fn baby_name() -> String;
+  }
+
+  struct Dog;
+  struct Cat;
+
+  impl Animal for Dog {
+      fn baby_name() -> String {
+          String::from("puppy")
+      }
+  }
+
+  impl Animal for Cat {
+      fn baby_name() -> String {
+          String::from("kitten")
+      }
+  }
+
+  fn main() {
+      println!("{}", Dog::baby_name());
+      println!("{}", <Cat as Animal>::baby_name());
+      println!("{}", Animal::baby_name());
+  }
+expect:
+  compiles: false
+  error: E0790
+  line: 23
+explain:
+  ko: |-
+    컴파일되지 않습니다. 23번 줄에서 `E0790`입니다.
+
+    ```text
+    error[E0790]: cannot call associated function on trait without specifying the corresponding `impl` type
+      --> src/main.rs:23:20
+       |
+     2 |     fn baby_name() -> String;
+       |     ------------------------- `Animal::baby_name` defined here
+    ...
+    23 |     println!("{}", Animal::baby_name());
+       |                    ^^^^^^^^^^^^^^^^^^^ cannot call associated function of trait
+    ```
+
+    method라면 `Pilot::fly(&person)`처럼 trait 이름만으로 부를 수 있습니다. `&person`이 "누구의 구현인지"를 알려 주기 때문입니다. `baby_name()`에는 인자가 없습니다. 반환 타입도 `String`이라 실마리가 되지 않습니다. `puppy`인지 `kitten`인지 정할 근거가 어디에도 없습니다.
+
+    | 함수에 `Self`가 나타나는 곳 | trait 이름만으로 부를 수 있나 |
+    |---|---|
+    | 인자 (`&self`) | 된다. 인자의 타입으로 안다 |
+    | 반환 타입 (`-> Self`) | 받는 쪽의 타입이 정해져 있으면 된다. `let n: i32 = Default::default();` |
+    | 없음 | 안 된다. `<Dog as Animal>::...` |
+
+    21번 줄의 `Dog::baby_name()`은 `Dog` 자신의 함수가 없으므로 `Animal`의 구현을 찾습니다. 후보가 하나일 때는 짧게 쓰는 것이 보통이고, `<Dog as Animal>::`은 모호할 때만 씁니다.
+  en: |-
+    It does not compile: `E0790` on line 23.
+
+    ```text
+    error[E0790]: cannot call associated function on trait without specifying the corresponding `impl` type
+      --> src/main.rs:23:20
+       |
+     2 |     fn baby_name() -> String;
+       |     ------------------------- `Animal::baby_name` defined here
+    ...
+    23 |     println!("{}", Animal::baby_name());
+       |                    ^^^^^^^^^^^^^^^^^^^ cannot call associated function of trait
+    ```
+
+    A method can be called with only the trait's name, as in `Pilot::fly(&person)`, because `&person` says whose implementation it is. `baby_name()` has no arguments. Its return type is `String`, which is no clue either. Nothing anywhere settles whether it is `puppy` or `kitten`.
+
+    | Where `Self` appears in the function | Callable with only the trait's name? |
+    |---|---|
+    | An argument (`&self`) | Yes. The argument's type tells |
+    | The return type (`-> Self`) | Yes, if the receiving side has a known type. `let n: i32 = Default::default();` |
+    | Nowhere | No. `<Dog as Animal>::...` |
+
+    `Dog::baby_name()` on line 21 finds the implementation from `Animal`, since `Dog` has no such function of its own. With one candidate the short form is usual, and `<Dog as Animal>::` is only for the ambiguous case.

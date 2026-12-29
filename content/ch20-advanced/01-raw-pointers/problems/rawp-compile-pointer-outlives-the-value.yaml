@@ -1,0 +1,79 @@
+id: rawp-compile-pointer-outlives-the-value
+kind: compile
+title:
+  ko: 값보다 오래 사는 pointer
+  en: A pointer that outlives its value
+prompt:
+  ko: |-
+    안쪽 block이 끝나면 `name`은 drop됩니다. 그 뒤에 `ptr`이 null인지 확인합니다. 이 코드는 컴파일될까요? 된다면 출력을 쓰세요.
+  en: |-
+    When the inner block ends, `name` is dropped. After that, the code checks whether `ptr` is null. Does this code compile? If it does, write its output.
+code: |
+  fn main() {
+      let ptr: *const String;
+      {
+          let name = String::from("Mina");
+          ptr = &raw const name;
+          println!("inside: {name}");
+      }
+
+      if ptr.is_null() {
+          println!("null");
+      } else {
+          println!("not null");
+      }
+  }
+expect:
+  compiles: true
+  stdout: |
+    inside: Mina
+    not null
+explain:
+  ko: |-
+    컴파일됩니다.
+
+    ```text
+    inside: Mina
+    not null
+    ```
+
+    `ptr`이 `&String`이었다면 `E0597`(`name` does not live long enough)로 막혔을 모양입니다. raw pointer에는 **lifetime이 없어서** rustc는 `ptr`이 `name`보다 오래 사는 것을 문제 삼지 않습니다.
+
+    두 번째 줄이 이 문제의 핵심입니다. `name`은 이미 없는데 `ptr`은 null이 아닙니다. 값이 drop된다고 해서 그 값을 가리키던 pointer가 바뀌지는 않습니다. `ptr`에는 예전 주소가 그대로 남아 있고, `is_null()`은 주소가 0인지만 봅니다. 이렇게 이미 사라진 것을 가리키는 pointer를 dangling pointer라고 부릅니다.
+
+    | 확인하고 싶은 것 | 확인할 방법 |
+    |---|---|
+    | 주소가 0인가 | `ptr.is_null()` |
+    | 가리키는 값이 살아 있는가 | **실행 중에는 없다.** 코드를 쓴 사람이 알아야 한다 |
+
+    이 프로그램 자체는 문제가 없습니다. 주소를 비교하기만 하고 따라가지 않기 때문입니다. 마지막에 `unsafe { &*ptr }`로 이름을 찍으려고 하면 그것도 컴파일은 되지만 undefined behavior입니다. UB를 찾아 주는 도구인 Miri로 돌리면 이렇게 나옵니다.
+
+    ```text
+    error: Undefined Behavior: constructing invalid value of type &std::string::String: encountered a dangling reference (use-after-free)
+    ```
+
+    리뷰에서 `if !ptr.is_null() { unsafe { ... *ptr ... } }`를 보면, null 검사는 필요한 조건 하나를 확인할 뿐이라는 점을 기억하세요. "이 주소의 값이 아직 살아 있다"를 보증하는 것이 무엇인지를 따로 물어야 합니다.
+  en: |-
+    It compiles.
+
+    ```text
+    inside: Mina
+    not null
+    ```
+
+    Had `ptr` been a `&String`, this shape would have been stopped with `E0597` (`name` does not live long enough). A raw pointer has **no lifetime**, so rustc does not object to `ptr` living longer than `name`.
+
+    The second line is the point of the problem. `name` is gone, and `ptr` is not null. Dropping a value does not change the pointers that pointed at it. The old address is still in `ptr`, and `is_null()` only looks at whether the address is 0. A pointer to something that is already gone is called a dangling pointer.
+
+    | What you want to know | How to check it |
+    |---|---|
+    | Is the address 0? | `ptr.is_null()` |
+    | Is the value it points at alive? | **Not possible while running.** The author of the code has to know |
+
+    This program is fine as it is, because it only compares the address and never follows it. Try to print the name at the end with `unsafe { &*ptr }` and that compiles too, but it is undefined behavior. Miri, a tool that finds UB, says this when it runs it.
+
+    ```text
+    error: Undefined Behavior: constructing invalid value of type &std::string::String: encountered a dangling reference (use-after-free)
+    ```
+
+    When you see `if !ptr.is_null() { unsafe { ... *ptr ... } }` in review, remember that the null check covers just one of the conditions needed. Ask separately what guarantees that "the value at this address is still alive."

@@ -1,0 +1,133 @@
+id: disamb-fix-display-for-a-vec
+kind: fix
+title:
+  ko: Vec에 Display를 붙이기
+  en: Giving a Vec a Display
+prompt:
+  ko: |-
+    tag 목록을 `{tags}`로 바로 찍고 싶습니다. `Vec<String>`에 `Display`를 구현했더니 `E0117`이 납니다. `println!` 줄은 그대로 두고 고치세요.
+
+    기대하는 출력:
+
+    ```text
+    tags: [rust, book]
+    ```
+  en: |-
+    The goal is to print a list of tags directly with `{tags}`. Implementing `Display` for `Vec<String>` gives `E0117`. Fix it, and leave the `println!` line as it is.
+
+    Expected output:
+
+    ```text
+    tags: [rust, book]
+    ```
+code: |
+  use std::fmt;
+
+  impl fmt::Display for Vec<String> {
+      fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+          write!(f, "[{}]", self.join(", "))
+      }
+  }
+
+  fn main() {
+      let tags = vec![String::from("rust"), String::from("book")];
+      println!("tags: {tags}");
+  }
+starter:
+  error: E0117
+expect:
+  stdout: |
+    tags: [rust, book]
+solution: |
+  use std::fmt;
+
+  struct Tags(Vec<String>);
+
+  impl fmt::Display for Tags {
+      fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+          write!(f, "[{}]", self.0.join(", "))
+      }
+  }
+
+  fn main() {
+      let tags = Tags(vec![String::from("rust"), String::from("book")]);
+      println!("tags: {tags}");
+  }
+require:
+  - pattern: println!\("tags:\s*\{tags\}"\);
+    message:
+      ko: '`println!("tags: {tags}");` 줄은 그대로 두세요.'
+      en: 'Keep the line `println!("tags: {tags}");` as it is.'
+  - pattern: impl(\s*<[^>]*>)?\s+(std::)?(fmt::)?Display\s+for
+    message:
+      ko: "`Display`를 구현해서 해결하세요."
+      en: "Solve it by implementing `Display`."
+explain:
+  ko: |-
+    ```text
+    error[E0117]: only traits defined in the current crate can be implemented for types defined outside of the crate
+    ```
+
+    `Display`도 `Vec`도 이 crate의 것이 아닙니다. trait과 타입 중 적어도 하나는 자기 crate의 것이어야 한다는 규칙을 **orphan rule**이라고 부릅니다. 이 규칙이 없으면 두 library가 저마다 `Vec<String>`의 `Display`를 구현했을 때 어느 쪽을 써야 할지 정할 수 없습니다.
+
+    해법은 자기 타입을 하나 만드는 것입니다.
+
+    ```rust
+    struct Tags(Vec<String>);
+
+    impl fmt::Display for Tags {
+        fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            write!(f, "[{}]", self.0.join(", "))
+        }
+    }
+    ```
+
+    field 하나짜리 tuple struct로 다른 타입을 감싸는 것을 **newtype**이라고 합니다. 실행할 때의 비용은 없습니다. 안에 든 것은 `Vec` 하나뿐입니다.
+
+    대신 `Tags`는 `Vec`이 아니므로 `tags.len()`이 되지 않습니다.
+
+    ```text
+    error[E0599]: no method named `len` found for struct `Tags` in the current scope
+    ```
+
+    | 필요한 것 | 방법 |
+    |---|---|
+    | method 몇 개 | `fn len(&self) -> usize { self.0.len() }`처럼 직접 넘겨준다 |
+    | 읽는 method 전부 | `impl Deref for Tags` |
+    | 안쪽을 꺼내기 | `self.0`, 또는 `into_inner` 같은 이름을 붙인 method |
+
+    필요한 것만 골라 여는 것이 newtype의 장점이기도 합니다. 전부 열 생각이라면 감싸는 의미가 줄어듭니다.
+  en: |-
+    ```text
+    error[E0117]: only traits defined in the current crate can be implemented for types defined outside of the crate
+    ```
+
+    Neither `Display` nor `Vec` belongs to this crate. The rule that at least one of the trait and the type has to be your crate's own is called the **orphan rule**. Without it, if two libraries each implemented `Display` for `Vec<String>`, nothing could decide which one to use.
+
+    The way out is to make a type of your own.
+
+    ```rust
+    struct Tags(Vec<String>);
+
+    impl fmt::Display for Tags {
+        fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            write!(f, "[{}]", self.0.join(", "))
+        }
+    }
+    ```
+
+    Wrapping another type in a tuple struct with one field is called a **newtype**. It costs nothing at run time. All that is inside is the one `Vec`.
+
+    In exchange, `Tags` is not a `Vec`, so `tags.len()` does not work.
+
+    ```text
+    error[E0599]: no method named `len` found for struct `Tags` in the current scope
+    ```
+
+    | What you need | How |
+    |---|---|
+    | A few methods | Pass them on yourself, as in `fn len(&self) -> usize { self.0.len() }` |
+    | Every reading method | `impl Deref for Tags` |
+    | The inside itself | `self.0`, or a method with a name such as `into_inner` |
+
+    Opening only what is needed is also the strength of a newtype. If the plan is to open everything, wrapping means less.

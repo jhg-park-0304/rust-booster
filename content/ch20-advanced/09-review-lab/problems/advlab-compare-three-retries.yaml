@@ -1,0 +1,235 @@
+id: advlab-compare-three-retries
+kind: compare
+title:
+  ko: 실패하면 다시 해 보는 retry
+  en: A retry that tries again after a failure
+prompt:
+  ko: |-
+    `retry`는 실패할 수 있는 일을 성공할 때까지 되풀이합니다. `main`은 기존 테스트입니다. 요구사항은 다음과 같습니다.
+
+    - 일을 최대 `times`번 시도한다. 성공하면 바로 돌려주고, 모두 실패하면 **마지막 에러**를 돌려준다.
+    - 여러 module에서 쓴다. 되풀이할 일은 **그 자리의 지역 변수를 쓰고**(`server`, `path`), 여러 단계로 되어 있어서 **안에서 `?`를 쓴다.**
+
+    세 구현은 지금 같은 결과를 출력합니다. 이 요구사항에 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    `retry` repeats something that can fail until it succeeds. `main` is the existing test. The requirements are:
+
+    - The work is tried at most `times` times. A success is returned at once, and if all fail, **the last error** is returned.
+    - It is used from many modules. The work to repeat **uses local variables of the place it is in** (`server`, `path`), and has several steps, so **it uses `?` inside.**
+
+    The three implementations print the same result now. Pick the one that fits these requirements and say why.
+variants:
+  - id: A
+    code: |
+      use std::sync::atomic::{AtomicU32, Ordering};
+
+      static CALLS: AtomicU32 = AtomicU32::new(0);
+
+      /// Times out on the first two calls, then answers.
+      fn fetch() -> Result<String, String> {
+          match CALLS.fetch_add(1, Ordering::Relaxed) + 1 {
+              call @ 1..=2 => Err(format!("timeout {call}")),
+              _ => Ok(String::from("42")),
+          }
+      }
+
+      fn offline() -> Result<String, String> {
+          Err(String::from("offline"))
+      }
+
+      fn retry<T>(times: u32, mut work: impl FnMut() -> Result<T, String>) -> Result<T, String> {
+          let mut attempt = 1;
+          loop {
+              match work() {
+                  Ok(value) => return Ok(value),
+                  Err(error) if attempt >= times => return Err(error),
+                  Err(_) => attempt += 1,
+              }
+          }
+      }
+
+      fn main() {
+          println!("{:?}", retry(5, fetch));
+          println!("{:?}", retry(3, offline));
+          println!("fetch was called {} times", CALLS.load(Ordering::Relaxed));
+      }
+  - id: B
+    code: |
+      use std::sync::atomic::{AtomicU32, Ordering};
+
+      static CALLS: AtomicU32 = AtomicU32::new(0);
+
+      /// Times out on the first two calls, then answers.
+      fn fetch() -> Result<String, String> {
+          match CALLS.fetch_add(1, Ordering::Relaxed) + 1 {
+              call @ 1..=2 => Err(format!("timeout {call}")),
+              _ => Ok(String::from("42")),
+          }
+      }
+
+      fn offline() -> Result<String, String> {
+          Err(String::from("offline"))
+      }
+
+      fn retry<T>(times: u32, work: fn() -> Result<T, String>) -> Result<T, String> {
+          let mut attempt = 1;
+          loop {
+              match work() {
+                  Ok(value) => return Ok(value),
+                  Err(error) if attempt >= times => return Err(error),
+                  Err(_) => attempt += 1,
+              }
+          }
+      }
+
+      fn main() {
+          println!("{:?}", retry(5, fetch));
+          println!("{:?}", retry(3, offline));
+          println!("fetch was called {} times", CALLS.load(Ordering::Relaxed));
+      }
+  - id: C
+    code: |
+      use std::sync::atomic::{AtomicU32, Ordering};
+
+      static CALLS: AtomicU32 = AtomicU32::new(0);
+
+      /// Times out on the first two calls, then answers.
+      fn fetch() -> Result<String, String> {
+          match CALLS.fetch_add(1, Ordering::Relaxed) + 1 {
+              call @ 1..=2 => Err(format!("timeout {call}")),
+              _ => Ok(String::from("42")),
+          }
+      }
+
+      fn offline() -> Result<String, String> {
+          Err(String::from("offline"))
+      }
+
+      macro_rules! retry {
+          ($times:expr, $work:expr) => {{
+              let mut attempt = 1;
+              loop {
+                  match $work {
+                      Ok(value) => break Ok(value),
+                      Err(error) if attempt >= $times => break Err(error),
+                      Err(_) => attempt += 1,
+                  }
+              }
+          }};
+      }
+
+      fn main() {
+          println!("{:?}", retry!(5, fetch()));
+          println!("{:?}", retry!(3, offline()));
+          println!("fetch was called {} times", CALLS.load(Ordering::Relaxed));
+      }
+expect:
+  stdout: |
+    Ok("42")
+    Err("offline")
+    fetch was called 3 times
+best: A
+rubric:
+  - id: closure-parameter-captures-and-repeats
+    point:
+      ko: |-
+        A의 `work: impl FnMut() -> Result<T, String>`는 closure를 받는다. closure는 `server` 같은 지역 변수를 capture할 수 있고, `FnMut`이라서 여러 번 부르면서 capture한 값을 바꿀 수도 있다. `fetch` 같은 보통 함수도 그대로 받는다.
+      en: |-
+        `work: impl FnMut() -> Result<T, String>` in A takes a closure. A closure can capture local variables such as `server`, and being `FnMut` it can be called many times and change what it captured. An ordinary function such as `fetch` is accepted as it is.
+  - id: question-mark-stays-in-the-closure
+    point:
+      ko: |-
+        A에서 closure 안의 `?`는 **closure에서만** 나간다. 그 결과가 `work()`의 `Err`가 되어 `retry`가 다시 시도한다. 요구사항의 "안에서 `?`를 쓴다"가 자연스럽게 된다.
+      en: |-
+        In A, a `?` inside the closure leaves **only the closure**. The result becomes the `Err` of `work()`, and `retry` tries again. The "uses `?` inside" of the requirements simply works.
+  - id: fn-pointer-cannot-capture
+    point:
+      ko: |-
+        B의 `work: fn() -> ...`는 function pointer다. 지역 변수를 capture한 closure는 `fn`이 될 수 없어서 `E0308`(expected fn pointer, found closure)로 거절된다. 기존 테스트는 capture하지 않는 함수만 넘겨서 드러나지 않는다.
+      en: |-
+        `work: fn() -> ...` in B is a function pointer. A closure that captures a local variable cannot become an `fn` and is refused with `E0308` (expected fn pointer, found closure). The existing test passes only functions, which capture nothing, so it does not show.
+  - id: macro-lets-question-mark-escape
+    point:
+      ko: |-
+        C는 `$work`의 코드를 `loop` 안에 붙여 넣는다. 그 코드의 `?`나 `return`은 `retry!`를 **부른 함수**에서 나간다. 첫 실패에서 함수가 끝나므로 한 번도 다시 시도하지 않는다. 컴파일도 되고 경고도 없다.
+      en: |-
+        C pastes the code of `$work` into the `loop`. A `?` or `return` in that code leaves **the function that called** `retry!`. The function ends at the first failure, so nothing is ever retried. It compiles, with no warning.
+  - id: macro-evaluates-times-again
+    core: false
+    point:
+      ko: |-
+        C의 `$times`는 `loop` 안에 있어서 실패할 때마다 다시 계산된다. `retry!(limit(), ...)`는 `limit()`를 여러 번 부른다. `let times = $times;`로 한 번만 계산하게 해야 한다.
+      en: |-
+        `$times` in C is inside the `loop`, so it is computed again on every failure. `retry!(limit(), ...)` calls `limit()` several times. It ought to be computed once, with `let times = $times;`.
+  - id: a-macro-buys-nothing-here
+    core: false
+    point:
+      ko: |-
+        macro를 고를 이유는 함수로 되지 않는 일일 때다. "코드를 여러 번 실행한다"는 closure로 된다. C의 이점은 호출에서 `||`를 쓰지 않는 것뿐이고, 대신 signature가 없어서 무엇을 넘겨야 하는지 타입으로 읽을 수 없다.
+      en: |-
+        A reason to pick a macro is that a function cannot do the job. "Run some code several times" is what a closure does. All C gains is not writing `||` in the call, and it gives up the signature, so what to pass cannot be read from types.
+explain:
+  ko: |-
+    **A가 맞습니다.**
+
+    기존 테스트가 되풀이하는 일은 capture도 없고 `?`도 없는 함수 둘뿐입니다. 요구사항이 말하는 모양으로 써 봤습니다. `server.fetch()`는 두 번 실패하고 세 번째에 성공합니다.
+
+    ```rust
+    fn load(server: &mut Server) -> Result<u32, String> {
+        let count = retry(5, || {
+            let text = server.fetch()?;
+            text.parse::<u32>().map_err(|e| e.to_string())
+        })?;
+        Ok(count)
+    }
+    ```
+
+    | 구현 | 결과 | `fetch`를 부른 횟수 |
+    |---|---|---|
+    | A `impl FnMut` | `Ok(42)` | 3 |
+    | B `fn` | `E0308`. 컴파일되지 않는다 | |
+    | C macro (`retry!(5, { ... })`) | **`Err("timeout 1")`** | **1** |
+
+    **C가 가장 위험합니다.** B는 처음 쓰는 사람이 바로 압니다. C는 컴파일되고, 서버가 멀쩡할 때는 잘 되고, 정작 다시 시도해야 할 때 한 번 만에 포기합니다. 원인은 `loop` 안에 펼쳐진 코드입니다.
+
+    ```rust
+    match { let text = server.fetch()?; ... } {      // 이 ?는 load에서 나간다
+    ```
+
+    함수를 감싸는 macro에서 `return`이 하던 일과 같습니다. **macro에 넘긴 코드는 부른 함수의 일부입니다.** closure에 넣은 코드는 따로 함수가 됩니다. 지금 필요한 것은 뒤의 것입니다.
+
+    **B와 A는 타입 하나가 다릅니다.** `fn()`은 "이름 있는 함수 하나"이고 `impl FnMut()`는 "부를 수 있는 것"입니다. parameter로 받을 때는 closure trait 쪽이 거의 언제나 낫습니다. 함수도 closure도 받기 때문입니다. `fn`이 맞는 자리는 C에 넘기는 callback이나, 표에 이름 있는 함수만 담을 때입니다.
+
+    세 trait 가운데 `FnMut`인 이유: `Fn`이면 `&mut Server`를 쓰는 closure를 받지 못하고, `FnOnce`면 두 번 부를 수 없습니다.
+  en: |-
+    **A is right.**
+
+    All the existing test repeats is two functions, with no capture and no `?`. Here is a use in the shape the requirements describe. `server.fetch()` fails twice and succeeds the third time.
+
+    ```rust
+    fn load(server: &mut Server) -> Result<u32, String> {
+        let count = retry(5, || {
+            let text = server.fetch()?;
+            text.parse::<u32>().map_err(|e| e.to_string())
+        })?;
+        Ok(count)
+    }
+    ```
+
+    | Implementation | Result | Times `fetch` was called |
+    |---|---|---|
+    | A `impl FnMut` | `Ok(42)` | 3 |
+    | B `fn` | `E0308`. Does not compile | |
+    | C macro (`retry!(5, { ... })`) | **`Err("timeout 1")`** | **1** |
+
+    **C is the most dangerous.** With B, the first person to use it finds out at once. C compiles, works while the server is healthy, and gives up after one try just when it should be trying again. The cause is the code expanded into the `loop`.
+
+    ```rust
+    match { let text = server.fetch()?; ... } {      // this ? leaves load
+    ```
+
+    It is what `return` did in a macro that wraps a function. **Code passed to a macro is part of the calling function.** Code put in a closure is a function of its own, and that is what is needed here.
+
+    **B and A differ in one type.** `fn()` is "one function with a name" and `impl FnMut()` is "something that can be called". For a parameter, the closure traits are nearly always better, since they accept functions and closures alike. The place for `fn` is a callback handed to C, or a table that holds only named functions.
+
+    Why `FnMut` out of the three traits: with `Fn`, a closure that uses a `&mut Server` is not accepted, and with `FnOnce`, it could not be called twice.

@@ -1,0 +1,91 @@
+id: advty-compile-impl-on-an-alias
+kind: compile
+title:
+  ko: 별명마다 trait을 따로 구현하기
+  en: A separate impl for each alias
+prompt:
+  ko: |-
+    섭씨와 화씨를 다르게 찍으려고 별명마다 `Label`을 구현했습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    To print Celsius and Fahrenheit differently, `Label` is implemented for each alias. Does this code compile? If not, pick the line rustc points at.
+code: |
+  type Celsius = f64;
+  type Fahrenheit = f64;
+
+  trait Label {
+      fn label(&self) -> String;
+  }
+
+  impl Label for Celsius {
+      fn label(&self) -> String {
+          format!("{self:.1} C")
+      }
+  }
+
+  impl Label for Fahrenheit {
+      fn label(&self) -> String {
+          format!("{self:.1} F")
+      }
+  }
+
+  fn main() {
+      let outside: Celsius = 21.5;
+      println!("{}", outside.label());
+  }
+expect:
+  compiles: false
+  error: E0119
+  line: 14
+explain:
+  ko: |-
+    컴파일되지 않습니다. 14번 줄에서 `E0119`입니다.
+
+    ```text
+    error[E0119]: conflicting implementations of trait `Label` for type `f64`
+      --> src/main.rs:14:1
+       |
+     8 | impl Label for Celsius {
+       | ---------------------- first implementation here
+    ...
+    14 | impl Label for Fahrenheit {
+       | ^^^^^^^^^^^^^^^^^^^^^^^^^ conflicting implementation for `f64`
+    ```
+
+    메시지의 타입 이름을 보세요. `Celsius`도 `Fahrenheit`도 아닌 `f64`입니다. 별명은 원래 타입으로 풀린 뒤에 검사되므로, 이 두 `impl`은 모두 `impl Label for f64`입니다.
+
+    둘째 `impl`이 없다면 컴파일은 되지만 더 이상한 일이 생깁니다. `Celsius`에만 붙인 것처럼 보이는 `label()`이 프로그램의 모든 `f64`에 붙습니다. `3.14.label()`도 `3.1 C`가 됩니다.
+
+    별명이 알맞은 자리는 따로 있습니다.
+
+    ```rust
+    type Thunk = Box<dyn Fn() + Send + 'static>;       // 길고 되풀이되는 타입
+    type Result<T> = std::result::Result<T, Error>;    // 에러 타입이 늘 같은 module
+    ```
+
+    `std::io::Result<T>`가 둘째 모양입니다. `io::Result<usize>`는 `Result<usize, io::Error>`와 같은 타입이므로 `?`나 `match`를 평소처럼 씁니다. 이때는 "같은 타입"이라는 성질이 단점이 아니라 필요한 것입니다.
+  en: |-
+    It does not compile: `E0119` on line 14.
+
+    ```text
+    error[E0119]: conflicting implementations of trait `Label` for type `f64`
+      --> src/main.rs:14:1
+       |
+     8 | impl Label for Celsius {
+       | ---------------------- first implementation here
+    ...
+    14 | impl Label for Fahrenheit {
+       | ^^^^^^^^^^^^^^^^^^^^^^^^^ conflicting implementation for `f64`
+    ```
+
+    Look at the type name in the message. It is neither `Celsius` nor `Fahrenheit` but **`f64`**. An alias is resolved to the original type before checking, so both `impl`s are `impl Label for f64`.
+
+    Without the second `impl` it would compile, and something stranger would happen. `label()`, which looks as if it were only for `Celsius`, is attached to every `f64` in the program. Even `3.14.label()` gives `3.1 C`.
+
+    Aliases have their own proper place.
+
+    ```rust
+    type Thunk = Box<dyn Fn() + Send + 'static>;       // a long type that keeps coming back
+    type Result<T> = std::result::Result<T, Error>;    // a module whose error type is always the same
+    ```
+
+    `std::io::Result<T>` has the second shape. `io::Result<usize>` is the same type as `Result<usize, io::Error>`, so `?` and `match` work as usual. Here being "the same type" is not a drawback but what is needed.

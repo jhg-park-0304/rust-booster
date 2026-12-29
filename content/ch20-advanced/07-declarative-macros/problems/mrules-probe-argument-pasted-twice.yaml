@@ -1,0 +1,100 @@
+id: mrules-probe-argument-pasted-twice
+kind: trace
+title:
+  ko: double!에 함수 호출을 넘기면
+  en: Passing a function call to double!
+prompt:
+  ko: |-
+    `double!`은 받은 것을 두 배로 만드는 macro입니다. `next`는 부를 때마다 counter를 1 늘리고, 한 줄을 찍고, 새 값을 돌려줍니다. 출력을 예측하세요.
+  en: |-
+    `double!` is a macro that doubles what it is given. Each call of `next` raises the counter by 1, prints a line and returns the new value. Predict the output.
+notes:
+  ko: |-
+    - `macro_rules!`는 `match`처럼 읽습니다. `=>` 왼쪽의 모양에 맞으면 오른쪽의 코드로 바뀝니다. `$x:expr`은 식 하나를 `$x`라는 이름으로 받습니다.
+  en: |-
+    - Read `macro_rules!` like a `match`. If the call has the shape on the left of `=>`, it turns into the code on the right. `$x:expr` takes one expression under the name `$x`.
+code: |
+  macro_rules! double {
+      ($x:expr) => {
+          $x + $x
+      };
+  }
+
+  fn next(counter: &mut i32) -> i32 {
+      *counter += 1;
+      println!("next -> {counter}");
+      *counter
+  }
+
+  fn main() {
+      let mut counter = 0;
+      println!("{}", double!(5));
+      println!("{}", double!(next(&mut counter)));
+  }
+expect:
+  stdout: |
+    10
+    next -> 1
+    next -> 2
+    3
+explain:
+  ko: |-
+    ```text
+    10
+    next -> 1
+    next -> 2
+    3
+    ```
+
+    함수였다면 인자를 **한 번 계산하고** 그 값을 넘깁니다. macro는 값이 아니라 **코드를** 받아서, `$x`가 쓰인 자리마다 끼워 넣습니다. 컴파일되는 코드는 이것입니다.
+
+    ```rust
+    println!("{}", next(&mut counter) + next(&mut counter));
+    ```
+
+    그래서 `next`가 두 번 불리고, 결과는 `1 + 2`입니다. `double!(5)`에서는 차이가 보이지 않습니다. 부작용이 있는 식을 넘길 때만 드러나는 버그입니다.
+
+    고침은 받은 식을 먼저 변수에 담는 것입니다.
+
+    ```rust
+    macro_rules! double {
+        ($x:expr) => {{
+            let x = $x;
+            x + x
+        }};
+    }
+    ```
+
+    그러면 `next -> 1`이 한 번만 찍히고 결과는 2입니다. 표준 라이브러리의 `assert_eq!`나 `dbg!`도 인자를 한 번만 계산하도록 만들어져 있습니다.
+
+    사실 `double`은 macro일 필요가 없습니다. generic 함수로 쓸 수 있고, 함수에서는 이 문제가 생길 수 없습니다.
+  en: |-
+    ```text
+    10
+    next -> 1
+    next -> 2
+    3
+    ```
+
+    A function **computes its argument once** and is passed the value. A macro takes **code**, not a value, and pastes it in wherever `$x` appears. The code that gets compiled is this.
+
+    ```rust
+    println!("{}", next(&mut counter) + next(&mut counter));
+    ```
+
+    So `next` is called twice, and the result is `1 + 2`. With `double!(5)` no difference shows. The bug appears only when an expression with a side effect is passed.
+
+    The fix is to put the expression in a variable first.
+
+    ```rust
+    macro_rules! double {
+        ($x:expr) => {{
+            let x = $x;
+            x + x
+        }};
+    }
+    ```
+
+    Then `next -> 1` is printed just once and the result is 2. `assert_eq!` and `dbg!` in the standard library are also made to compute their arguments only once.
+
+    In fact `double` does not need to be a macro. It can be written as a generic function, and with a function this problem cannot arise.

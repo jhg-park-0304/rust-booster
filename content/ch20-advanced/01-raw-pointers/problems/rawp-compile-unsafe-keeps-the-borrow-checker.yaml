@@ -1,0 +1,97 @@
+id: rawp-compile-unsafe-keeps-the-borrow-checker
+kind: compile
+title:
+  ko: borrow 에러를 unsafe로 감싸면
+  en: Wrapping a borrow error in unsafe
+prompt:
+  ko: |-
+    slice 하나를 둘로 나눠 돌려주는 함수입니다. 처음에 `(&mut values[..mid], &mut values[mid..])`에서 borrow 에러가 나자, 누군가 그 줄을 `unsafe`로 감쌌습니다. 두 조각은 실제로 겹치지 않습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    This function returns one slice split into two. When `(&mut values[..mid], &mut values[mid..])` first gave a borrow error, someone wrapped that line in `unsafe`. The two parts really do not overlap. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn split(values: &mut [i32], mid: usize) -> (&mut [i32], &mut [i32]) {
+      assert!(mid <= values.len());
+      unsafe {
+          (&mut values[..mid], &mut values[mid..])
+      }
+  }
+
+  fn main() {
+      let mut scores = [70, 80, 90, 100];
+      let (low, high) = split(&mut scores, 2);
+      low[0] = high[1];
+      println!("{scores:?}");
+  }
+expect:
+  compiles: false
+  error: E0499
+  line: 4
+explain:
+  ko: |-
+    컴파일되지 않습니다. `unsafe`로 감싸기 전과 **같은 에러**입니다.
+
+    ```text
+    error[E0499]: cannot borrow `*values` as mutable more than once at a time
+     --> src/main.rs:4:35
+      |
+    4 |         (&mut values[..mid], &mut values[mid..])
+      |         --------------------------^^^^^^--------
+    ```
+
+    rustc는 경고도 하나 붙입니다. 이 block은 아무것도 허락하고 있지 않다는 뜻입니다.
+
+    ```text
+    warning: unnecessary `unsafe` block
+    ```
+
+    `unsafe`는 검사를 끄는 스위치가 아닙니다. 평소에 할 수 없는 **다섯 가지를 더 할 수 있게** 할 뿐입니다.
+
+    1. raw pointer를 따라가기
+    2. `unsafe` 함수나 method 부르기
+    3. `static mut` 변수를 읽거나 바꾸기
+    4. `unsafe` trait 구현하기
+    5. `union`의 field 읽기
+
+    4번 줄에는 이 중 어느 것도 없습니다. reference 두 개를 만드는 평범한 코드이고, reference는 `unsafe` 안에서도 borrow checker가 봅니다. rustc는 `values`에서 두 번 빌렸다는 것만 알고, `..mid`와 `mid..`가 겹치지 않는다는 것은 모릅니다.
+
+    rustc가 증명하지 못하는 것을 사람이 보증하려면 reference가 아니라 **raw pointer로 내려가야** 합니다. 표준 라이브러리의 `split_at_mut`이 그렇게 만들어져 있고, 에러 메시지의 help도 그것을 쓰라고 합니다.
+
+    ```text
+    = help: use `.split_at_mut(position)` to obtain two mutable non-overlapping sub-slices
+    ```
+
+    이 함수의 본문은 `values.split_at_mut(mid)` 한 줄이면 되고 `unsafe`는 필요 없습니다.
+  en: |-
+    It does not compile. It is **the same error** as before the `unsafe` was added.
+
+    ```text
+    error[E0499]: cannot borrow `*values` as mutable more than once at a time
+     --> src/main.rs:4:35
+      |
+    4 |         (&mut values[..mid], &mut values[mid..])
+      |         --------------------------^^^^^^--------
+    ```
+
+    rustc adds a warning as well. It means that this block permits nothing.
+
+    ```text
+    warning: unnecessary `unsafe` block
+    ```
+
+    `unsafe` is not a switch that turns checks off. It only **lets you do five more things** than usual.
+
+    1. Follow a raw pointer
+    2. Call an `unsafe` function or method
+    3. Read or change a `static mut` variable
+    4. Implement an `unsafe` trait
+    5. Read a field of a `union`
+
+    Line 4 does none of these. It is ordinary code that makes two references, and the borrow checker looks at references inside `unsafe` too. rustc knows only that `values` was borrowed twice, not that `..mid` and `mid..` do not overlap.
+
+    For a person to vouch for something rustc cannot prove, the code has to **go down to raw pointers**, not references. That is how `split_at_mut` in the standard library is made, and the help in the message says to use it.
+
+    ```text
+    = help: use `.split_at_mut(position)` to obtain two mutable non-overlapping sub-slices
+    ```
+
+    The body of this function can be the one line `values.split_at_mut(mid)`, with no `unsafe` at all.

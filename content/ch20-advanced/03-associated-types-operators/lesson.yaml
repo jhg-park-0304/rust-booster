@@ -1,0 +1,16 @@
+id: ch20-associated-types-operators
+title:
+  ko: "associated type과 operator overloading"
+  en: "Associated types and operator overloading"
+book:
+  section: "20.2"
+  url: https://doc.rust-lang.org/book/ch20-02-advanced-traits.html
+probes:
+  - assoc-probe-two-item-types
+problems:
+  - assoc-compile-which-decode
+  - assoc-trace-add-by-right-hand-type
+  - assoc-compile-adding-two-days
+  - assoc-compile-output-of-a-generic-add
+  - assoc-compile-plus-takes-its-operands
+  - assoc-fix-summing-money

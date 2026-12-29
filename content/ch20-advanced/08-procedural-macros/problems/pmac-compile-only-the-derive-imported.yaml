@@ -1,0 +1,146 @@
+id: pmac-compile-only-the-derive-imported
+kind: compile
+title:
+  ko: use 한 줄로 될까
+  en: Is one "use" enough?
+prompt:
+  ko: |-
+    `pancakes`가 derive macro만 `use`로 가져왔습니다. `cargo build`가 될까요? 안 된다면 에러가 나는 파일과 줄을 고르세요.
+  en: |-
+    `pancakes` brings only the derive macro in with `use`. Does `cargo build` succeed? If not, pick the file and line of the error.
+files:
+  - path: pancakes/src/main.rs
+    code: |
+      use hello_macro_derive::HelloMacro;
+
+      #[derive(HelloMacro)]
+      struct Pancakes;
+
+      fn main() {
+          Pancakes::hello_macro();
+      }
+  - path: hello_macro_derive/src/lib.rs
+    code: |
+      use proc_macro::TokenStream;
+      use quote::quote;
+
+      #[proc_macro_derive(HelloMacro)]
+      pub fn hello_macro_derive(input: TokenStream) -> TokenStream {
+          let ast: syn::DeriveInput = syn::parse(input).unwrap();
+          let name = &ast.ident;
+          let generated = quote! {
+              impl HelloMacro for #name {
+                  fn hello_macro() {
+                      println!("Hello, Macro! My name is {}!", stringify!(#name));
+                  }
+              }
+          };
+          generated.into()
+      }
+  - path: hello_macro/src/lib.rs
+    code: |
+      pub trait HelloMacro {
+          fn hello_macro();
+      }
+  - path: Cargo.toml
+    code: |
+      [workspace]
+      resolver = "3"
+      members = ["pancakes", "hello_macro", "hello_macro_derive"]
+  - path: pancakes/Cargo.toml
+    code: |
+      [package]
+      name = "pancakes"
+      version = "0.1.0"
+      edition = "2024"
+
+      [dependencies]
+      hello_macro = { path = "../hello_macro" }
+      hello_macro_derive = { path = "../hello_macro_derive" }
+  - path: hello_macro_derive/Cargo.toml
+    code: |
+      [package]
+      name = "hello_macro_derive"
+      version = "0.1.0"
+      edition = "2024"
+
+      [lib]
+      proc-macro = true
+
+      # This app links syn and quote by itself. In a project of your own:
+      # [dependencies]
+      # syn = { version = "3", features = ["full"] }
+      # quote = "1"
+  - path: hello_macro/Cargo.toml
+    code: |
+      [package]
+      name = "hello_macro"
+      version = "0.1.0"
+      edition = "2024"
+test: true
+expect:
+  compiles: false
+  error: E0404
+  file: pancakes/src/main.rs
+  line: 3
+explain:
+  ko: |-
+    컴파일되지 않습니다. `pancakes/src/main.rs`의 3번 줄입니다.
+
+    ```text
+    error[E0404]: expected trait, found derive macro `HelloMacro`
+     --> pancakes/src/main.rs:3:10
+      |
+    3 | #[derive(HelloMacro)]
+      |          ^^^^^^^^^^ not a trait
+      |
+      = note: this error originates in the derive macro `HelloMacro`
+    ```
+
+    macro가 내놓은 코드는 `impl HelloMacro for Pancakes { ... }`입니다. 이 코드는 `pancakes`에 놓이고, `HelloMacro`라는 이름도 **`pancakes`에서** 찾습니다. 거기에는 trait이 없고, 이름이 같은 derive macro만 있습니다.
+
+    이름이 같은 둘은 서로 다른 것입니다.
+
+    | | 어디에 있나 | 무엇인가 |
+    |---|---|---|
+    | `hello_macro::HelloMacro` | 보통 library crate | trait |
+    | `hello_macro_derive::HelloMacro` | proc-macro crate | 코드를 만드는 함수 |
+
+    고침은 둘입니다.
+
+    - 쓰는 쪽: `use hello_macro::HelloMacro;`를 더합니다.
+    - macro 쪽: 만드는 코드에 전체 경로를 적습니다. `impl ::hello_macro::HelloMacro for #name`. 그러면 `use`가 없어도 derive는 됩니다. 남에게 내놓는 macro는 이렇게 씁니다. 다만 `Pancakes::hello_macro()`를 부르려면 trait이 scope에 있어야 하므로 이 프로그램에는 여전히 `use`가 필요합니다.
+
+    `macro_rules!`에서 지역 변수의 이름은 섞이지 않았습니다. procedural macro가 `quote!`로 만든 이름은 **부른 쪽에 직접 적은 것처럼** 해석됩니다.
+
+    `use serde::Serialize;` 한 줄로 둘 다 되는 것은 `serde`가 derive macro를 trait과 같은 이름으로 다시 내보내기(`pub use`) 때문입니다.
+  en: |-
+    It does not compile, on line 3 of `pancakes/src/main.rs`.
+
+    ```text
+    error[E0404]: expected trait, found derive macro `HelloMacro`
+     --> pancakes/src/main.rs:3:10
+      |
+    3 | #[derive(HelloMacro)]
+      |          ^^^^^^^^^^ not a trait
+      |
+      = note: this error originates in the derive macro `HelloMacro`
+    ```
+
+    The code the macro gives back is `impl HelloMacro for Pancakes { ... }`. It is placed in `pancakes`, and the name `HelloMacro` is looked up **in `pancakes`** as well. There is no trait there, only a derive macro with the same name.
+
+    The two that share a name are different things.
+
+    | | Where it is | What it is |
+    |---|---|---|
+    | `hello_macro::HelloMacro` | An ordinary library crate | A trait |
+    | `hello_macro_derive::HelloMacro` | The proc-macro crate | A function that makes code |
+
+    There are two fixes.
+
+    - On the using side: add `use hello_macro::HelloMacro;`.
+    - On the macro side: write the full path in the generated code, `impl ::hello_macro::HelloMacro for #name`. The derive then works without a `use`, and macros offered to others are written this way. Calling `Pancakes::hello_macro()` still needs the trait in scope, though, so this program needs the `use` all the same.
+
+    In `macro_rules!`, the names of local variables did not mix. A name a procedural macro makes with `quote!` is resolved **as if it had been written at the call**.
+
+    One line, `use serde::Serialize;`, brings both because `serde` re-exports its derive macro (`pub use`) under the same name as the trait.

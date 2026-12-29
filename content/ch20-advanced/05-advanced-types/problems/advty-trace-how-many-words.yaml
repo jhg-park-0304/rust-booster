@@ -1,0 +1,98 @@
+id: advty-trace-how-many-words
+kind: trace
+title:
+  ko: pointer는 몇 칸인가
+  en: How many words is a pointer
+prompt:
+  ko: |-
+    `words::<T>()`는 `T` 값 하나가 `usize` 몇 개만큼의 자리를 차지하는지 돌려줍니다. 보통의 pointer는 1입니다. 출력을 예측하세요.
+  en: |-
+    `words::<T>()` returns how many `usize`s of space one value of type `T` takes. An ordinary pointer is 1. Predict the output.
+notes:
+  ko: |-
+    - `size_of::<T>()`는 타입의 크기, `size_of_val(&v)`는 `v`의 크기를 byte로 돌려줍니다.
+    - `size_of_val(short)`에서 `short`는 `&str`이므로, 재는 것은 `str` 자체입니다. `size_of_val(&short)`는 `&str`을 잽니다.
+  en: |-
+    - `size_of::<T>()` returns the size of a type, and `size_of_val(&v)` the size of `v`, in bytes.
+    - In `size_of_val(short)`, `short` is a `&str`, so what is measured is the `str` itself. `size_of_val(&short)` measures the `&str`.
+code: |
+  fn words<T>() -> usize {
+      size_of::<T>() / size_of::<usize>()
+  }
+
+  fn main() {
+      println!("&u8          {}", words::<&u8>());
+      println!("&[u8; 100]   {}", words::<&[u8; 100]>());
+      println!("&[u8]        {}", words::<&[u8]>());
+      println!("&str         {}", words::<&str>());
+      println!("Box<dyn Fn>  {}", words::<Box<dyn Fn()>>());
+
+      let short: &str = "hi";
+      let long: &str = "a much longer piece of text";
+      println!("{}", size_of_val(&short) == size_of_val(&long));
+      println!("{} {}", size_of_val(short), size_of_val(long));
+  }
+expect:
+  stdout: |
+    &u8          1
+    &[u8; 100]   1
+    &[u8]        2
+    &str         2
+    Box<dyn Fn>  2
+    true
+    2 27
+explain:
+  ko: |-
+    ```text
+    &u8          1
+    &[u8; 100]   1
+    &[u8]        2
+    &str         2
+    Box<dyn Fn>  2
+    true
+    2 27
+    ```
+
+    `&u8`과 `&[u8; 100]`은 주소 하나입니다. 가리키는 것이 얼마나 큰지는 타입이 이미 말하고 있어서 따로 저장할 필요가 없습니다.
+
+    `[u8]`과 `str`은 길이가 타입에 없습니다. `"hi"`와 `"a much longer piece of text"`는 둘 다 `str`인데 2 byte와 27 byte입니다. 이런 타입을 **dynamically sized type**(DST), 또는 unsized type이라고 부릅니다. 크기를 모르므로 변수에 직접 담을 수 없고, 언제나 pointer 뒤에 둡니다. pointer가 모자라는 정보를 함께 갖고 다닙니다.
+
+    | pointer | 첫째 칸 | 둘째 칸 |
+    |---|---|---|
+    | `&[u8]`, `&str`, `Box<str>` | 주소 | 길이 |
+    | `&dyn Trait`, `Box<dyn Fn()>` | 주소 | vtable의 주소 |
+
+    `true`가 나온 줄이 이 모든 것의 이유입니다. 글자 수가 달라도 `&str` 자체의 크기는 같습니다. 그래서 `&str`은 변수에 담고, 배열에 넣고, 인자로 넘길 수 있습니다.
+
+    | | 크기를 아는가 (`Sized`) |
+    |---|---|
+    | `u8`, `[u8; 100]`, `String`, `Vec<u8>` | 안다 |
+    | `&str`, `&[u8]`, `Box<dyn Fn()>` | 안다. pointer 두 칸 |
+    | `str`, `[u8]`, `dyn Fn()` | **모른다** |
+  en: |-
+    ```text
+    &u8          1
+    &[u8; 100]   1
+    &[u8]        2
+    &str         2
+    Box<dyn Fn>  2
+    true
+    2 27
+    ```
+
+    `&u8` and `&[u8; 100]` are a single address. The type already says how big the thing pointed at is, so nothing more needs storing.
+
+    `[u8]` and `str` do not have a length in the type. `"hi"` and `"a much longer piece of text"` are both `str`, and they are 2 bytes and 27 bytes. Types like these are called **dynamically sized types** (DSTs), or unsized types. Their size is not known, so they cannot be put in a variable directly and always sit behind a pointer. The pointer carries the missing information.
+
+    | Pointer | First word | Second word |
+    |---|---|---|
+    | `&[u8]`, `&str`, `Box<str>` | address | length |
+    | `&dyn Trait`, `Box<dyn Fn()>` | address | address of the vtable |
+
+    The line that says `true` is the reason for all this. Whatever the number of characters, the `&str` itself has the same size. That is why a `&str` can be kept in a variable, put in an array and passed as an argument.
+
+    | | Is its size known (`Sized`)? |
+    |---|---|
+    | `u8`, `[u8; 100]`, `String`, `Vec<u8>` | Yes |
+    | `&str`, `&[u8]`, `Box<dyn Fn()>` | Yes. Two words of pointer |
+    | `str`, `[u8]`, `dyn Fn()` | **No** |

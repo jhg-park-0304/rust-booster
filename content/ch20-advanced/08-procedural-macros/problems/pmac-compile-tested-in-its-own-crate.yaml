@@ -1,0 +1,98 @@
+id: pmac-compile-tested-in-its-own-crate
+kind: compile
+title:
+  ko: macro 옆에 쓴 테스트
+  en: A test written next to the macro
+prompt:
+  ko: |-
+    `answer!()`를 부른 자리는 `42`로 바뀝니다. 같은 파일 아래에 테스트를 하나 적고 `cargo test`를 실행합니다. 컴파일될까요? 안 된다면 줄을 고르세요.
+  en: |-
+    A call `answer!()` turns into `42`. A test is written further down in the same file, and `cargo test` is run. Does it compile? If not, pick the line.
+files:
+  - path: src/lib.rs
+    code: |
+      use proc_macro::TokenStream;
+
+      #[proc_macro]
+      pub fn answer(_input: TokenStream) -> TokenStream {
+          "42".parse().unwrap()
+      }
+
+      #[test]
+      fn answer_is_42() {
+          assert_eq!(answer!(), 42);
+      }
+  - path: Cargo.toml
+    code: |
+      [package]
+      name = "answer_macro"
+      version = "0.1.0"
+      edition = "2024"
+
+      [lib]
+      proc-macro = true
+test: true
+expect:
+  compiles: false
+  error: no-code
+  file: src/lib.rs
+  line: 10
+explain:
+  ko: |-
+    컴파일되지 않습니다. 10번 줄입니다.
+
+    ```text
+    error: can't use a procedural macro from the same crate that defines it
+      --> src/lib.rs:10:16
+       |
+    10 |     assert_eq!(answer!(), 42);
+       |                ^^^^^^
+       |
+       = help: you can define integration tests in a directory named `tests`
+    ```
+
+    procedural macro는 **컴파일러가 실행하는 프로그램**입니다. rustc가 `answer!()`를 펼치려면 `answer` 함수가 이미 컴파일되어 있어야 합니다. 그런데 그 함수는 지금 컴파일하는 바로 이 crate 안에 있습니다. 그래서 macro는 따로 crate가 되어야 하고, 먼저 빌드됩니다.
+
+    `macro_rules!`는 이런 제한이 없습니다. 실행할 코드가 아니라 바꾸는 규칙이라, 규칙을 읽은 자리 다음부터 바로 쓸 수 있습니다.
+
+    테스트는 `tests/answer.rs`에 적으면 됩니다. `tests/`의 파일은 하나하나가 별도의 crate라서 `answer_macro`를 밖에서 쓰는 사람과 같은 처지입니다.
+
+    ```rust
+    use answer_macro::answer;
+
+    #[test]
+    fn answer_is_42() {
+        assert_eq!(answer!(), 42);
+    }
+    ```
+
+    이 규칙이 crate의 모양을 정합니다. `hello_macro`와 `hello_macro_derive`, `serde`와 `serde_derive`처럼 crate가 둘로 나뉘는 것은 취향이 아닙니다. proc-macro crate는 macro 말고 다른 것을 `pub`으로 내놓을 수도 없어서, trait은 다른 crate에 있어야 합니다.
+  en: |-
+    It does not compile, on line 10.
+
+    ```text
+    error: can't use a procedural macro from the same crate that defines it
+      --> src/lib.rs:10:16
+       |
+    10 |     assert_eq!(answer!(), 42);
+       |                ^^^^^^
+       |
+       = help: you can define integration tests in a directory named `tests`
+    ```
+
+    A procedural macro is **a program that the compiler runs**. To expand `answer!()`, rustc needs the function `answer` to be compiled already. But that function is in the very crate being compiled now. So a macro has to be a crate of its own, and it is built first.
+
+    `macro_rules!` has no such limit. It is not code to run but a rule for replacing, and can be used right after the place the rule was read.
+
+    The test goes in `tests/answer.rs`. Every file in `tests/` is a separate crate, in the same position as anyone who uses `answer_macro` from outside.
+
+    ```rust
+    use answer_macro::answer;
+
+    #[test]
+    fn answer_is_42() {
+        assert_eq!(answer!(), 42);
+    }
+    ```
+
+    This rule decides the shape of crates. That there are two, as in `hello_macro` and `hello_macro_derive` or `serde` and `serde_derive`, is not a matter of taste. A proc-macro crate cannot offer anything but macros as `pub` either, so the trait has to be in another crate.

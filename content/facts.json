@@ -131,6 +131,104 @@
         "stdout": "squaring 1\nsquaring 2\nSome(1) Some(4)"
       }
     },
+    "advlab-compare-merging-two-carts": {
+      "hash": "97aec0050e31db6f",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "advlab-compare-three-retries": {
+      "hash": "ec6b0c66e308a3e8",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "advlab-design-one-value-per-channel": {
+      "hash": "9cc1c051f37ec6f0",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "advlab-design-two-currencies": {
+      "hash": "23f06cb6990c84b4",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "advlab-review-samples": {
+      "hash": "759c3eada4216a90",
+      "facts": {
+        "kind": "review"
+      }
+    },
+    "advty-compile-an-arm-that-does-not-return": {
+      "hash": "d3e2e95772a5cc82",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 16,
+        "relatedLines": [],
+        "rendered": "error[E0308]: mismatched types\n  --> main.rs:16:19\n   |\n16 |           Err(e) => {\n   |  ___________________^\n17 | |             eprintln!(\"bad level {text}: {e}\");\n18 | |         }\n   | |_________^ expected `u8`, found `()`"
+      }
+    },
+    "advty-compile-impl-on-an-alias": {
+      "hash": "9438fa462342b291",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0119",
+        "primaryLine": 14,
+        "relatedLines": [
+          {
+            "line": 8,
+            "label": "first implementation here"
+          }
+        ],
+        "rendered": "error[E0119]: conflicting implementations of trait `Label` for type `f64`\n  --> main.rs:14:1\n   |\n 8 | impl Label for Celsius {\n   | ---------------------- first implementation here\n...\n14 | impl Label for Fahrenheit {\n   | ^^^^^^^^^^^^^^^^^^^^^^^^^ conflicting implementation for `f64`"
+      }
+    },
+    "advty-compile-newtypes-keep-apart": {
+      "hash": "6d8c70ae9791dd53",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 18,
+        "relatedLines": [],
+        "rendered": "error[E0308]: mismatched types\n  --> main.rs:18:28\n   |\n18 |     println!(\"{}\", user == order);\n   |                    ----    ^^^^^ expected `UserId`, found `OrderId`\n   |                    |\n   |                    expected because this is `UserId`"
+      }
+    },
+    "advty-fix-a-generic-that-takes-str": {
+      "hash": "972c8ae324cc9a04",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0277]: the size for values of type `str` cannot be known at compilation time\n  --> main.rs:11:31\n   |\n11 |     println!(\"{}\", boxed_line(\"draft\"));\n   |                    ---------- ^^^^^^^ doesn't have a size known at compile-time\n   |                    |\n   |                    required by a bound introduced by this call\n   |\n   = help: the trait `Sized` is not implemented for `str`\nnote: required by an implicit `Sized` bound in `boxed_line`\n  --> main.rs:3:15\n   |\n 3 | fn boxed_line<T: Display>(text: &T) -> String {\n   |               ^ required by the implicit `Sized` requirement on this type parameter in `boxed_line`\nhelp: consider relaxing the implicit `Sized` restriction\n   |\n 3 | fn boxed_line<T: Display + ?Sized>(text: &T) -> String {\n   |                          ++++++++"
+      }
+    },
+    "advty-probe-two-aliases": {
+      "hash": "7ab7d10b2cf36e91",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "user 1001 cancels order 7\n1008"
+      }
+    },
+    "advty-trace-how-many-words": {
+      "hash": "fd82b6817f1b0ca2",
+      "facts": {
+        "kind": "trace",
+        "stdout": "&u8          1\n&[u8; 100]   1\n&[u8]        2\n&str         2\nBox<dyn Fn>  2\ntrue\n2 27"
+      }
+    },
+    "advty-trace-places-that-never-finish": {
+      "hash": "27175feb55c70bd6",
+      "facts": {
+        "kind": "trace",
+        "stdout": "half of 8 is 4\nlooked at 3\n8\n-1"
+      }
+    },
     "alab-compare-cache-lock": {
       "hash": "73ccef379b33a0e4",
       "facts": {
@@ -367,6 +465,98 @@
         "stderr": "",
         "stderrKind": "none",
         "exit": 0
+      }
+    },
+    "assoc-compile-adding-two-days": {
+      "hash": "88f24538b8a27685",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 31,
+        "relatedLines": [],
+        "rendered": "error[E0308]: mismatched types\n  --> main.rs:31:26\n   |\n31 |     let middle = start + end;\n   |                          ^^^ expected `Span`, found `Day`"
+      }
+    },
+    "assoc-compile-output-of-a-generic-add": {
+      "hash": "3d83079f5960ca7f",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 4,
+        "relatedLines": [
+          {
+            "line": 3,
+            "label": "expected this type parameter"
+          },
+          {
+            "line": 3,
+            "label": "expected `T` because of return type"
+          }
+        ],
+        "rendered": "error[E0308]: mismatched types\n --> main.rs:4:5\n  |\n3 | fn double<T: Add + Copy>(value: T) -> T {\n  |           -                           - expected `T` because of return type\n  |           |\n  |           expected this type parameter\n4 |     value + value\n  |     ^^^^^^^^^^^^^ expected type parameter `T`, found associated type\n  |\n  = note: expected type parameter `T`\n            found associated type `<T as Add>::Output`\nhelp: consider further restricting this bound\n  |\n3 | fn double<T: Add<Output = T> + Copy>(value: T) -> T {\n  |                 ++++++++++++"
+      }
+    },
+    "assoc-compile-plus-takes-its-operands": {
+      "hash": "2911c9218872dc04",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 22,
+        "relatedLines": [
+          {
+            "line": 20,
+            "label": "`fruit` moved due to usage in operator"
+          },
+          {
+            "line": 17,
+            "label": "move occurs because `fruit` has type `Basket`, which does not implement the `Copy` trait"
+          }
+        ],
+        "rendered": "error[E0382]: borrow of moved value: `fruit`\n  --> main.rs:22:27\n   |\n17 |     let fruit = Basket { items: vec![String::from(\"apple\"), String::from(\"pear\")] };\n   |         ----- move occurs because `fruit` has type `Basket`, which does not implement the `Copy` trait\n...\n20 |     let all = fruit + bread;\n   |               ------------- `fruit` moved due to usage in operator\n21 |     println!(\"{} items\", all.items.len());\n22 |     println!(\"{} fruits\", fruit.items.len());\n   |                           ^^^^^^^^^^^ value borrowed here after move\n   |\nnote: if `Basket` implemented `Clone`, you could clone the value\n  --> main.rs:4:1\n   |\n 4 | struct Basket {\n   | ^^^^^^^^^^^^^ consider implementing `Clone` for this type\n...\n20 |     let all = fruit + bread;\n   |               ----- you could clone this value\nnote: calling this operator moves the left-hand side\n  --> <rust-src>/library/core/src/ops/arith.rs:91:12\n   |\n91 |     fn add(self, rhs: Rhs) -> Self::Output;\n   |            ^^^^"
+      }
+    },
+    "assoc-compile-which-decode": {
+      "hash": "445b521ffb33e499",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0283",
+        "primaryLine": 29,
+        "relatedLines": [],
+        "rendered": "error[E0283]: type annotations needed\n  --> main.rs:29:9\n   |\n29 |     let value = raw.decode();\n   |         ^^^^^       ------ type must be known at this point\n   |\nnote: multiple `impl`s satisfying `Raw: Decode<_>` found\n  --> main.rs:7:1\n   |\n 7 | impl Decode<usize> for Raw {\n   | ^^^^^^^^^^^^^^^^^^^^^^^^^^\n...\n13 | impl Decode<bool> for Raw {\n   | ^^^^^^^^^^^^^^^^^^^^^^^^^\nhelp: consider giving `value` an explicit type\n   |\n29 |     let value: /* Type */ = raw.decode();\n   |              ++++++++++++"
+      }
+    },
+    "assoc-fix-summing-money": {
+      "hash": "6c30e5c86a12320c",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0368]: binary assignment operation `+=` cannot be applied to type `Won`\n   --> main.rs:18:9\n    |\n 18 |         total += price;\n    |         -----^^^^^^^^^\n    |         |\n    |         cannot use `+=` on type `Won`\n    |\nnote: an implementation of `AddAssign` might be missing for `Won`\n   --> main.rs:4:1\n    |\n  4 | struct Won(u64);\n    | ^^^^^^^^^^ must implement `AddAssign`\nnote: the trait `AddAssign` must be implemented\n   --> <rust-src>/library/core/src/ops/arith.rs:768:1\n    |\n768 | pub const trait AddAssign<Rhs = Self> {\n    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+      }
+    },
+    "assoc-probe-two-item-types": {
+      "hash": "b3d9902ab8986570",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0119",
+        "primaryLine": 16,
+        "relatedLines": [
+          {
+            "line": 8,
+            "label": "first implementation here"
+          }
+        ],
+        "rendered": "error[E0119]: conflicting implementations of trait `Source` for type `Countdown`\n  --> main.rs:16:1\n   |\n 8 | impl Source for Countdown {\n   | ------------------------- first implementation here\n...\n16 | impl Source for Countdown {\n   | ^^^^^^^^^^^^^^^^^^^^^^^^^ conflicting implementation for `Countdown`"
+      }
+    },
+    "assoc-trace-add-by-right-hand-type": {
+      "hash": "f1451d2f5ff9fa5b",
+      "facts": {
+        "kind": "trace",
+        "stdout": "Millimeters(1000)\nMillimeters(4500)\nMillimeters(4500)"
       }
     },
     "basics-lab-compare-average": {
@@ -1349,6 +1539,72 @@
         "stdout": "ana: hp 30, shield Some(-11)\nbo: hp 12, shield None"
       }
     },
+    "disamb-compile-no-self-to-look-at": {
+      "hash": "2e98e3e95e35fbca",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0790",
+        "primaryLine": 23,
+        "relatedLines": [
+          {
+            "line": 2,
+            "label": "`Animal::baby_name` defined here"
+          }
+        ],
+        "rendered": "error[E0790]: cannot call associated function on trait without specifying the corresponding `impl` type\n  --> main.rs:23:20\n   |\n 2 |     fn baby_name() -> String;\n   |     ------------------------- `Animal::baby_name` defined here\n...\n23 |     println!(\"{}\", Animal::baby_name());\n   |                    ^^^^^^^^^^^^^^^^^^^ cannot call associated function of trait\n   |\nhelp: use a fully-qualified path to one of the available implementations\n   |\n23 |     println!(\"{}\", <Dog as Animal>::baby_name());\n   |                    +++++++       +\n23 |     println!(\"{}\", <Cat as Animal>::baby_name());\n   |                    +++++++       +"
+      }
+    },
+    "disamb-compile-supertrait-is-a-requirement": {
+      "hash": "9dc37f137a6dbfe0",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 16,
+        "relatedLines": [],
+        "rendered": "error[E0277]: `Point` doesn't implement `std::fmt::Display`\n  --> main.rs:16:23\n   |\n16 | impl OutlinePrint for Point {}\n   |                       ^^^^^ unsatisfied trait bound\n   |\nhelp: the trait `std::fmt::Display` is not implemented for `Point`\n  --> main.rs:11:1\n   |\n11 | struct Point {\n   | ^^^^^^^^^^^^\nnote: required by a bound in `OutlinePrint`\n  --> main.rs:3:21\n   |\n 3 | trait OutlinePrint: fmt::Display {\n   |                     ^^^^^^^^^^^^ required by this bound in `OutlinePrint`"
+      }
+    },
+    "disamb-compile-two-candidates": {
+      "hash": "d25c4a1ae8921214",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0034",
+        "primaryLine": 30,
+        "relatedLines": [],
+        "rendered": "error[E0034]: multiple applicable items in scope\n  --> main.rs:30:27\n   |\n30 |     println!(\"{}\", person.fly());\n   |                           ^^^ multiple `fly` found\n   |\nnote: candidate #1 is defined in an impl of the trait `Pilot` for the type `Human`\n  --> main.rs:12:5\n   |\n12 |     fn fly(&self) -> String {\n   |     ^^^^^^^^^^^^^^^^^^^^^^^\nnote: candidate #2 is defined in an impl of the trait `Wizard` for the type `Human`\n  --> main.rs:18:5\n   |\n18 |     fn fly(&self) -> String {\n   |     ^^^^^^^^^^^^^^^^^^^^^^^\nhelp: disambiguate the method for candidate #1\n   |\n30 -     println!(\"{}\", person.fly());\n30 +     println!(\"{}\", Pilot::fly(&person));\n   |\nhelp: disambiguate the method for candidate #2\n   |\n30 -     println!(\"{}\", person.fly());\n30 +     println!(\"{}\", Wizard::fly(&person));\n   |"
+      }
+    },
+    "disamb-fix-display-for-a-vec": {
+      "hash": "be5a53e7cf7cbc67",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0117]: only traits defined in the current crate can be implemented for types defined outside of the crate\n --> main.rs:3:1\n  |\n3 | impl fmt::Display for Vec<String> {\n  | ^^^^^^^^^^^^^^^^^^^^^^-----------\n  |                       |\n  |                       `Vec` is not defined in the current crate\n  |\n  = note: impl doesn't have any local type before any uncovered type parameters\n  = note: for more information see https://doc.rust-lang.org/reference/items/implementations.html#orphan-rules\n  = note: define and implement a trait or new type instead"
+      }
+    },
+    "disamb-probe-three-ways-to-fly": {
+      "hash": "97c5c98c487c8a2d",
+      "facts": {
+        "kind": "trace",
+        "stdout": "waving arms\ncaptain speaking\nup!"
+      }
+    },
+    "disamb-trace-spot-or-puppy": {
+      "hash": "e83ddf228921c26d",
+      "facts": {
+        "kind": "trace",
+        "stdout": "Spot\npuppy\npuppy"
+      }
+    },
+    "disamb-trace-through-the-supertrait": {
+      "hash": "db21ce1df7ac9582",
+      "facts": {
+        "kind": "trace",
+        "stdout": "[number] 42\n    42|\n[2 bytes] ok\n    ok|"
+      }
+    },
     "disp-compile-box-dyn-is-not-draw": {
       "hash": "dfda299234d2d223",
       "facts": {
@@ -2106,6 +2362,81 @@
       "facts": {
         "kind": "trace",
         "stdout": "log 3\n()"
+      }
+    },
+    "fnptr-compile-calling-a-field": {
+      "hash": "c5c4394a66ef945e",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0599",
+        "primaryLine": 17,
+        "relatedLines": [
+          {
+            "line": 1,
+            "label": "method `on_click` not found for this struct"
+          }
+        ],
+        "rendered": "error[E0599]: no method named `on_click` found for struct `Button` in the current scope\n  --> main.rs:17:25\n   |\n 1 | struct Button {\n   | ------------- method `on_click` not found for this struct\n...\n17 |     println!(\"{}\", save.on_click(&save.label));\n   |                         ^^^^^^^^ field, not a method\n   |\nhelp: to call the function pointer stored in `on_click`, surround the field access with parentheses\n   |\n17 |     println!(\"{}\", (save.on_click)(&save.label));\n   |                    +             +"
+      }
+    },
+    "fnptr-compile-two-opaque-types": {
+      "hash": "36a4b9e01ce677c4",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 13,
+        "relatedLines": [
+          {
+            "line": 1,
+            "label": "the expected opaque type"
+          },
+          {
+            "line": 5,
+            "label": "the found opaque type"
+          }
+        ],
+        "rendered": "error[E0308]: mismatched types\n  --> main.rs:13:30\n   |\n 1 | fn plus_one() -> impl Fn(i32) -> i32 {\n   |                  ------------------- the expected opaque type\n...\n 5 | fn plus(amount: i32) -> impl Fn(i32) -> i32 {\n   |                         ------------------- the found opaque type\n...\n13 |     let steps = [plus_one(), plus(10)];\n   |                              ^^^^^^^^ expected opaque type, found a different opaque type\n   |\n   = note: expected opaque type `impl Fn(i32) -> i32`\n              found opaque type `impl Fn(i32) -> i32`\n   = note: distinct uses of `impl Trait` result in different opaque types"
+      }
+    },
+    "fnptr-fix-one-of-two-closures": {
+      "hash": "5884bd88d520e109",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0308]: `if` and `else` have incompatible types\n --> main.rs:5:9\n  |\n2 | /     if kind == \"fixed\" {\n3 | |         move |price: u32| price.saturating_sub(amount)\n  | |         ----------------------------------------------\n  | |         |\n  | |         the expected closure\n  | |         expected because of this\n4 | |     } else {\n5 | |         move |price: u32| price - price * amount / 100\n  | |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected closure, found a different closure\n6 | |     }\n  | |_____- `if` and `else` have incompatible types\n  |\n  = note: expected closure `{closure@main.rs:3:9: 3:26}`\n             found closure `{closure@main.rs:5:9: 5:26}`\n  = note: no two closures, even if identical, have the same type\n  = help: consider boxing your closure and/or using it as a trait object\nhelp: you could change the return type to be a boxed trait object\n  |\n1 - fn discount(kind: &str, amount: u32) -> impl Fn(u32) -> u32 {\n1 + fn discount(kind: &str, amount: u32) -> Box<dyn Fn(u32) -> u32> {\n  |\nhelp: if you change the return type to expect trait objects, box the returned expressions\n  |\n3 ~         Box::new(move |price: u32| price.saturating_sub(amount))\n4 |     } else {\n5 ~         Box::new(move |price: u32| price - price * amount / 100)\n  |"
+      }
+    },
+    "fnptr-probe-what-fits-in-fn": {
+      "hash": "548cf024da6206f4",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 14,
+        "relatedLines": [],
+        "rendered": "error[E0308]: mismatched types\n  --> main.rs:14:26\n   |\n14 |     println!(\"{}\", apply(|n| n + bonus, 5));\n   |                    ----- ^^^^^^^^^^^^^ expected fn pointer, found closure\n   |                    |\n   |                    arguments to this function are incorrect\n   |\n   = note: expected fn pointer `fn(i32) -> i32`\n                 found closure `{closure@main.rs:14:26: 14:29}`\nnote: closures can only be coerced to `fn` types if they do not capture any variables\n  --> main.rs:14:34\n   |\n14 |     println!(\"{}\", apply(|n| n + bonus, 5));\n   |                                  ^^^^^ `bonus` captured here\nnote: function defined here\n  --> main.rs:1:4\n   |\n 1 | fn apply(f: fn(i32) -> i32, value: i32) -> i32 {\n   |    ^^^^^ -----------------"
+      }
+    },
+    "fnptr-trace-fn-where-fn-trait-is-asked": {
+      "hash": "5f3d74f6b21d2b4e",
+      "facts": {
+        "kind": "trace",
+        "stdout": "101\n1\nabs 8\nneg 6\nsqrt ?"
+      }
+    },
+    "fnptr-trace-functions-in-an-array": {
+      "hash": "94608e2289a6c11c",
+      "facts": {
+        "kind": "trace",
+        "stdout": "12\n18\n22"
+      }
+    },
+    "fnptr-trace-names-in-place-of-closures": {
+      "hash": "c99ffa7ffa9aae4b",
+      "facts": {
+        "kind": "trace",
+        "stdout": "[\"1\", \"20\"]\n[Value(0), Value(1), Value(2), Stop]\nSome(Meters(1.5))\n[1, 3]"
       }
     },
     "fnt-compile-call-twice": {
@@ -3588,6 +3919,66 @@
         "stdout": "got a\ndrop a\nend of main\ndrop b"
       }
     },
+    "mrules-compile-called-before-defined": {
+      "hash": "d54cc5a5fca97f8e",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "primaryLine": 2,
+        "relatedLines": [],
+        "rendered": "error: cannot find macro `shout` in this scope\n --> main.rs:2:5\n  |\n2 |     shout!(\"hi\");\n  |     ^^^^^ consider moving the definition of `shout` before this call\n  |\nnote: a macro with the same name exists, but it appears later\n --> main.rs:5:14\n  |\n5 | macro_rules! shout {\n  |              ^^^^^"
+      }
+    },
+    "mrules-compile-no-arm-fits": {
+      "hash": "ca5bd46e4ea2abaa",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "primaryLine": 14,
+        "relatedLines": [
+          {
+            "line": 1,
+            "label": "when calling this macro"
+          }
+        ],
+        "rendered": "error: no rules expected `;`\n  --> main.rs:14:30\n   |\n 1 | macro_rules! point {\n   | ------------------ when calling this macro\n...\n14 |     println!(\"{:?}\", point!(1; 2));\n   |                              ^ no rules expected this token in macro call\n   |\nnote: while trying to match `,`\n  --> main.rs:2:13\n   |\n 2 |     ($x:expr, $y:expr) => {\n   |             ^"
+      }
+    },
+    "mrules-fix-the-trailing-comma": {
+      "hash": "3afa47d2cdbbc628",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error: unexpected end of macro invocation\n  --> main.rs:14:24\n   |\n 3 | macro_rules! map {\n   | ---------------- when calling this macro\n...\n14 |         \"https\" => 443,\n   |                        ^ missing tokens in macro arguments\n   |\nnote: while trying to match meta-variable `$key:expr`\n  --> main.rs:4:8\n   |\n 4 |     ($($key:expr => $value:expr),*) => {{\n   |        ^^^^^^^^^"
+      }
+    },
+    "mrules-probe-argument-pasted-twice": {
+      "hash": "8c401a81446d727a",
+      "facts": {
+        "kind": "trace",
+        "stdout": "10\nnext -> 1\nnext -> 2\n3"
+      }
+    },
+    "mrules-trace-an-expr-stays-whole": {
+      "hash": "fc3474a3786a5a32",
+      "facts": {
+        "kind": "trace",
+        "stdout": "9\n9\n30\n7\n-9"
+      }
+    },
+    "mrules-trace-names-do-not-collide": {
+      "hash": "106a016ebe9a3076",
+      "facts": {
+        "kind": "trace",
+        "stdout": "50\n1 8 7"
+      }
+    },
+    "mrules-trace-repetition": {
+      "hash": "3746ee12503253be",
+      "facts": {
+        "kind": "trace",
+        "stdout": "0\n4\n20\narea = 6\nsides = 6"
+      }
+    },
     "mutex-cli-poisoned": {
       "hash": "407b89ea69922226",
       "facts": {
@@ -4638,6 +5029,77 @@
         "stdout": "email failed, retry\nbackup failed, retry\nreport ok\nemail ok\nbackup failed, retry\nbackup ok\n[\"report\", \"email\", \"backup\"]"
       }
     },
+    "pmac-cli-a-type-is-only-text": {
+      "hash": "8b31deb1b7eb3e2b",
+      "facts": {
+        "kind": "cli",
+        "stdout": "name: String\nid: UserId",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": 0
+      }
+    },
+    "pmac-cli-return-inside-the-wrapper": {
+      "hash": "16ac559935294ed7",
+      "facts": {
+        "kind": "cli",
+        "stdout": "enter discount\nleave discount\n20\nenter discount\n0",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": 0
+      }
+    },
+    "pmac-compile-an-error-of-its-own": {
+      "hash": "bb91be6c3a2d0728",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "primaryLine": 7,
+        "primaryFile": "app/src/main.rs",
+        "relatedLines": [],
+        "rendered": "error: FieldCount works on structs only\n --> app/src/main.rs:7:6\n  |\n7 | enum Shape {\n  |      ^^^^^"
+      }
+    },
+    "pmac-compile-only-the-derive-imported": {
+      "hash": "90834bc1eda79c32",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0404",
+        "primaryLine": 3,
+        "primaryFile": "pancakes/src/main.rs",
+        "relatedLines": [],
+        "rendered": "error[E0404]: expected trait, found derive macro `HelloMacro`\n --> pancakes/src/main.rs:3:10\n  |\n3 | #[derive(HelloMacro)]\n  |          ^^^^^^^^^^ not a trait\n  |\n  = note: this error originates in the derive macro `HelloMacro` (in Nightly builds, run with -Z macro-backtrace for more info)"
+      }
+    },
+    "pmac-compile-tested-in-its-own-crate": {
+      "hash": "fb473f0cdb26ec0d",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "primaryLine": 10,
+        "primaryFile": "src/lib.rs",
+        "relatedLines": [],
+        "rendered": "error: can't use a procedural macro from the same crate that defines it\n  --> src/lib.rs:10:16\n   |\n10 |     assert_eq!(answer!(), 42);\n   |                ^^^^^^\n   |\n   = help: you can define integration tests in a directory named `tests`"
+      }
+    },
+    "pmac-fix-a-struct-with-generics": {
+      "hash": "ba4556302c47368f",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0107]: missing generics for struct `Page`\n --> app/src/main.rs:7:8\n  |\n7 | struct Page<T: Clone> {\n  |        ^^^^ expected 1 generic argument\n  |\nnote: struct defined here, with 1 generic parameter: `T`\n --> app/src/main.rs:7:8\n  |\n7 | struct Page<T: Clone> {\n  |        ^^^^ -\nhelp: add missing generic argument\n  |\n7 | struct Page<T><T: Clone> {\n  |            +++"
+      }
+    },
+    "pmac-probe-name-in-the-tokens": {
+      "hash": "8bfa99944765591d",
+      "facts": {
+        "kind": "cli",
+        "stdout": "Hello, Macro! My name is Pancakes!\nHello, Macro! My name is Pancakes!",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": 0
+      }
+    },
     "pon-compile-raw-number": {
       "hash": "29b6e041dd5e65e0",
       "facts": {
@@ -5113,6 +5575,88 @@
       "facts": {
         "kind": "trace",
         "stdout": "rust -> cvcc\nEdition 2024 -> ?cvcvvcsdddd\nsnake_case-1 -> ccvcvscvcvsd\né -> ?"
+      }
+    },
+    "rawp-compile-pointer-outlives-the-value": {
+      "hash": "f65eded081e4f9d9",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "inside: Mina\nnot null"
+      }
+    },
+    "rawp-compile-unsafe-keeps-the-borrow-checker": {
+      "hash": "54f2a7162484e215",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0499",
+        "primaryLine": 4,
+        "relatedLines": [
+          {
+            "line": 1,
+            "label": "let's call the lifetime of this reference `'1`"
+          }
+        ],
+        "rendered": "error[E0499]: cannot borrow `*values` as mutable more than once at a time\n --> main.rs:4:35\n  |\n1 | fn split(values: &mut [i32], mid: usize) -> (&mut [i32], &mut [i32]) {\n  |                  - let's call the lifetime of this reference `'1`\n...\n4 |         (&mut values[..mid], &mut values[mid..])\n  |         --------------------------^^^^^^--------\n  |         |     |                   |\n  |         |     |                   second mutable borrow occurs here\n  |         |     first mutable borrow occurs here\n  |         returning this value requires that `*values` is borrowed for `'1`\n  |\n  = help: use `.split_at_mut(position)` to obtain two mutable non-overlapping sub-slices"
+      }
+    },
+    "rawp-fix-last-reading": {
+      "hash": "0bba66cc50c8a760",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0133]: call to unsafe function `core::slice::<impl [T]>::get_unchecked` is unsafe and requires unsafe block\n --> main.rs:4:11\n  |\n4 |     Some(*readings.get_unchecked(index))\n  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ call to unsafe function\n  |\n  = note: consult the function's documentation for information on how to avoid undefined behavior"
+      }
+    },
+    "rawp-panic-the-assert-that-guards": {
+      "hash": "363d72b4844b2e84",
+      "facts": {
+        "kind": "panic",
+        "cases": {
+          "zero": {
+            "panics": false,
+            "stdout": "[] [1, 2, 3, 4]"
+          },
+          "two": {
+            "panics": false,
+            "stdout": "[0, 0] [3, 4]"
+          },
+          "four": {
+            "panics": false,
+            "stdout": "[0, 0, 0, 0] []"
+          },
+          "five": {
+            "panics": true,
+            "stdout": "",
+            "message": "assertion failed: mid <= len"
+          }
+        }
+      }
+    },
+    "rawp-probe-make-or-read": {
+      "hash": "976beb930689c36d",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0133",
+        "primaryLine": 8,
+        "relatedLines": [],
+        "rendered": "error[E0133]: dereference of raw pointer is unsafe and requires unsafe block\n --> main.rs:8:27\n  |\n8 |     println!(\"stock: {}\", *reader);\n  |                           ^^^^^^^ dereference of raw pointer\n  |\n  = note: raw pointers may be null, dangling or unaligned; they can violate aliasing rules and cause data races: all of these are undefined behavior"
+      }
+    },
+    "rawp-trace-counting-in-elements": {
+      "hash": "bca0428365817756",
+      "facts": {
+        "kind": "trace",
+        "stdout": "30\n31\n20\n3\n150"
+      }
+    },
+    "rawp-trace-two-pointers-one-place": {
+      "hash": "a0621c5b1d152913",
+      "facts": {
+        "kind": "trace",
+        "stdout": "10 15 16 100"
       }
     },
     "rc-compile-mutate-through-rc": {
@@ -6888,6 +7432,67 @@
       "facts": {
         "kind": "trace",
         "stdout": "3 -1.5 x\n4 tue 3"
+      }
+    },
+    "unsf-compile-implementing-a-promise": {
+      "hash": "81818b055b896bcf",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0200",
+        "primaryLine": 16,
+        "relatedLines": [],
+        "rendered": "error[E0200]: the trait `Zeroable` requires an `unsafe impl` declaration\n  --> main.rs:16:1\n   |\n16 | impl Zeroable for Counters {}\n   | ^^^^^^^^^^^^^^^^^^^^^^^^^^\n   |\n   = note: the trait `Zeroable` enforces invariants that the compiler can't check. Review the trait documentation and make sure this implementation upholds those invariants before adding the `unsafe` keyword\nhelp: add `unsafe` to this trait implementation\n   |\n16 | unsafe impl Zeroable for Counters {}\n   | ++++++"
+      }
+    },
+    "unsf-compile-printing-a-static-mut": {
+      "hash": "77a0264380b4f648",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "static_mut_refs",
+        "primaryLine": 15,
+        "relatedLines": [],
+        "rendered": "error: creating a shared reference to mutable static\n  --> main.rs:15:30\n   |\n15 |         println!(\"requests: {REQUESTS}\");\n   |                              ^^^^^^^^ shared reference to mutable static\n   |\n   = note: shared references to mutable statics are dangerous; it's undefined behavior if the static is mutated or if a mutable reference is created for it while the shared reference lives\n   = note: for more information, see <https://doc.rust-lang.org/edition-guide/rust-2024/static-mut-references.html>\n   = note: `#[deny(static_mut_refs)]` (part of `#[deny(rust_2024_compatibility)]`) on by default"
+      }
+    },
+    "unsf-fix-hits-from-four-threads": {
+      "hash": "4c66b3b920be517f",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0133]: use of mutable static is unsafe and requires unsafe block\n --> main.rs:6:5\n  |\n6 |     HITS += 1;\n  |     ^^^^ use of mutable static\n  |\n  = note: mutable statics can be mutated by multiple threads: aliasing violations or data races will cause undefined behavior"
+      }
+    },
+    "unsf-probe-safe-fn-in-extern": {
+      "hash": "3920e17b8b5b9b14",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0133",
+        "primaryLine": 12,
+        "relatedLines": [],
+        "rendered": "error[E0133]: call to unsafe function `strlen` is unsafe and requires unsafe block\n  --> main.rs:12:20\n   |\n12 |     println!(\"{}\", strlen(word.as_ptr()));\n   |                    ^^^^^^^^^^^^^^^^^^^^^ call to unsafe function\n   |\n   = note: consult the function's documentation for information on how to avoid undefined behavior"
+      }
+    },
+    "unsf-trace-c-strings": {
+      "hash": "36c11fd74e9f613a",
+      "facts": {
+        "kind": "trace",
+        "stdout": "4\n5\n5 5\nnul byte at 1"
+      }
+    },
+    "unsf-trace-static-or-const": {
+      "hash": "d4410d2252126d6f",
+      "facts": {
+        "kind": "trace",
+        "stdout": "0 1 2\n0 0 0\n0 1"
+      }
+    },
+    "unsf-trace-union-shares-bytes": {
+      "hash": "86c9a7d80ba78a8b",
+      "facts": {
+        "kind": "trace",
+        "stdout": "[1, 2]\n[9, 8, 3, 4]\n4"
       }
     },
     "use-compile-facade": {

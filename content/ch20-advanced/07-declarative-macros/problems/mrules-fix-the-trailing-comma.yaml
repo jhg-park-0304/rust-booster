@@ -1,0 +1,142 @@
+id: mrules-fix-the-trailing-comma
+kind: fix
+title:
+  ko: 마지막 쉼표를 받지 않는 map!
+  en: A map! that refuses the last comma
+prompt:
+  ko: |-
+    `HashMap`을 만드는 `map!`입니다. 한 줄로 쓴 `limits`는 되는데, 여러 줄로 쓰고 마지막에 쉼표를 붙인 `ports`에서 에러가 납니다. **부르는 쪽은 그대로 두고** macro를 고치세요.
+
+    기대하는 출력:
+
+    ```text
+    443 2
+    1.5
+    ```
+  en: |-
+    This `map!` makes a `HashMap`. `limits`, written on one line, works, but `ports`, written over several lines with a comma at the end, is an error. **Leave the calls as they are** and fix the macro.
+
+    Expected output:
+
+    ```text
+    443 2
+    1.5
+    ```
+code: |
+  use std::collections::HashMap;
+
+  macro_rules! map {
+      ($($key:expr => $value:expr),*) => {{
+          let mut m = HashMap::new();
+          $(m.insert($key, $value);)*
+          m
+      }};
+  }
+
+  fn main() {
+      let ports = map! {
+          "http" => 80,
+          "https" => 443,
+      };
+      let limits = map! { 'a' => 1.5 };
+
+      println!("{} {}", ports["https"], ports.len());
+      println!("{}", limits[&'a']);
+  }
+starter:
+  error: no-code
+expect:
+  stdout: |
+    443 2
+    1.5
+solution: |
+  use std::collections::HashMap;
+
+  macro_rules! map {
+      ($($key:expr => $value:expr),* $(,)?) => {{
+          let mut m = HashMap::new();
+          $(m.insert($key, $value);)*
+          m
+      }};
+  }
+
+  fn main() {
+      let ports = map! {
+          "http" => 80,
+          "https" => 443,
+      };
+      let limits = map! { 'a' => 1.5 };
+
+      println!("{} {}", ports["https"], ports.len());
+      println!("{}", limits[&'a']);
+  }
+require:
+  - pattern: '"https"\s*=>\s*443,\s*\}'
+    message:
+      ko: '`ports`의 마지막 쉼표(`"https" => 443,`)는 그대로 두세요.'
+      en: 'Keep the last comma in `ports` (`"https" => 443,`).'
+  - pattern: map!\s*\{\s*'a'\s*=>\s*1\.5\s*\}
+    message:
+      ko: "`limits`를 만드는 호출은 쉼표 없이 그대로 두세요."
+      en: "Keep the call that makes `limits` as it is, without a comma."
+explain:
+  ko: |-
+    ```text
+    error: unexpected end of macro invocation
+       |
+    14 |         "https" => 443,
+       |                        ^ missing tokens in macro arguments
+    note: while trying to match meta-variable `$key:expr`
+    ```
+
+    `$( ... ),*`에서 쉼표는 되풀이 **사이에** 옵니다. 쉼표를 하나 더 보면 rustc는 다음 `$key`가 올 것으로 기대하는데 아무것도 없습니다.
+
+    흔히 쓰는 고침은 마지막 쉼표를 따로 받는 것입니다.
+
+    ```rust
+    ($($key:expr => $value:expr),* $(,)?) => {{
+    ```
+
+    `$(,)?`는 "쉼표가 0번 또는 1번"입니다.
+
+    `$($key:expr => $value:expr,)*`처럼 쉼표를 괄호 **안으로** 옮기면 어떨까요. 이번에는 쉼표가 반드시 있어야 해서 `limits`가 깨집니다. 한쪽을 고치고 다른 쪽을 망가뜨리는 고침입니다.
+
+    사람이 쓰는 macro에는 `$(,)?`를 넣어 두는 것이 좋습니다. rustfmt가 여러 줄로 나눈 배열과 함수 호출에 마지막 쉼표를 붙이므로, 사용자는 macro에서도 될 것이라고 기대합니다.
+
+    그 전에 물어볼 것이 있습니다. 이 macro가 필요한가요.
+
+    ```rust
+    let ports = HashMap::from([("http", 80), ("https", 443)]);
+    ```
+
+    표준 라이브러리에 이미 있는 이 모양은 새 문법을 배우지 않아도 읽히고, 마지막 쉼표도 되고, 타입 에러도 분명한 자리에 납니다. `=>`를 쓸 수 있다는 것이 macro를 하나 유지할 만한 이유인지 따져 보세요.
+  en: |-
+    ```text
+    error: unexpected end of macro invocation
+       |
+    14 |         "https" => 443,
+       |                        ^ missing tokens in macro arguments
+    note: while trying to match meta-variable `$key:expr`
+    ```
+
+    In `$( ... ),*` the comma goes **between** the repeats. When rustc sees one more comma it expects the next `$key`, and there is nothing.
+
+    The usual fix is to take the last comma separately.
+
+    ```rust
+    ($($key:expr => $value:expr),* $(,)?) => {{
+    ```
+
+    `$(,)?` is "a comma, zero times or once".
+
+    What about moving the comma **inside** the parentheses, as in `$($key:expr => $value:expr,)*`? Now the comma has to be there, and `limits` breaks. It is a fix that mends one call and ruins the other.
+
+    It is good to put `$(,)?` in macros that people write by hand. rustfmt adds a last comma to arrays and calls split over several lines, so users expect it to work in a macro too.
+
+    There is a question to ask before that. Is this macro needed?
+
+    ```rust
+    let ports = HashMap::from([("http", 80), ("https", 443)]);
+    ```
+
+    This form, already in the standard library, can be read without learning new syntax, accepts a last comma, and gives type errors in a clear place. Weigh whether being able to write `=>` is reason enough to maintain a macro.

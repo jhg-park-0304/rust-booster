@@ -1,0 +1,100 @@
+id: assoc-compile-output-of-a-generic-add
+kind: compile
+title:
+  ko: T끼리 더하면 무엇이 나오는가
+  en: What adding two T gives
+prompt:
+  ko: |-
+    `double`은 더할 수 있고(`Add`) 복사할 수 있는(`Copy`) 타입이면 무엇이든 받습니다. `main`에서는 `i32`와 `f64`로 부릅니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `double` takes any type that can be added (`Add`) and copied (`Copy`). `main` calls it with an `i32` and an `f64`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::ops::Add;
+
+  fn double<T: Add + Copy>(value: T) -> T {
+      value + value
+  }
+
+  fn main() {
+      println!("{}", double(5));
+      println!("{}", double(1.5));
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 4
+explain:
+  ko: |-
+    컴파일되지 않습니다. 4번 줄에서 `E0308`입니다.
+
+    ```text
+    error[E0308]: mismatched types
+     --> src/main.rs:4:5
+      |
+    3 | fn double<T: Add + Copy>(value: T) -> T {
+      |           -                           - expected `T` because of return type
+      |           |
+      |           expected this type parameter
+    4 |     value + value
+      |     ^^^^^^^^^^^^^ expected type parameter `T`, found associated type
+      |
+      = note: expected type parameter `T`
+                found associated type `<T as Add>::Output`
+    ```
+
+    `T: Add`는 "`T`끼리 더할 수 있다"까지만 말합니다. 더한 **결과가 무엇인지**는 말하지 않습니다. `Output`은 구현하는 쪽이 정하므로 `T`가 아닐 수도 있습니다. 날짜끼리 빼면 기간이 나오는 타입처럼 말입니다.
+
+    associated type까지 조건에 적으면 됩니다. rustc가 제안하는 고침이 정확히 이것입니다.
+
+    ```rust
+    fn double<T: Add<Output = T> + Copy>(value: T) -> T {
+    ```
+
+    이제 `10`과 `3`이 나옵니다. `main`에서 부르는 `i32`와 `f64`가 모두 조건을 만족한다는 사실은 처음부터 도움이 되지 않았습니다. generic 함수의 본문은 **signature에 적은 조건만으로** 검사합니다.
+
+    `<` `>` 안에 두 가지가 섞여 쓰이는 것을 구분하세요.
+
+    | 쓴 것 | 뜻 |
+    |---|---|
+    | `Add<Meters>` | generic parameter `Rhs`를 고른다 |
+    | `Add<Output = T>` | associated type `Output`이 `T`여야 한다는 조건 |
+    | `Add<Meters, Output = T>` | 둘 다 |
+
+    `impl Iterator<Item = u32>`의 `Item = u32`도 같은 문법입니다.
+  en: |-
+    It does not compile: `E0308` on line 4.
+
+    ```text
+    error[E0308]: mismatched types
+     --> src/main.rs:4:5
+      |
+    3 | fn double<T: Add + Copy>(value: T) -> T {
+      |           -                           - expected `T` because of return type
+      |           |
+      |           expected this type parameter
+    4 |     value + value
+      |     ^^^^^^^^^^^^^ expected type parameter `T`, found associated type
+      |
+      = note: expected type parameter `T`
+                found associated type `<T as Add>::Output`
+    ```
+
+    `T: Add` says only that "two `T`s can be added". It does not say **what the result is**. `Output` is set by the implementor and may be something other than `T`, as with a type where subtracting two dates gives a length of time.
+
+    Write the associated type into the bound. This is exactly the fix rustc suggests.
+
+    ```rust
+    fn double<T: Add<Output = T> + Copy>(value: T) -> T {
+    ```
+
+    Now it prints `10` and `3`. That both types used in `main`, `i32` and `f64`, meet the condition was never any help. The body of a generic function is checked **only against the bounds in its signature**.
+
+    Tell apart the two things that go inside `<` `>`.
+
+    | Written | Meaning |
+    |---|---|
+    | `Add<Meters>` | Picks the generic parameter `Rhs` |
+    | `Add<Output = T>` | A condition that the associated type `Output` is `T` |
+    | `Add<Meters, Output = T>` | Both |
+
+    The `Item = u32` in `impl Iterator<Item = u32>` is the same syntax.
