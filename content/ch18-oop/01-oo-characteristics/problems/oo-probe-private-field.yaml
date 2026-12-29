@@ -1,0 +1,100 @@
+id: oo-probe-private-field
+kind: compile
+title:
+  ko: module 밖에서 list에 직접 넣기
+  en: Pushing onto the list from outside the module
+prompt:
+  ko: |-
+    `AveragedCollection`은 값들의 list와 그 평균을 함께 갖고 있습니다. `main`은 `add`로 두 값을 넣은 뒤, 32번 줄에서 `list`에 직접 값을 하나 더 넣으려 합니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    An `AveragedCollection` holds a list of values together with their average. `main` adds two values with `add`, and then on line 32 tries to push one more value straight onto `list`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  mod stats {
+      pub struct AveragedCollection {
+          list: Vec<i32>,
+          average: f64,
+      }
+
+      impl AveragedCollection {
+          pub fn new() -> AveragedCollection {
+              AveragedCollection { list: Vec::new(), average: 0.0 }
+          }
+
+          pub fn add(&mut self, value: i32) {
+              self.list.push(value);
+              self.update_average();
+          }
+
+          pub fn average(&self) -> f64 {
+              self.average
+          }
+
+          fn update_average(&mut self) {
+              let total: i32 = self.list.iter().sum();
+              self.average = total as f64 / self.list.len() as f64;
+          }
+      }
+  }
+
+  fn main() {
+      let mut scores = stats::AveragedCollection::new();
+      scores.add(10);
+      scores.add(20);
+      scores.list.push(90);
+      println!("{}", scores.average());
+  }
+expect:
+  compiles: false
+  error: E0616
+  line: 32
+explain:
+  ko: |-
+    컴파일되지 않습니다. 32번 줄에서 `E0616`입니다.
+
+    ```text
+    error[E0616]: field `list` of struct `AveragedCollection` is private
+      --> src/main.rs:32:12
+       |
+    32 |     scores.list.push(90);
+       |            ^^^^ private field
+    ```
+
+    `AveragedCollection`에는 `pub`이 붙어 있지만 field인 `list`와 `average`에는 없습니다. **struct를 공개해도 field는 따로 공개해야 합니다.** `pub`이 없는 field는 그 struct가 정의된 module, 여기서는 `stats` 안에서만 닿을 수 있습니다. `main`은 `stats` 밖에 있습니다.
+
+    | 이름 | `pub` | `main`에서 |
+    |---|---|---|
+    | `AveragedCollection` | 있다 | 타입을 쓸 수 있다 |
+    | `new`, `add`, `average` | 있다 | 부를 수 있다 |
+    | `list`, `average` (field) | 없다 | `E0616` |
+    | `update_average` | 없다 | 부를 수 없다 (`E0624`) |
+
+    13번과 22번 줄의 `self.list`는 같은 field를 쓰지만 `stats` 안에 있으므로 문제가 없습니다. 경계는 struct가 아니라 module입니다.
+
+    이 에러가 막아 준 것이 무엇인지가 중요합니다. 32번 줄이 컴파일되었다면 `list`는 `[10, 20, 90]`이 되고 `average`는 `15`로 남습니다. `average`를 다시 계산하는 것은 `add`가 부르는 `update_average`뿐이기 때문입니다. `average()`는 틀린 값을 돌려주고, 컴파일러도 실행도 아무 신호를 주지 않습니다.
+
+    private field는 "`list`를 바꾸는 코드는 `stats` module 안에만 있다"를 보증합니다. 그래서 `list`와 `average`가 맞는지 확인하려면 이 module의 method 몇 개만 읽으면 됩니다. field가 `pub`이면 프로그램 전체를 읽어야 합니다.
+  en: |-
+    It does not compile: `E0616` on line 32.
+
+    ```text
+    error[E0616]: field `list` of struct `AveragedCollection` is private
+      --> src/main.rs:32:12
+       |
+    32 |     scores.list.push(90);
+       |            ^^^^ private field
+    ```
+
+    `AveragedCollection` has `pub`, but its fields `list` and `average` do not. **Making a struct public does not make its fields public.** A field without `pub` can be reached only inside the module that defines the struct, which here is `stats`. `main` is outside `stats`.
+
+    | Name | `pub` | From `main` |
+    |---|---|---|
+    | `AveragedCollection` | yes | the type can be used |
+    | `new`, `add`, `average` | yes | can be called |
+    | `list`, `average` (fields) | no | `E0616` |
+    | `update_average` | no | cannot be called (`E0624`) |
+
+    `self.list` on lines 13 and 22 uses the same field, but those lines are inside `stats`, so there is no problem. The boundary is the module, not the struct.
+
+    What matters is what this error prevented. Had line 32 compiled, `list` would be `[10, 20, 90]` and `average` would stay `15`, because the only thing that recomputes `average` is `update_average`, which `add` calls. `average()` would return a wrong value, and neither the compiler nor the run would give any signal.
+
+    A private field guarantees "the code that changes `list` is all inside the `stats` module". So checking that `list` and `average` agree takes reading only the few methods of this module. With a `pub` field, it takes reading the whole program.

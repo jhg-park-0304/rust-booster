@@ -1,0 +1,234 @@
+id: olab-design-signed-transfer
+kind: design
+title:
+  ko: 서명한 뒤에만 보낼 수 있는 송금
+  en: A transfer that can be sent only after it is signed
+prompt:
+  ko: |-
+    결제 서비스의 `Transfer`를 설계합니다. 송금은 만들고, 서명하고, 보내는 세 단계를 거칩니다. 요구사항은 다음과 같습니다.
+
+    - **서명하지 않은 송금이 보내지면 안 된다.** 그런 코드를 누가 쓰더라도 테스트나 운영에서가 아니라 **컴파일할 때** 걸러져야 한다.
+    - **같은 송금이 두 번 보내지면 안 된다.**
+    - 송금은 요청 하나를 처리하는 함수 안에서 만들어지고, 서명되고, 보내진다. 중간 상태로 저장하거나 여러 단계의 송금을 한 목록에 섞어 두는 일은 없다.
+
+    `Transfer`의 설계로 맞는 것을 고르고 이유를 쓰세요. 코드에서 `wire`는 실제로 돈을 보내는 함수입니다.
+  en: |-
+    The `Transfer` of a payment service is being designed. A transfer goes through three steps: it is made, signed and sent. The requirements are:
+
+    - **An unsigned transfer must not be sent.** Whoever writes such code, it has to be caught **at compile time**, not in tests or in production.
+    - **The same transfer must not be sent twice.**
+    - A transfer is made, signed and sent inside the function that handles one request. It is never stored in an intermediate state, and transfers at different steps are never mixed in one list.
+
+    Pick the right design for `Transfer`, and say why. In the code, `wire` is the function that really sends the money.
+options:
+  - id: A
+    title:
+      ko: "`signed: bool` flag를 두고 `send`가 확인한다"
+      en: "A `signed: bool` flag, checked by `send`"
+    code: |
+      pub struct Transfer {
+          to: String,
+          amount: u64,
+          signed: bool,
+      }
+
+      impl Transfer {
+          pub fn sign(&mut self, _key: &Key) {
+              self.signed = true;
+          }
+
+          pub fn send(&self) -> Option<Receipt> {
+              if !self.signed {
+                  return None;
+              }
+              Some(wire(&self.to, self.amount))
+          }
+      }
+  - id: B
+    title:
+      ko: "단계를 enum으로 두고 `send`가 `match`해서 `Result`를 돌려준다"
+      en: "The step is an enum, and `send` matches on it and returns a `Result`"
+    code: |
+      enum Stage {
+          Draft,
+          Signed,
+          Sent,
+      }
+
+      pub struct Transfer {
+          to: String,
+          amount: u64,
+          stage: Stage,
+      }
+
+      impl Transfer {
+          pub fn sign(&mut self, _key: &Key) {
+              if let Stage::Draft = self.stage {
+                  self.stage = Stage::Signed;
+              }
+          }
+
+          pub fn send(&mut self) -> Result<Receipt, SendError> {
+              match self.stage {
+                  Stage::Draft => Err(SendError::NotSigned),
+                  Stage::Sent => Err(SendError::AlreadySent),
+                  Stage::Signed => {
+                      self.stage = Stage::Sent;
+                      Ok(wire(&self.to, self.amount))
+                  }
+              }
+          }
+      }
+  - id: C
+    title:
+      ko: "state pattern. 단계를 `Box<dyn Stage>`로 두고 `send`를 지금의 단계에 넘긴다"
+      en: "The state pattern. The step is a `Box<dyn Stage>`, and `send` is passed on to the current step"
+    code: |
+      trait Stage {
+          fn sign(self: Box<Self>, key: &Key) -> Box<dyn Stage>;
+          fn send(self: Box<Self>, transfer: &Transfer) -> (Box<dyn Stage>, Option<Receipt>);
+      }
+
+      // Draft: sign -> Signed, send -> (self, None)
+      // Signed: sign -> self, send -> (Sent, Some(wire(..)))
+      // Sent: sign -> self, send -> (self, None)
+
+      pub struct Transfer {
+          to: String,
+          amount: u64,
+          stage: Option<Box<dyn Stage>>,
+      }
+
+      impl Transfer {
+          pub fn sign(&mut self, key: &Key) {
+              if let Some(stage) = self.stage.take() {
+                  self.stage = Some(stage.sign(key));
+              }
+          }
+
+          pub fn send(&mut self) -> Option<Receipt> {
+              let stage = self.stage.take()?;
+              let (next, receipt) = stage.send(self);
+              self.stage = Some(next);
+              receipt
+          }
+      }
+  - id: D
+    title:
+      ko: "단계마다 타입을 둔다. `sign`이 `Transfer`를 소비해 `SignedTransfer`를 돌려주고, `send`는 `SignedTransfer`에만 있다"
+      en: "A type per step. `sign` consumes the `Transfer` and returns a `SignedTransfer`, and only `SignedTransfer` has `send`"
+    code: |
+      pub struct Transfer {
+          to: String,
+          amount: u64,
+      }
+
+      pub struct SignedTransfer {
+          to: String,
+          amount: u64,
+      }
+
+      impl Transfer {
+          pub fn sign(self, _key: &Key) -> SignedTransfer {
+              SignedTransfer { to: self.to, amount: self.amount }
+          }
+      }
+
+      impl SignedTransfer {
+          pub fn send(self) -> Receipt {
+              wire(&self.to, self.amount)
+          }
+      }
+best: D
+rubric:
+  - id: no-send-on-the-unsigned-type
+    point:
+      ko: |-
+        D에서 `send`는 `SignedTransfer`에만 있다. 서명하지 않은 `Transfer`에 `send()`를 부르는 코드는 `E0599`로 컴파일되지 않는다. `SignedTransfer`를 얻는 길은 `Transfer::sign`뿐이다(field가 private이므로 다른 module에서 직접 만들 수 없다). "서명하지 않은 송금을 보내는 코드는 컴파일할 때 걸러진다"가 이것이다.
+      en: |-
+        In D only `SignedTransfer` has `send`. Code that calls `send()` on an unsigned `Transfer` does not compile, with `E0599`. The only road to a `SignedTransfer` is `Transfer::sign` (the fields are private, so another module cannot build one directly). That is "code that sends an unsigned transfer is caught at compile time".
+  - id: self-by-value-sends-once
+    point:
+      ko: |-
+        D의 `send(self)`는 `SignedTransfer`를 값으로 받아 소비한다. 한 번 보낸 뒤에 같은 변수로 다시 `send()`를 부르면 `E0382`다. "두 번 보내지면 안 된다"도 컴파일할 때 지켜진다. `sign(self)`도 같아서, 서명한 뒤에 서명 전의 `Transfer`가 남아 있지 않다.
+      en: |-
+        The `send(self)` of D takes the `SignedTransfer` by value and consumes it. Calling `send()` again on the same variable after sending once is `E0382`. "Must not be sent twice" is kept at compile time as well. `sign(self)` is the same, so no unsigned `Transfer` is left behind after signing.
+  - id: run-time-checks-need-the-path-to-run
+    point:
+      ko: |-
+        A, B, C는 모두 잘못된 호출이 **컴파일된다.** 서명 없이 `send()`를 부르면 A와 C는 `None`을, B는 `Err(NotSigned)`를 실행 중에 돌려준다. 그 코드가 지나가는 테스트가 있어야 발견되고, 돌려받은 값을 호출한 쪽이 확인해야 한다. 요구사항은 "테스트나 운영에서가 아니라 컴파일할 때"라고 했으므로 셋 모두 맞지 않는다.
+      en: |-
+        In A, B and C a wrong call **compiles.** Calling `send()` without signing returns `None` in A and C and `Err(NotSigned)` in B, at run time. It is found only if a test goes through that code, and the caller has to check the value it gets back. The requirements say "at compile time, not in tests or in production", so none of the three fits.
+  - id: nothing-here-needs-a-run-time-state
+    point:
+      ko: |-
+        상태를 타입으로 옮기면 여러 단계의 값을 한 `Vec`에 섞을 수 없고, 저장된 값에서 단계를 되살릴 수 없다. 이 요구사항은 그 두 가지가 없다고 적었다. 송금은 한 함수 안에서 한 줄로 흘러간다. 타입으로 치르는 값이 여기서는 값이 아니다.
+      en: |-
+        Moving the state into types means values at different steps cannot be mixed in one `Vec`, and a step cannot be rebuilt from stored data. These requirements state that neither of those happens here. A transfer flows along one line inside one function. The price types charge is not a price here.
+  - id: the-flag-sends-twice
+    core: false
+    point:
+      ko: |-
+        A는 두 번째 요구사항도 어긴다. `send(&self)`는 보냈다는 사실을 어디에도 남기지 않으므로, 서명한 송금에 `send()`를 두 번 부르면 두 번 다 `wire`가 실행된다. B와 C는 `Sent` 단계를 두어 실행 중에 막는다.
+      en: |-
+        A breaks the second requirement too. `send(&self)` records nowhere that the transfer was sent, so calling `send()` twice on a signed transfer runs `wire` both times. B and C stop it at run time with a `Sent` step.
+  - id: when-the-enum-would-be-right
+    core: false
+    point:
+      ko: |-
+        송금이 중간 단계로 DB에 저장되고 나중에 다른 process가 이어서 처리한다면 B가 맞다. 그때는 단계가 실행 중의 데이터이고, 타입만으로는 표현할 수 없다. 그 경우에도 "읽어 온 enum에서 `SignedTransfer`를 꺼낸 뒤에는 타입으로 다룬다"처럼 둘을 함께 쓸 수 있다.
+      en: |-
+        If transfers were stored in a database at an intermediate step and picked up later by another process, B would be right. The step is then run-time data, and types alone cannot express it. Even so, the two can be combined: "once a `SignedTransfer` is taken out of the enum that was read, handle it as a type".
+explain:
+  ko: |-
+    **D가 맞습니다.**
+
+    네 설계에 같은 실수 둘을 해 봤습니다.
+
+    | 설계 | 서명하지 않고 `send()` | 서명한 뒤 `send()`를 두 번 |
+    |---|---|---|
+    | A flag | 컴파일된다. `None` | 컴파일된다. **두 번 다 보낸다** |
+    | B enum | 컴파일된다. `Err(NotSigned)` | 컴파일된다. 둘째는 `Err(AlreadySent)` |
+    | C `Box<dyn Stage>` | 컴파일된다. `None` | 컴파일된다. 둘째는 `None` |
+    | D 단계마다 타입 | **`E0599`.** `Transfer`에는 `send`가 없다 | **`E0382`.** 첫 `send`가 값을 가져갔다 |
+
+    A, B, C는 "잘못된 호출을 실행 중에 알아챈다"의 세 가지 모양입니다. 서로의 차이는 얼마나 잘 알려 주는가입니다. A는 두 번 보내는 것조차 막지 못하고, C는 왜 `None`인지 알려 주지 않고, B는 이유를 `Err`에 담습니다. 하지만 셋 모두 그 줄이 **실행되어야** 알 수 있습니다. 요구사항은 그보다 앞을 요구했습니다.
+
+    D는 18.3의 마지막 부분, 상태를 타입으로 옮기는 방법입니다. 두 가지 장치가 각각 요구사항 하나를 맡습니다.
+
+    | 장치 | 지키는 것 | 어기면 |
+    |---|---|---|
+    | method가 그 단계의 타입에만 있다 | 서명 전에는 보낼 수 없다 | `E0599` |
+    | method가 `self`를 값으로 받는다 | 보낸 뒤에는 다시 보낼 수 없다 | `E0382` |
+
+    D에는 `signed` flag도, `Sent` 단계도, `SendError`도 없습니다. 실행 중에 확인할 것이 없기 때문입니다. `send`의 반환 타입이 `Option`이나 `Result`가 아니라 `Receipt`인 것도 그래서입니다. "서명되지 않았을 수 있다"는 가능성이 타입에서 사라졌습니다.
+
+    **D가 언제나 답인 것은 아닙니다.** 타입으로 옮긴 상태는 실행 중의 값이 아니게 됩니다. 송금을 중간 단계로 저장했다가 읽어 오거나, 여러 단계의 송금을 한 목록에 담아 세어야 한다면 enum이 필요합니다(앞의 ticket 문제). 이 문제의 세 번째 요구사항이 그 경우가 아니라고 적어 두었습니다. 설계 문제에서 요구사항의 마지막 줄 같은 문장을 그냥 지나치면 안 됩니다. "상태가 어디에서 오고 어디에 모이는가"가 표현을 정합니다.
+
+    **C는 여기서 가장 나쁜 선택입니다.** 코드가 가장 길고, 잘못된 호출은 조용히 `None`이 되고, `take()` 뒤의 경로를 사람이 확인해야 합니다. 그 대가로 얻는 것은 "밖에서 단계를 더할 수 있다"인데, 결제의 단계를 다른 crate가 더하게 할 이유가 없습니다. Book이 state pattern을 보여 준 뒤에 타입으로 다시 만든 것도 같은 판단입니다. object-oriented pattern은 Rust에서 쓸 수 있는 선택지이고, 가장 먼저 꺼낼 선택지는 아닙니다.
+  en: |-
+    **D is right.**
+
+    The same two mistakes were tried on the four designs.
+
+    | Design | `send()` without signing | `send()` twice after signing |
+    |---|---|---|
+    | A flag | compiles. `None` | compiles. **Sends both times** |
+    | B enum | compiles. `Err(NotSigned)` | compiles. The second is `Err(AlreadySent)` |
+    | C `Box<dyn Stage>` | compiles. `None` | compiles. The second is `None` |
+    | D a type per step | **`E0599`.** `Transfer` has no `send` | **`E0382`.** The first `send` took the value |
+
+    A, B and C are three shapes of "notice the wrong call at run time". They differ in how well they tell you. A cannot even stop a second send, C does not say why it is `None`, and B puts the reason in the `Err`. But in all three the line has to **run** for anyone to know. The requirements asked for something earlier than that.
+
+    D is the last part of 18.3, moving the state into the types. Two devices each take one requirement.
+
+    | Device | What it keeps | If broken |
+    |---|---|---|
+    | the method exists only on the type of that step | cannot send before signing | `E0599` |
+    | the method takes `self` by value | cannot send again after sending | `E0382` |
+
+    D has no `signed` flag, no `Sent` step and no `SendError`, as there is nothing to check at run time. That is also why the return type of `send` is `Receipt` and not an `Option` or a `Result`. The possibility "it may not be signed" is gone from the types.
+
+    **D is not always the answer.** A state moved into the types stops being a run-time value. If a transfer had to be stored at an intermediate step and read back, or transfers at several steps had to be held in one list and counted, an enum would be needed (the ticket problem before this). The third requirement of this problem says this is not that case. In a design problem, a sentence like that last requirement must not be passed over. "Where the state comes from and where it is gathered" decides the form.
+
+    **C is the worst choice here.** Its code is the longest, a wrong call quietly becomes `None`, and a person has to check the paths after `take()`. What is gained for that price is "a step can be added from outside", and there is no reason to let another crate add a step to a payment. The Book showing the state pattern and then rebuilding it with types is the same judgment. Object-oriented patterns are an option available in Rust, and not the first one to reach for.

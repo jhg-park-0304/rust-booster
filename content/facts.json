@@ -1284,6 +1284,69 @@
         "stdout": "User { name: \"ferris\", age: 3 }\nferris 3"
       }
     },
+    "disp-compile-box-dyn-is-not-draw": {
+      "hash": "dfda299234d2d223",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 24,
+        "relatedLines": [],
+        "rendered": "error[E0277]: the trait bound `Box<dyn Draw>: Draw` is not satisfied\n  --> main.rs:24:12\n   |\n24 |     render(&boxed);\n   |     ------ ^^^^^^ the trait `Draw` is not implemented for `Box<dyn Draw>`\n   |     |\n   |     required by a bound introduced by this call\n   |\nhelp: the trait `Draw` is implemented for `Button`\n  --> main.rs:9:1\n   |\n 9 | impl Draw for Button {\n   | ^^^^^^^^^^^^^^^^^^^^\nnote: required by a bound in `render`\n  --> main.rs:15:14\n   |\n15 | fn render<T: Draw>(item: &T) {\n   |              ^^^^ required by this bound in `render`"
+      }
+    },
+    "disp-compile-returns-self": {
+      "hash": "7563e68b4fd3a940",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0038",
+        "primaryLine": 21,
+        "relatedLines": [],
+        "rendered": "error[E0038]: the trait `Shape` is not dyn compatible\n  --> main.rs:21:21\n   |\n21 |     shapes: Vec<Box<dyn Shape>>,\n   |                     ^^^^^^^^^ `Shape` is not dyn compatible\n   |\nnote: for a trait to be dyn compatible it needs to allow building a vtable\n      for more information, visit <https://doc.rust-lang.org/reference/items/traits.html#dyn-compatibility>\n  --> main.rs:3:26\n   |\n 1 | trait Shape {\n   |       ----- this trait is not dyn compatible...\n 2 |     fn area(&self) -> u32;\n 3 |     fn doubled(&self) -> Self;\n   |                          ^^^^ ...because method `doubled` references the `Self` type in its return type\n   = help: consider moving `doubled` to another trait\n   = help: only type `Square` implements `Shape`; consider using it directly instead."
+      }
+    },
+    "disp-compile-sized-opt-out": {
+      "hash": "d5fcd18832472939",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "4 16\n20"
+      }
+    },
+    "disp-fix-two-types-from-one-fn": {
+      "hash": "a3ebcc622b0a7872",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0308]: `if` and `else` have incompatible types\n  --> main.rs:27:9\n   |\n24 | /     if word == \"-\" {\n25 | |         Divider\n   | |         ------- expected because of this\n26 | |     } else {\n27 | |         Button { label: word.to_string() }\n   | |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Divider`, found `Button`\n28 | |     }\n   | |_____- `if` and `else` have incompatible types\n   |\nhelp: you could change the return type to be a boxed trait object\n   |\n23 - fn parse(word: &str) -> impl Draw {\n23 + fn parse(word: &str) -> Box<dyn Draw> {\n   |\nhelp: if you change the return type to expect trait objects, box the returned expressions\n   |\n25 ~         Box::new(Divider)\n26 |     } else {\n27 ~         Box::new(Button { label: word.to_string() })\n   |"
+      }
+    },
+    "disp-probe-dyn-by-value": {
+      "hash": "3095ae4eda3dd68e",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 15,
+        "relatedLines": [],
+        "rendered": "error[E0277]: the size for values of type `(dyn Draw + 'static)` cannot be known at compilation time\n  --> main.rs:15:15\n   |\n15 | fn show(item: dyn Draw) {\n   |               ^^^^^^^^ doesn't have a size known at compile-time\n   |\n   = help: the trait `Sized` is not implemented for `(dyn Draw + 'static)`\nhelp: you can use `impl Trait` as the argument type\n   |\n15 - fn show(item: dyn Draw) {\n15 + fn show(item: impl Draw) {\n   |\nhelp: function arguments must have a statically known size, borrowed types always have a known size\n   |\n15 | fn show(item: &dyn Draw) {\n   |               +"
+      }
+    },
+    "disp-trace-picked-at-run-time": {
+      "hash": "4332311a744f8e2a",
+      "facts": {
+        "kind": "trace",
+        "stdout": "woof\nmeow9 / purr\nwoof / woof woof\nmeow7 / purr"
+      }
+    },
+    "disp-trace-pointer-words": {
+      "hash": "203c1744b7cd8036",
+      "facts": {
+        "kind": "trace",
+        "stdout": "1\n2\n1\n2\n3\n[OK]"
+      }
+    },
     "doc-compile-docstring-position": {
       "hash": "9b07b9b205aa4f6e",
       "facts": {
@@ -1489,6 +1552,71 @@
       "facts": {
         "kind": "trace",
         "stdout": "drop one\nafter one\nafter two\ndrop three\nafter three\ndrop two"
+      }
+    },
+    "dyn-compile-concrete-method": {
+      "hash": "53494f349cbe270e",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0599",
+        "primaryLine": 28,
+        "relatedLines": [],
+        "rendered": "error[E0599]: no method named `click` found for reference `&Box<dyn Draw>` in the current scope\n  --> main.rs:28:31\n   |\n28 |         println!(\"{}\", widget.click());\n   |                               ^^^^^ method not found in `&Box<dyn Draw>`"
+      }
+    },
+    "dyn-compile-generic-screen": {
+      "hash": "890a7fd0a9fec446",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 41,
+        "relatedLines": [],
+        "rendered": "error[E0308]: mismatched types\n    --> main.rs:41:28\n     |\n  41 |     screen.components.push(Slider { value: 7 });\n     |                       ---- ^^^^^^^^^^^^^^^^^^^ expected `Button`, found `Slider`\n     |                       |\n     |                       arguments to this method are incorrect\n     |\nnote: method defined here\n    --> <rust-src>/library/alloc/src/vec/mod.rs:1003:12\n     |\n1003 |     pub fn push(&mut self, value: T) {\n     |            ^^^^"
+      }
+    },
+    "dyn-compile-string-not-draw": {
+      "hash": "4334befd54a2f3ad",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 31,
+        "relatedLines": [],
+        "rendered": "error[E0277]: the trait bound `String: Draw` is not satisfied\n  --> main.rs:31:13\n   |\n31 |             Box::new(String::from(\"Hi\")),\n   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Draw` is not implemented for `String`\n   |\nhelp: the trait `Draw` is implemented for `Button`\n  --> main.rs:9:1\n   |\n 9 | impl Draw for Button {\n   | ^^^^^^^^^^^^^^^^^^^^\n   = note: required for the cast from `Box<String>` to `Box<dyn Draw>`"
+      }
+    },
+    "dyn-fix-mixed-sinks": {
+      "hash": "0889c0e986470bb4",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0308]: mismatched types\n   --> main.rs:37:18\n    |\n 37 |         Box::new(Memory { lines: Vec::new() }),\n    |         -------- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Counter`, found `Memory`\n    |         |\n    |         arguments to this function are incorrect\n    |\nnote: associated function defined here\n   --> <rust-src>/library/alloc/src/boxed.rs:284:12\n    |\n284 |     pub fn new(x: T) -> Self {\n    |            ^^^"
+      }
+    },
+    "dyn-probe-mixed-vec": {
+      "hash": "d66984bd9fa98ce8",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 28,
+        "relatedLines": [],
+        "rendered": "error[E0308]: mismatched types\n   --> main.rs:28:18\n    |\n 28 |         Box::new(SelectBox { options: vec![String::from(\"yes\"), String::from(\"no\")] }),\n    |         -------- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Button`, found `SelectBox`\n    |         |\n    |         arguments to this function are incorrect\n    |\nnote: associated function defined here\n   --> <rust-src>/library/alloc/src/boxed.rs:284:12\n    |\n284 |     pub fn new(x: T) -> Self {\n    |            ^^^"
+      }
+    },
+    "dyn-trace-borrowed-shapes": {
+      "hash": "520bee84e56d6a1f",
+      "facts": {
+        "kind": "trace",
+        "stdout": "total 36\nlargest shape 16\nrect 4"
+      }
+    },
+    "dyn-trace-nested-panels": {
+      "hash": "d929cdef0cdeba51",
+      "facts": {
+        "kind": "trace",
+        "stdout": "[menu]\ndialog:\n  [help]\n  confirm:\n    [yes]\n    [no]\n[quit]"
       }
     },
     "enum-compile-arm-types": {
@@ -3324,6 +3452,106 @@
       "facts": {
         "kind": "trace",
         "stdout": "in block: false\nafter block: true\nafter statement: true\nlast use next: 11\nafter last use: false"
+      }
+    },
+    "olab-compare-report-exporters": {
+      "hash": "30774dd851c8c749",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "olab-compare-ticket-status": {
+      "hash": "52d7fec20b412202",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "olab-design-cached-total": {
+      "hash": "4c7cb85b32c252a9",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "olab-design-signed-transfer": {
+      "hash": "54a5a1c5354f67a4",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "olab-review-checkout-cart": {
+      "hash": "b2ff6c3ca75b5c51",
+      "facts": {
+        "kind": "review"
+      }
+    },
+    "oo-compile-contains-is-not-is-a": {
+      "hash": "e4c799dc78110588",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 20,
+        "relatedLines": [],
+        "rendered": "error[E0308]: mismatched types\n  --> main.rs:20:29\n   |\n20 |     println!(\"{}\", describe(&dog));\n   |                    -------- ^^^^ expected `&Animal`, found `&Dog`\n   |                    |\n   |                    arguments to this function are incorrect\n   |\n   = note: expected reference `&Animal`\n              found reference `&Dog`\nnote: function defined here\n  --> main.rs:10:4\n   |\n10 | fn describe(animal: &Animal) -> String {\n   |    ^^^^^^^^ ---------------"
+      }
+    },
+    "oo-compile-default-method-field": {
+      "hash": "6dff832218d9e9f2",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0609",
+        "primaryLine": 3,
+        "relatedLines": [
+          {
+            "line": 1,
+            "label": "type parameter 'Self' declared here"
+          }
+        ],
+        "rendered": "error[E0609]: no field `name` on type `&Self`\n --> main.rs:3:35\n  |\n1 | trait Named {\n  | ----------- type parameter 'Self' declared here\n2 |     fn greet(&self) -> String {\n3 |         format!(\"hello, {}\", self.name)\n  |                                   ^^^^ unknown field"
+      }
+    },
+    "oo-compile-private-field-literal": {
+      "hash": "bb73dafeb897db24",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0451",
+        "primaryLine": 31,
+        "relatedLines": [],
+        "rendered": "error[E0451]: field `balance` of struct `Account` is private\n  --> main.rs:31:53\n   |\n31 |     let lee = Account { owner: String::from(\"lee\"), balance: -100 };\n   |                                                     ^^^^^^^ private field"
+      }
+    },
+    "oo-fix-remove-keeps-average": {
+      "hash": "ae0876992817045e",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0616]: field `list` of struct `AveragedCollection` is private\n  --> main.rs:35:26\n   |\n35 |     let removed = scores.list.pop();\n   |                          ^^^^ private field"
+      }
+    },
+    "oo-probe-private-field": {
+      "hash": "da7f8492951d9b64",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0616",
+        "primaryLine": 32,
+        "relatedLines": [],
+        "rendered": "error[E0616]: field `list` of struct `AveragedCollection` is private\n  --> main.rs:32:12\n   |\n32 |     scores.list.push(90);\n   |            ^^^^ private field"
+      }
+    },
+    "oo-trace-default-methods": {
+      "hash": "e640af7a9baa6bb2",
+      "facts": {
+        "kind": "trace",
+        "stdout": "[ping] (no details)\n[outage] 42 min\n*** banner ***\n(no details)"
+      }
+    },
+    "oo-trace-stale-average": {
+      "hash": "dcced38383c86584",
+      "facts": {
+        "kind": "trace",
+        "stdout": "2 15\n3 15\n4 30"
       }
     },
     "option-compile-match-ref": {
@@ -5222,6 +5450,78 @@
         "stdout": "spawned\nslow\nfast\n56"
       }
     },
+    "state-cli-state-left-empty": {
+      "hash": "d41939564cd6a57c",
+      "facts": {
+        "kind": "cli",
+        "stdout": "first: pending\nsecond: draft\nnothing to review",
+        "stderr": "\nthread 'main' panicked at src/main.rs:50:29:\ncalled `Option::unwrap()` on a `None` value\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
+        "stderrKind": "panic",
+        "exit": 101
+      }
+    },
+    "state-compile-content-lifetime": {
+      "hash": "9a28d4548c91dcd2",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "primaryLine": 25,
+        "relatedLines": [
+          {
+            "line": 24,
+            "label": "let's call the lifetime of this reference `'1`"
+          },
+          {
+            "line": 24,
+            "label": "let's call the lifetime of this reference `'2`"
+          }
+        ],
+        "rendered": "error: lifetime may not live long enough\n  --> main.rs:25:9\n   |\n24 |     fn content(&self, post: &Post) -> &str {\n   |                -            - let's call the lifetime of this reference `'1`\n   |                |\n   |                let's call the lifetime of this reference `'2`\n25 |         &post.content\n   |         ^^^^^^^^^^^^^ method was supposed to return data with lifetime `'2` but it is returning data with lifetime `'1`\n   |\nhelp: consider introducing a named lifetime parameter and update trait if needed\n   |\n24 |     fn content<'a>(&self, post: &'a Post) -> &'a str {\n   |               ++++               ++           ++"
+      }
+    },
+    "state-compile-default-returns-self": {
+      "hash": "7e61e04a7701f2e2",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 3,
+        "relatedLines": [],
+        "rendered": "error[E0277]: the size for values of type `Self` cannot be known at compilation time\n --> main.rs:3:9\n  |\n3 |         self\n  |         ^^^^ doesn't have a size known at compile-time\n  |\n  = note: required for the cast from `Box<Self>` to `Box<(dyn State + 'static)>`\nhelp: consider further restricting `Self`\n  |\n2 |     fn request_review(self: Box<Self>) -> Box<dyn State> where Self: Sized {\n  |                                                          +++++++++++++++++"
+      }
+    },
+    "state-fix-add-reject": {
+      "hash": "0b83aec6a5358dd7",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0599]: no method named `reject` found for struct `Box<dyn State>` in the current scope\n  --> main.rs:33:37\n   |\n33 |             self.state = Some(state.reject());\n   |                                     ^^^^^^ method not found in `Box<dyn State>`"
+      }
+    },
+    "state-probe-move-out-of-self": {
+      "hash": "18631d82580590d3",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0507",
+        "primaryLine": 39,
+        "relatedLines": [],
+        "rendered": "error[E0507]: cannot move out of `self.state` which is behind a mutable reference\n  --> main.rs:39:22\n   |\n39 |         self.state = self.state.request_review();\n   |                      ^^^^^^^^^^ ---------------- `self.state` moved due to this method call\n   |                      |\n   |                      move occurs because `self.state` has type `Box<dyn State>`, which does not implement the `Copy` trait\n   |\nnote: `State::request_review` takes ownership of the receiver `self`, which moves `self.state`\n  --> main.rs:2:23\n   |\n 2 |     fn request_review(self: Box<Self>) -> Box<dyn State>;\n   |                       ^^^^\nhelp: you could `clone` the value and consume it, if the following trait bounds could be satisfied: `dyn State: Sized` and `dyn State: Clone`\n   |\n39 |         self.state = <Box<dyn State> as Clone>::clone(&self.state).request_review();\n   |                      ++++++++++++++++++++++++++++++++++          +"
+      }
+    },
+    "state-trace-post-lifecycle": {
+      "hash": "509d26ea5ab25724",
+      "facts": {
+        "kind": "trace",
+        "stdout": "1 []\n2 []\n3 [salad]\n4 [salad again]"
+      }
+    },
+    "state-trace-two-approvals": {
+      "hash": "83b8287c3f6d7cdb",
+      "facts": {
+        "kind": "trace",
+        "stdout": "draft\npending 0\npending 1\npending 1\npublished\npublished"
+      }
+    },
     "str-compile-for-string": {
       "hash": "d262e70a78b1ea77",
       "facts": {
@@ -5990,6 +6290,85 @@
       "facts": {
         "kind": "trace",
         "stdout": "$12.50\ntotal: $12.50 + $0.05\n$0.05 5"
+      }
+    },
+    "ty-compile-draft-used-after-review": {
+      "hash": "e5cb3f358990072d",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 44,
+        "relatedLines": [
+          {
+            "line": 43,
+            "label": "`draft` moved due to this method call"
+          },
+          {
+            "line": 40,
+            "label": "move occurs because `draft` has type `DraftPost`, which does not implement the `Copy` trait"
+          }
+        ],
+        "rendered": "error[E0382]: borrow of moved value: `draft`\n  --> main.rs:44:5\n   |\n40 |     let mut draft = Post::new();\n   |         --------- move occurs because `draft` has type `DraftPost`, which does not implement the `Copy` trait\n...\n43 |     let pending = draft.request_review();\n   |                         ---------------- `draft` moved due to this method call\n44 |     draft.add_text(\" and soup\");\n   |     ^^^^^ value borrowed here after move\n   |\nnote: `DraftPost::request_review` takes ownership of the receiver `self`, which moves `draft`\n  --> main.rs:28:23\n   |\n28 |     fn request_review(self) -> PendingReviewPost {\n   |                       ^^^^"
+      }
+    },
+    "ty-compile-match-misses-new-state": {
+      "hash": "27f5f93400391c04",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0004",
+        "primaryLine": 15,
+        "relatedLines": [],
+        "rendered": "error[E0004]: non-exhaustive patterns: `State::Archived` not covered\n  --> main.rs:15:15\n   |\n15 |         match self.state {\n   |               ^^^^^^^^^^ pattern `State::Archived` not covered\n   |\nnote: `State` defined here\n  --> main.rs:1:6\n   |\n 1 | enum State {\n   |      ^^^^^\n...\n 5 |     Archived,\n   |     -------- not covered\n   = note: the matched value is of type `State`\nhelp: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern or an explicit pattern as shown\n   |\n17 ~             State::Draft | State::PendingReview => \"\",\n18 ~             State::Archived => todo!(),\n   |"
+      }
+    },
+    "ty-compile-mixed-states-in-vec": {
+      "hash": "57c2765a3fb5289f",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 34,
+        "relatedLines": [],
+        "rendered": "error[E0308]: mismatched types\n  --> main.rs:34:29\n   |\n34 |     let queue = vec![first, second];\n   |                             ^^^^^^ expected `DraftPost`, found `PendingReviewPost`"
+      }
+    },
+    "ty-fix-enum-transition": {
+      "hash": "59a53991be6ef73d",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0507]: cannot move out of `self.state.text` as enum variant `Draft` which is behind a mutable reference\n  --> main.rs:17:28\n   |\n17 |         self.state = match self.state {\n   |                            ^^^^^^^^^^\n18 |             State::Draft { text } => State::PendingReview { text },\n   |                            ---- data moved here\n19 |             State::PendingReview { text } => State::Published { text },\n   |                                    ---- ...and here\n20 |             State::Published { text } => State::Published { text },\n   |                                ---- ...and here\n   |\n   = note: move occurs because these variables have types that don't implement the `Copy` trait\nhelp: consider borrowing here\n   |\n17 |         self.state = match &self.state {\n   |                            +"
+      }
+    },
+    "ty-probe-draft-has-no-content": {
+      "hash": "365e490293f61636",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0599",
+        "primaryLine": 42,
+        "relatedLines": [
+          {
+            "line": 5,
+            "label": "method `content` not found for this struct"
+          }
+        ],
+        "rendered": "error[E0599]: no method named `content` found for struct `DraftPost` in the current scope\n  --> main.rs:42:27\n   |\n 5 | struct DraftPost {\n   | ---------------- method `content` not found for this struct\n...\n42 |     println!(\"[{}]\", post.content());\n   |                           ^^^^^^^-- help: remove the arguments\n   |                           |\n   |                           field, not a method"
+      }
+    },
+    "ty-trace-approve-returns-result": {
+      "hash": "848564ef9c00b1e7",
+      "facts": {
+        "kind": "trace",
+        "stdout": "approvals 1\nrounds 2\n[salad and soup]"
+      }
+    },
+    "ty-trace-wildcard-hides-new-state": {
+      "hash": "b07392ede6f3aa05",
+      "facts": {
+        "kind": "trace",
+        "stdout": "[] edit:true\n[] edit:true\n[c] edit:false\n[] edit:true"
       }
     },
     "types-compile-index": {

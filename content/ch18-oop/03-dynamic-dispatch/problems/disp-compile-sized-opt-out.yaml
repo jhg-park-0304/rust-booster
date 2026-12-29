@@ -1,0 +1,129 @@
+id: disp-compile-sized-opt-out
+kind: compile
+title:
+  ko: "doubled에 where Self: Sized 붙이기"
+  en: "Putting where Self: Sized on doubled"
+prompt:
+  ko: |-
+    앞 문제의 `Shape`에서 `doubled`에 `where Self: Sized`만 붙였습니다. `main`은 `Square`에서 `doubled`를 부른 뒤, 두 도형을 `Vec<Box<dyn Shape>>`에 담아 넓이를 더합니다. 이 코드는 컴파일될까요? 된다면 출력을 쓰세요.
+  en: |-
+    This is the `Shape` of the previous problem with only `where Self: Sized` added to `doubled`. `main` calls `doubled` on a `Square`, then puts the two shapes in a `Vec<Box<dyn Shape>>` and adds up their areas. Does this code compile? If it does, write the output.
+code: |
+  trait Shape {
+      fn area(&self) -> u32;
+
+      fn doubled(&self) -> Self
+      where
+          Self: Sized;
+  }
+
+  struct Square {
+      side: u32,
+  }
+
+  impl Shape for Square {
+      fn area(&self) -> u32 {
+          self.side * self.side
+      }
+
+      fn doubled(&self) -> Self {
+          Square { side: self.side * 2 }
+      }
+  }
+
+  fn total(shapes: &[Box<dyn Shape>]) -> u32 {
+      shapes.iter().map(|shape| shape.area()).sum()
+  }
+
+  fn main() {
+      let small = Square { side: 2 };
+      let big = small.doubled();
+      println!("{} {}", small.area(), big.area());
+
+      let shapes: Vec<Box<dyn Shape>> = vec![Box::new(small), Box::new(big)];
+      println!("{}", total(&shapes));
+  }
+expect:
+  compiles: true
+  stdout: |
+    4 16
+    20
+explain:
+  ko: |-
+    컴파일됩니다.
+
+    ```text
+    4 16
+    20
+    ```
+
+    `where Self: Sized`는 "이 method는 크기를 아는 타입에서만 쓴다"는 뜻입니다. `dyn Shape`는 크기를 모르는 타입이므로, 이 한 줄이 **`doubled`를 trait object의 method 목록에서 뺍니다.** vtable에 넣을 필요가 없어지고, 남은 `area`만으로 표를 만들 수 있으므로 `Shape`는 `dyn`으로 쓸 수 있는 trait이 됩니다.
+
+    | 줄 | 호출 | 값의 타입 | 결과 |
+    |---|---|---|---|
+    | 29 | `small.doubled()` | `Square` | 된다. `Square`는 크기를 아는 타입이다. `side`가 `4`인 `Square`가 돌아온다 |
+    | 30 | `small.area()`, `big.area()` | `Square` | `4`, `16` |
+    | 32 | `Box::new(small)`, `Box::new(big)` | `Box<dyn Shape>`로 바뀐다 | 된다 |
+    | 24 | `shape.area()` | `dyn Shape` | 된다. `4 + 16 = 20` |
+
+    `doubled`는 타입이 `Square`로 알려진 곳에서는 여전히 부를 수 있습니다. 부를 수 없는 곳은 trait object뿐입니다. 32번 줄 바로 뒤에 `let bigger = shapes[0].doubled();`를 넣으면 이런 에러가 납니다.
+
+    ```text
+    error: the `doubled` method cannot be invoked on a trait object
+      --> src/main.rs:33:28
+       |
+     6 |         Self: Sized;
+       |               ----- this has a `Sized` requirement
+    ...
+    33 |     let bigger = shapes[0].doubled();
+       |                            ^^^^^^^
+    ```
+
+    표준 라이브러리가 이 방법을 많이 씁니다. `Iterator`에는 `map`, `filter`, `collect`처럼 generic이거나 `Self`를 값으로 받는 method가 수십 개 있지만 모두 `where Self: Sized`가 붙어 있습니다. 그래서 `Box<dyn Iterator<Item = u32>>`를 만들 수 있고, trait object에서 꼭 필요한 `next`는 표에 들어 있습니다.
+
+    | `doubled`의 선언 | `dyn Shape` | trait object에서 `doubled` |
+    |---|---|---|
+    | `fn doubled(&self) -> Self;` | `E0038` | |
+    | `fn doubled(&self) -> Self where Self: Sized;` | 된다 | 부를 수 없다 |
+    | `fn doubled(&self) -> Box<dyn Shape>;` | 된다 | 부를 수 있다. 호출마다 heap 할당 |
+
+    둘째와 셋째 가운데 무엇이 맞는지는 "섞여 있는 도형들을 두 배로 만들 일이 있는가"가 정합니다. 있다면 셋째, 없다면 둘째가 더 가볍습니다.
+  en: |-
+    It compiles.
+
+    ```text
+    4 16
+    20
+    ```
+
+    `where Self: Sized` means "this method is used only on types of known size". `dyn Shape` is a type of unknown size, so this one line **takes `doubled` off the list of methods of the trait object.** It no longer has to go in the vtable, and the table can be built from the remaining `area` alone, so `Shape` becomes a trait that can be used as `dyn`.
+
+    | Line | Call | Type of the value | Result |
+    |---|---|---|---|
+    | 29 | `small.doubled()` | `Square` | works. `Square` is a type of known size. A `Square` with `side` `4` comes back |
+    | 30 | `small.area()`, `big.area()` | `Square` | `4`, `16` |
+    | 32 | `Box::new(small)`, `Box::new(big)` | become `Box<dyn Shape>` | works |
+    | 24 | `shape.area()` | `dyn Shape` | works. `4 + 16 = 20` |
+
+    `doubled` can still be called where the type is known to be `Square`. The only place it cannot be called is a trait object. Putting `let bigger = shapes[0].doubled();` right after line 32 gives this error.
+
+    ```text
+    error: the `doubled` method cannot be invoked on a trait object
+      --> src/main.rs:33:28
+       |
+     6 |         Self: Sized;
+       |               ----- this has a `Sized` requirement
+    ...
+    33 |     let bigger = shapes[0].doubled();
+       |                            ^^^^^^^
+    ```
+
+    The standard library uses this a great deal. `Iterator` has dozens of methods such as `map`, `filter` and `collect` that are generic or take `Self` by value, and all of them carry `where Self: Sized`. That is why a `Box<dyn Iterator<Item = u32>>` can be made, and `next`, the one a trait object must have, is in the table.
+
+    | Declaration of `doubled` | `dyn Shape` | `doubled` on a trait object |
+    |---|---|---|
+    | `fn doubled(&self) -> Self;` | `E0038` | |
+    | `fn doubled(&self) -> Self where Self: Sized;` | works | cannot be called |
+    | `fn doubled(&self) -> Box<dyn Shape>;` | works | can be called. A heap allocation per call |
+
+    Which of the second and third is right is decided by "is there ever a need to double a mix of shapes?" If there is, the third, and if not, the second is lighter.

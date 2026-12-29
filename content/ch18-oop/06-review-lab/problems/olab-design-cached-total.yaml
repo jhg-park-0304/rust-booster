@@ -1,0 +1,220 @@
+id: olab-design-cached-total
+kind: design
+title:
+  ko: 합계를 계산해 두는 Playlist의 field를 어디까지 열 것인가
+  en: How far to open the fields of a Playlist that keeps a precomputed total
+prompt:
+  ko: |-
+    음악 앱의 library crate에 `Playlist`를 만듭니다. `Track`은 `pub struct Track { pub title: String, pub seconds: u32 }`입니다. 요구사항은 다음과 같습니다.
+
+    - `total_seconds()`는 playlist 목록 화면을 그릴 때마다, playlist마다 불린다. playlist 하나에 곡이 수만 개 있을 수 있고, **측정해 보니 매번 합을 구하는 것이 화면을 느리게 하는 원인이었다.** 합은 계산해 둔다.
+    - **`total_seconds()`는 언제나 담긴 곡들의 길이의 합과 같아야 한다.**
+    - 쓰는 쪽(다른 crate)은 곡을 더하고, 빼고, 곡 목록을 읽을 수 있어야 한다.
+
+    `Playlist`의 모양으로 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    A `Playlist` is being made in the library crate of a music app. `Track` is `pub struct Track { pub title: String, pub seconds: u32 }`. The requirements are:
+
+    - `total_seconds()` is called for every playlist each time the screen listing the playlists is drawn. One playlist can hold tens of thousands of tracks, and **measurement showed that summing every time was what made the screen slow.** The sum is kept precomputed.
+    - **`total_seconds()` must always equal the sum of the lengths of the tracks in the playlist.**
+    - Callers (other crates) must be able to add tracks, remove them, and read the list of tracks.
+
+    Pick the right shape for `Playlist`, and say why.
+options:
+  - id: A
+    title:
+      ko: "field를 모두 `pub`으로 둔다. 쓰는 쪽이 `tracks`와 `total_seconds`를 직접 다룬다"
+      en: "All fields are `pub`. Callers handle `tracks` and `total_seconds` directly"
+    code: |
+      pub struct Playlist {
+          pub tracks: Vec<Track>,
+          pub total_seconds: u32,
+      }
+  - id: B
+    title:
+      ko: "field는 private. `add`와 `remove`가 합을 함께 고치고, 곡 목록은 `&[Track]`으로 읽는다"
+      en: "Fields are private. `add` and `remove` adjust the sum together, and the tracks are read as a `&[Track]`"
+    code: |
+      pub struct Playlist {
+          tracks: Vec<Track>,
+          total_seconds: u32,
+      }
+
+      impl Playlist {
+          pub fn add(&mut self, track: Track) {
+              self.total_seconds += track.seconds;
+              self.tracks.push(track);
+          }
+
+          pub fn remove(&mut self, index: usize) -> Option<Track> {
+              if index >= self.tracks.len() {
+                  return None;
+              }
+              let track = self.tracks.remove(index);
+              self.total_seconds -= track.seconds;
+              Some(track)
+          }
+
+          pub fn tracks(&self) -> &[Track] {
+              &self.tracks
+          }
+
+          pub fn total_seconds(&self) -> u32 {
+              self.total_seconds
+          }
+      }
+  - id: C
+    title:
+      ko: "field는 private. `tracks_mut()`이 `&mut Vec<Track>`을 내주고, 바꾼 뒤에 `refresh()`를 부르게 한다"
+      en: "Fields are private. `tracks_mut()` hands out a `&mut Vec<Track>`, and `refresh()` is to be called after changes"
+    code: |
+      pub struct Playlist {
+          tracks: Vec<Track>,
+          total_seconds: u32,
+      }
+
+      impl Playlist {
+          pub fn tracks_mut(&mut self) -> &mut Vec<Track> {
+              &mut self.tracks
+          }
+
+          /// Call after changing the tracks.
+          pub fn refresh(&mut self) {
+              self.total_seconds = self.tracks.iter().map(|track| track.seconds).sum();
+          }
+
+          pub fn total_seconds(&self) -> u32 {
+              self.total_seconds
+          }
+      }
+  - id: D
+    title:
+      ko: "합을 저장하지 않는다. `total_seconds()`가 부를 때마다 계산한다"
+      en: "The sum is not stored. `total_seconds()` computes it on every call"
+    code: |
+      pub struct Playlist {
+          tracks: Vec<Track>,
+      }
+
+      impl Playlist {
+          pub fn add(&mut self, track: Track) {
+              self.tracks.push(track);
+          }
+
+          pub fn tracks(&self) -> &[Track] {
+              &self.tracks
+          }
+
+          pub fn total_seconds(&self) -> u32 {
+              self.tracks.iter().map(|track| track.seconds).sum()
+          }
+      }
+best: B
+rubric:
+  - id: every-change-goes-through-a-method
+    point:
+      ko: |-
+        B에서 `tracks`를 바꿀 수 있는 코드는 `add`와 `remove`뿐이고, 둘 다 같은 자리에서 `total_seconds`를 고친다. field가 private이라 다른 crate는 두 field 가운데 어느 것도 직접 바꿀 수 없다(`E0616`). "합이 언제나 곡들과 같다"를 확인하려면 이 `impl` 하나만 읽으면 된다.
+      en: |-
+        In B the only code that can change `tracks` is `add` and `remove`, and both adjust `total_seconds` on the spot. The fields are private, so another crate cannot change either of them directly (`E0616`). Checking "the sum always equals the tracks" takes reading this one `impl` and nothing else.
+  - id: pub-fields-leave-the-rule-to-callers
+    point:
+      ko: |-
+        A는 두 field를 따로 바꿀 수 있게 열어 둔다. `playlist.tracks.push(track)`만 하고 `total_seconds`를 고치지 않아도 컴파일된다. 규칙을 지키는 일이 `Playlist`를 쓰는 모든 코드의 몫이 되고, 한 곳만 잊어도 깨진다. 18.1의 `AveragedCollection`이 field를 private으로 둔 이유다.
+      en: |-
+        A leaves the two fields open to be changed separately. A `playlist.tracks.push(track)` with no change to `total_seconds` compiles. Keeping the rule becomes the job of every piece of code that uses `Playlist`, and one place forgetting breaks it. This is why the `AveragedCollection` of 18.1 keeps its fields private.
+  - id: a-mutable-reference-is-an-open-field
+    point:
+      ko: |-
+        C는 field를 private으로 두었지만 `tracks_mut()`이 `&mut Vec<Track>`을 내준다. 그것을 받은 쪽은 `push`, `clear`, 곡의 `seconds` 바꾸기를 모두 할 수 있고, 그 뒤에 `refresh()`를 부를지는 문서의 부탁일 뿐이다. 내부에 대한 `&mut`를 돌려주는 method는 `pub` field와 같다. private이라는 표시만 남고 보호는 없다.
+      en: |-
+        C keeps the fields private, but `tracks_mut()` hands out a `&mut Vec<Track>`. Whoever receives it can `push`, `clear` and change the `seconds` of a track, and whether `refresh()` is called afterwards is only a request in the documentation. A method that returns a `&mut` to the inside is the same as a `pub` field. The private label stays and the protection is gone.
+  - id: recomputing-breaks-the-measured-requirement
+    point:
+      ko: |-
+        D는 합을 저장하지 않으므로 틀어질 것이 없다. 두 번째 요구사항은 구조만으로 지켜진다. 하지만 `total_seconds()`가 부를 때마다 곡 전체를 돈다. 첫 요구사항이 바로 그것이 느려서 합을 계산해 두기로 했다는 것이다. D는 정확하지만 이 요구사항에는 맞지 않는다.
+      en: |-
+        D stores no sum, so there is nothing to go out of step. The second requirement holds by structure alone. But `total_seconds()` walks every track on every call. The first requirement says exactly that this was slow, and that the sum is therefore kept precomputed. D is correct and does not fit these requirements.
+  - id: a-shared-slice-cannot-change-anything
+    core: false
+    point:
+      ko: |-
+        B의 `tracks()`는 `&[Track]`을 돌려준다. `Track`의 field가 `pub`이어도 `&`를 통해서는 `seconds`를 바꿀 수 없고(`E0594`), slice에는 `push`가 없다(`E0599`). 읽기는 모두 열고 쓰기는 모두 닫은 통로다. `&Vec<Track>`이 아니라 slice를 돌려주면 안에서 `Vec`을 쓴다는 사실도 드러나지 않는다.
+      en: |-
+        The `tracks()` of B returns a `&[Track]`. Even though the fields of `Track` are `pub`, `seconds` cannot be changed through a `&` (`E0594`), and a slice has no `push` (`E0599`). It is a way in that opens all reading and closes all writing. Returning a slice and not a `&Vec<Track>` also keeps hidden that a `Vec` is used inside.
+  - id: no-cache-is-the-default
+    core: false
+    point:
+      ko: |-
+        "느리다고 측정되었다"가 없었다면 D가 답이다. 계산해 둔 값은 지켜야 할 관계를 하나 더 만든다. 측정 없이 미리 저장해 두는 것은 버그가 생길 자리만 늘린다.
+      en: |-
+        Without "it was measured to be slow", D would be the answer. A precomputed value creates one more relation to keep. Storing ahead without measuring only adds a place for bugs.
+explain:
+  ko: |-
+    **B가 맞습니다.**
+
+    네 모양을 각각 만들어 써 본 결과입니다.
+
+    | | 합이 틀어질 수 있는가 | `total_seconds()`의 비용 |
+    |---|---|---|
+    | A `pub` field | 있다. `tracks.push(..)`만 하면 합은 그대로다 | 저장된 값 |
+    | B private field와 method | 없다 | 저장된 값 |
+    | C `tracks_mut()`과 `refresh()` | 있다. `refresh()`를 부르기 전까지 옛 값이다 | 저장된 값 |
+    | D 저장하지 않는다 | 없다 | 부를 때마다 곡 전체 |
+
+    요구사항 둘이 각각 선택지 둘을 지웁니다. "계산해 둔다"가 D를, "언제나 같아야 한다"가 A와 C를 지웁니다.
+
+    **이 문제의 핵심은 C입니다.** A가 틀린 것은 쉽게 보입니다. C는 field에 `pub`이 없어서 encapsulation을 한 것처럼 보입니다. 하지만 `&mut Vec<Track>`을 받은 쪽은 `Vec`에 할 수 있는 모든 일을 할 수 있습니다.
+
+    ```rust
+    playlist.tracks_mut().push(track);     // total_seconds()는 아직 옛 값
+    playlist.tracks_mut()[0].seconds = 999;
+    ```
+
+    C로 실제 해 보면 곡을 넣은 직후 `total_seconds()`는 `0`을 돌려주고, `refresh()`를 부른 뒤에야 맞는 값이 됩니다. "바꾼 뒤에 `refresh()`를 부르세요"는 주석이고, 컴파일러는 주석을 확인하지 않습니다. **encapsulation을 볼 때는 field의 `pub`만이 아니라 method가 무엇을 돌려주는지를 봅니다.** `&mut`로 내부를 내주면 그 field는 열린 것입니다.
+
+    B에서 같은 일을 하려고 하면 컴파일러가 막습니다.
+
+    | 다른 crate에서 쓴 코드 | 결과 |
+    |---|---|
+    | `playlist.tracks().push(track)` | `E0599`. `&[Track]`에는 `push`가 없다 |
+    | `playlist.tracks()[0].seconds = 999` | `E0594`. `&`를 통해서는 바꿀 수 없다 |
+    | `playlist.total_seconds = 5` | `E0616`. private field다 |
+
+    세 줄이 모두 막히므로 "합이 맞는가"를 확인할 곳은 `add`와 `remove` 두 method뿐입니다. 18.1이 말한 encapsulation의 값이 이것입니다. 쓰는 쪽 코드가 얼마나 많든 확인할 곳의 수는 늘지 않습니다.
+
+    B가 치르는 값도 있습니다. 쓰는 쪽이 하고 싶은 일마다 method가 필요합니다. 곡의 순서를 바꾸거나 여러 곡을 한 번에 넣으려면 `Playlist`에 method를 더해야 합니다. 그 불편이 곧 보호입니다. 새 method는 합을 고치는 코드와 함께 이 `impl` 안에 쓰이기 때문입니다.
+  en: |-
+    **B is right.**
+
+    These are the results of making and using each of the four shapes.
+
+    | | Can the sum go out of step | Cost of `total_seconds()` |
+    |---|---|---|
+    | A `pub` fields | yes. After just `tracks.push(..)` the sum is unchanged | a stored value |
+    | B private fields and methods | no | a stored value |
+    | C `tracks_mut()` and `refresh()` | yes. It is the old value until `refresh()` is called | a stored value |
+    | D nothing stored | no | every track, on every call |
+
+    Each of two requirements removes two options. "Kept precomputed" removes D, and "must always equal" removes A and C.
+
+    **The heart of this problem is C.** That A is wrong is easy to see. C has no `pub` on its fields, so it looks as if encapsulation was done. But whoever receives a `&mut Vec<Track>` can do everything that can be done to a `Vec`.
+
+    ```rust
+    playlist.tracks_mut().push(track);     // total_seconds() is still the old value
+    playlist.tracks_mut()[0].seconds = 999;
+    ```
+
+    Tried for real with C, `total_seconds()` returns `0` right after a track is put in, and becomes right only after `refresh()` is called. "Call `refresh()` after changes" is a comment, and the compiler does not check comments. **When looking at encapsulation, look not only at the `pub` on fields but at what the methods return.** Hand out the inside through a `&mut`, and that field is open.
+
+    Trying the same in B is stopped by the compiler.
+
+    | Code written in another crate | Result |
+    |---|---|
+    | `playlist.tracks().push(track)` | `E0599`. A `&[Track]` has no `push` |
+    | `playlist.tracks()[0].seconds = 999` | `E0594`. Nothing can be changed through a `&` |
+    | `playlist.total_seconds = 5` | `E0616`. A private field |
+
+    All three lines are stopped, so the only places to check "is the sum right?" are the two methods `add` and `remove`. This is the value of encapsulation that 18.1 talks about: however much calling code there is, the number of places to check does not grow.
+
+    B has a price too. Every thing a caller wants to do needs a method. Reordering tracks, or putting in several at once, means adding a method to `Playlist`. That inconvenience is the protection: the new method is written inside this `impl`, together with the code that adjusts the sum.

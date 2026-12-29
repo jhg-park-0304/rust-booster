@@ -1,0 +1,238 @@
+id: ty-fix-enum-transition
+kind: fix
+title:
+  ko: 글을 들고 있는 enum의 상태 바꾸기
+  en: Changing the state of an enum that holds the text
+prompt:
+  ko: |-
+    이번 enum은 variant마다 글(`text`)을 갖고 있습니다. `advance`는 상태를 한 단계 앞으로 보냅니다. 초안은 리뷰 대기로, 리뷰 대기는 게시로 가고, 게시된 글은 그대로입니다. 지금은 컴파일되지 않습니다. 컴파일되고 아래 출력이 나오게 고치세요.
+
+    - `advance`만 고칩니다. `State`, `Post`의 field, `content`, `main`은 그대로 둡니다.
+    - 글은 **옮겨야** 합니다. 복사하지 않습니다.
+  en: |-
+    This enum holds the text (`text`) in every variant. `advance` moves the state one step forward: a draft becomes pending review, pending review becomes published, and a published post stays as it is. Right now it does not compile. Fix it so that it compiles and prints the output below.
+
+    - Change only `advance`. Leave `State`, the field of `Post`, `content` and `main` as they are.
+    - The text has to be **moved**, not copied.
+code: |
+  enum State {
+      Draft { text: String },
+      PendingReview { text: String },
+      Published { text: String },
+  }
+
+  struct Post {
+      state: State,
+  }
+
+  impl Post {
+      fn new(text: &str) -> Post {
+          Post { state: State::Draft { text: String::from(text) } }
+      }
+
+      fn advance(&mut self) {
+          self.state = match self.state {
+              State::Draft { text } => State::PendingReview { text },
+              State::PendingReview { text } => State::Published { text },
+              State::Published { text } => State::Published { text },
+          };
+      }
+
+      fn content(&self) -> &str {
+          match &self.state {
+              State::Published { text } => text,
+              State::Draft { .. } | State::PendingReview { .. } => "",
+          }
+      }
+  }
+
+  fn main() {
+      let mut post = Post::new("salad");
+      println!("0 [{}]", post.content());
+
+      post.advance();
+      println!("1 [{}]", post.content());
+
+      post.advance();
+      println!("2 [{}]", post.content());
+
+      post.advance();
+      println!("3 [{}]", post.content());
+  }
+starter:
+  error: E0507
+expect:
+  stdout: |
+    0 []
+    1 []
+    2 [salad]
+    3 [salad]
+solution: |
+  enum State {
+      Draft { text: String },
+      PendingReview { text: String },
+      Published { text: String },
+  }
+
+  struct Post {
+      state: State,
+  }
+
+  impl Post {
+      fn new(text: &str) -> Post {
+          Post { state: State::Draft { text: String::from(text) } }
+      }
+
+      fn advance(&mut self) {
+          let old = std::mem::replace(&mut self.state, State::Draft { text: String::new() });
+          self.state = match old {
+              State::Draft { text } => State::PendingReview { text },
+              State::PendingReview { text } => State::Published { text },
+              State::Published { text } => State::Published { text },
+          };
+      }
+
+      fn content(&self) -> &str {
+          match &self.state {
+              State::Published { text } => text,
+              State::Draft { .. } | State::PendingReview { .. } => "",
+          }
+      }
+  }
+
+  fn main() {
+      let mut post = Post::new("salad");
+      println!("0 [{}]", post.content());
+
+      post.advance();
+      println!("1 [{}]", post.content());
+
+      post.advance();
+      println!("2 [{}]", post.content());
+
+      post.advance();
+      println!("3 [{}]", post.content());
+  }
+require:
+  - pattern: 'state\s*:\s*State\s*,'
+    message:
+      ko: "`Post`의 field는 `state: State` 그대로 둡니다. `Option`으로 감싸지 않고 풀어 보세요."
+      en: "Keep the field of `Post` as `state: State`. Try it without wrapping it in an `Option`."
+  - pattern: 'fn\s+advance\s*\(\s*&mut\s+self\s*\)'
+    message:
+      ko: "`advance`는 `&mut self`를 받는 그대로 둡니다."
+      en: "Keep `advance` taking `&mut self`."
+forbid:
+  - pattern: '\.clone\(\)|\.to_owned\(\)|\.to_string\(\)'
+    message:
+      ko: "글을 복사하지 않습니다. `std::mem::replace`나 `std::mem::take`로 옮기세요."
+      en: "Do not copy the text. Move it with `std::mem::replace` or `std::mem::take`."
+explain:
+  ko: |-
+    처음 코드는 17번 줄에서 `E0507`입니다.
+
+    ```text
+    error[E0507]: cannot move out of `self.state.text` as enum variant `Draft` which is behind a mutable reference
+      --> src/main.rs:17:28
+       |
+    17 |         self.state = match self.state {
+       |                            ^^^^^^^^^^
+    18 |             State::Draft { text } => State::PendingReview { text },
+       |                            ---- data moved here
+    19 |             State::PendingReview { text } => State::Published { text },
+       |                                    ---- ...and here
+    20 |             State::Published { text } => State::Published { text },
+       |                                ---- ...and here
+    ```
+
+    앞 단원의 `Box<dyn State>`에서 만난 것과 같은 에러입니다. `match self.state`의 arm이 `text`를 **옮겨 꺼냅니다.** 그 순간부터 새 값을 넣을 때까지 `self.state`에는 글이 빠진 variant가 남습니다. `self`는 `&mut`로 빌린 것이므로 그런 순간이 있어서는 안 됩니다.
+
+    그때는 field를 `Option`에 넣고 `take()`를 썼습니다. 여기서는 field를 바꾸지 않고, 같은 일을 하는 표준 함수를 씁니다. **꺼내는 동시에 다른 값을 넣어 두면 비는 순간이 없습니다.**
+
+    ```rust
+    fn advance(&mut self) {
+        let old = std::mem::replace(&mut self.state, State::Draft { text: String::new() });
+        self.state = match old {
+            State::Draft { text } => State::PendingReview { text },
+            State::PendingReview { text } => State::Published { text },
+            State::Published { text } => State::Published { text },
+        };
+    }
+    ```
+
+    | 단계 | `self.state` | `old` |
+    |---|---|---|
+    | 시작 | `Draft { "salad" }` | |
+    | `replace` 뒤 | `Draft { "" }` (임시 값) | `Draft { "salad" }` |
+    | `match old` 뒤 | `PendingReview { "salad" }` | 옮겨졌다 |
+
+    `old`는 빌린 것이 아니라 가진 값이므로 `match old`에서 `text`를 얼마든지 옮길 수 있습니다. 임시 값의 `String::new()`는 heap을 할당하지 않으므로 비용은 거의 없습니다. `Option::take()`는 이 `replace`에 `None`을 넣은 것입니다.
+
+    같은 생각의 다른 모양도 통과합니다.
+
+    | 방법 | 코드 | 임시 값 |
+    |---|---|---|
+    | `match &mut`와 `take` | `match &mut self.state { State::Draft { text } => State::PendingReview { text: std::mem::take(text) }, ... }`의 결과를 `self.state`에 넣는다 | 상태는 그대로 두고 `String`만 빈 것으로 바뀐다 |
+    | `Default`와 `take` | `State`에 `#[derive(Default)]`와 `#[default]` variant를 두고 `match std::mem::take(&mut self.state)` | default variant |
+
+    둘째 방법은 `State`를 바꿔야 해서 이 문제의 조건에는 맞지 않지만 실제 코드에서 흔합니다.
+
+    **rustc의 help를 따라가면 안 되는 이유.** help는 `match &self.state`를 권합니다. 그러면 `text`가 `&String`이 되어 `E0308` 셋이 나오고, 다음 help는 `text.to_string()`을 권합니다. 그대로 하면 컴파일되고 출력도 같습니다. 하지만 전이할 때마다 글 전체를 복사하고 옛 글을 버립니다. 글이 길수록 비용이 커지고, 무엇보다 "상태가 바뀔 때 글이 옮겨 간다"는 원래의 뜻이 "글을 하나 더 만든다"로 바뀝니다. rustc의 help는 컴파일되는 가장 가까운 길을 알려 줄 뿐, 그 길이 의도에 맞는지는 판단하지 않습니다.
+
+    **임시 값은 실제 상태입니다.** `replace`와 다시 넣는 줄 사이에서 panic이 나면 `Post`는 빈 초안으로 남습니다. 앞 단원의 `None`과 달리 그 뒤의 호출이 panic하지 않고, 글이 사라진 초안처럼 조용히 동작합니다. 두 줄 사이에 실패할 수 있는 코드를 두지 않는 것이 이 모양의 규칙입니다.
+
+    데이터를 variant 밖에 두면(`struct Post { state: State, text: String }`, `State`는 `Copy`인 단순 enum) 이 문제 자체가 없습니다. variant마다 가진 데이터가 같다면 그쪽이 더 단순합니다. variant 안에 데이터를 두는 것은 `PendingReview { approvals: u32 }`처럼 **상태마다 가진 것이 다를 때** 값을 합니다.
+  en: |-
+    The starting code fails with `E0507` on line 17.
+
+    ```text
+    error[E0507]: cannot move out of `self.state.text` as enum variant `Draft` which is behind a mutable reference
+      --> src/main.rs:17:28
+       |
+    17 |         self.state = match self.state {
+       |                            ^^^^^^^^^^
+    18 |             State::Draft { text } => State::PendingReview { text },
+       |                            ---- data moved here
+    19 |             State::PendingReview { text } => State::Published { text },
+       |                                    ---- ...and here
+    20 |             State::Published { text } => State::Published { text },
+       |                                ---- ...and here
+    ```
+
+    It is the same error met with `Box<dyn State>` in the previous lesson. The arms of `match self.state` **move `text` out.** From that moment until the new value goes in, `self.state` is left as a variant with its text missing. `self` is borrowed through `&mut`, so such a moment must not exist.
+
+    There the field was put in an `Option` and `take()` was used. Here the field stays, and a standard function that does the same job is used. **Put another value in at the same time as taking the old one out, and there is no empty moment.**
+
+    ```rust
+    fn advance(&mut self) {
+        let old = std::mem::replace(&mut self.state, State::Draft { text: String::new() });
+        self.state = match old {
+            State::Draft { text } => State::PendingReview { text },
+            State::PendingReview { text } => State::Published { text },
+            State::Published { text } => State::Published { text },
+        };
+    }
+    ```
+
+    | Step | `self.state` | `old` |
+    |---|---|---|
+    | start | `Draft { "salad" }` | |
+    | after `replace` | `Draft { "" }` (a placeholder) | `Draft { "salad" }` |
+    | after `match old` | `PendingReview { "salad" }` | moved |
+
+    `old` is not borrowed but owned, so `match old` may move `text` freely. The `String::new()` of the placeholder does not allocate on the heap, so the cost is close to nothing. `Option::take()` is this `replace` with `None` put in.
+
+    Other shapes of the same idea pass too.
+
+    | Way | Code | Placeholder |
+    |---|---|---|
+    | `match &mut` and `take` | put the result of `match &mut self.state { State::Draft { text } => State::PendingReview { text: std::mem::take(text) }, ... }` into `self.state` | the state stays and only the `String` becomes an empty one |
+    | `Default` and `take` | give `State` a `#[derive(Default)]` and a `#[default]` variant, then `match std::mem::take(&mut self.state)` | the default variant |
+
+    The second one has to change `State`, so it does not meet the conditions of this problem, but it is common in real code.
+
+    **Why rustc's help should not be followed here.** The help recommends `match &self.state`. Then `text` becomes a `&String`, three `E0308`s appear, and the next help recommends `text.to_string()`. Do that and it compiles, with the same output. But every transition copies the whole text and throws the old one away. The longer the text, the higher the cost, and above all the original meaning, "the text moves along when the state changes", turns into "one more text is made". rustc's help shows the nearest road that compiles; it does not judge whether that road fits the intent.
+
+    **The placeholder is a real state.** If a panic comes between the `replace` and the line that puts the state back, the `Post` is left as an empty draft. Unlike the `None` of the previous lesson, later calls do not panic; it quietly behaves like a draft whose text is gone. The rule of this shape is to put no code that can fail between those two lines.
+
+    Keeping the data outside the variants (`struct Post { state: State, text: String }`, with `State` a plain `Copy` enum) removes this problem altogether. When every variant carries the same data, that is the simpler form. Data inside variants earns its keep **when the states carry different things**, as in `PendingReview { approvals: u32 }`.

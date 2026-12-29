@@ -1,0 +1,102 @@
+id: oo-trace-stale-average
+kind: trace
+title:
+  ko: list만 바뀐 뒤의 평균
+  en: The average after only the list changed
+prompt:
+  ko: |-
+    이번에는 `AveragedCollection`과 `main`이 같은 module에 있어서 `main`이 field를 직접 읽고 쓸 수 있습니다. 각 줄은 `list`의 길이와 `average`를 출력합니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    This time `AveragedCollection` and `main` are in the same module, so `main` can read and write the fields directly. Each line prints the length of `list` and `average`. Write this program's output.
+code: |
+  struct AveragedCollection {
+      list: Vec<i32>,
+      average: f64,
+  }
+
+  impl AveragedCollection {
+      fn add(&mut self, value: i32) {
+          self.list.push(value);
+          self.update_average();
+      }
+
+      fn update_average(&mut self) {
+          let total: i32 = self.list.iter().sum();
+          self.average = total as f64 / self.list.len() as f64;
+      }
+  }
+
+  fn main() {
+      let mut scores = AveragedCollection { list: Vec::new(), average: 0.0 };
+      scores.add(10);
+      scores.add(20);
+      println!("{} {}", scores.list.len(), scores.average);
+
+      scores.list.push(90);
+      println!("{} {}", scores.list.len(), scores.average);
+
+      scores.add(0);
+      println!("{} {}", scores.list.len(), scores.average);
+  }
+expect:
+  stdout: |
+    2 15
+    3 15
+    4 30
+explain:
+  ko: |-
+    ```text
+    2 15
+    3 15
+    4 30
+    ```
+
+    | 줄 | 일어나는 일 | `list` | `average` |
+    |---|---|---|---|
+    | 20, 21 | `add`가 값을 넣고 평균을 다시 계산한다 | `[10, 20]` | `15` |
+    | 24 | `list`에 직접 넣는다. `update_average`는 불리지 않는다 | `[10, 20, 90]` | `15` |
+    | 27 | `add(0)`이 값을 넣고 **list 전체로** 평균을 다시 계산한다 | `[10, 20, 90, 0]` | `30` |
+
+    둘째 줄의 `3 15`가 깨진 상태입니다. 값은 셋인데 평균은 둘일 때의 것입니다. `[10, 20, 90]`의 평균은 `40`입니다.
+
+    셋째 줄에서는 `add`가 `update_average`를 부르면서 우연히 다시 맞아집니다. `(10 + 20 + 90 + 0) / 4 = 30`. 이런 버그가 찾기 어려운 이유입니다. 틀린 값은 24번 줄과 다음 `add` 사이에서만 보이고, 그 사이에 `average`를 읽은 코드만 잘못된 결과를 냅니다.
+
+    `f64`인 `15.0`은 `{}`로 출력하면 `15`입니다. 소수 부분이 0이면 정수처럼 보입니다.
+
+    이 코드는 경고 없이 컴파일됩니다. **컴파일러는 "`average`는 `list`의 평균이다"라는 약속을 모릅니다.** 그 약속을 지키는 방법은 `list`를 바꾸는 길을 `add` 같은 method로 좁히는 것뿐이고, 그러려면 field가 private이어야 합니다. 여기서는 `main`이 같은 module에 있어서 private이어도 막히지 않습니다. 실제 코드에서 이런 타입을 자기 module에 따로 두는 이유가 그것입니다.
+
+    | 설계 | 24번 줄 |
+    |---|---|
+    | field가 `pub`이거나, 쓰는 코드가 같은 module에 있다 | 컴파일된다. 평균이 틀려진다 |
+    | 타입이 자기 module에 있고 field가 private이다 | `E0616` |
+    | `average`를 저장하지 않고 읽을 때마다 계산한다 | 깨질 약속이 없다. 대신 읽을 때마다 list 전체를 돈다 |
+
+    셋째 방법도 답이 될 수 있습니다. 값을 저장해 두는 것은 읽기를 빠르게 하려는 선택이고, 그 대가가 "두 field를 맞춰 둘 책임"입니다.
+  en: |-
+    ```text
+    2 15
+    3 15
+    4 30
+    ```
+
+    | Lines | What happens | `list` | `average` |
+    |---|---|---|---|
+    | 20, 21 | `add` puts a value in and recomputes the average | `[10, 20]` | `15` |
+    | 24 | pushes onto `list` directly. `update_average` is not called | `[10, 20, 90]` | `15` |
+    | 27 | `add(0)` puts a value in and recomputes the average **from the whole list** | `[10, 20, 90, 0]` | `30` |
+
+    The second line, `3 15`, is the broken state. There are three values, but the average is that of two. The average of `[10, 20, 90]` is `40`.
+
+    On the third line `add` calls `update_average`, and things happen to agree again: `(10 + 20 + 90 + 0) / 4 = 30`. That is why bugs like this are hard to find. The wrong value shows only between line 24 and the next `add`, and only code that reads `average` in between gets a wrong result.
+
+    The `f64` value `15.0` prints as `15` with `{}`. When the fractional part is 0 it looks like an integer.
+
+    This code compiles with no warning. **The compiler does not know the promise "`average` is the average of `list`".** The only way to keep that promise is to narrow the ways of changing `list` down to methods such as `add`, and that needs the fields to be private. Here `main` is in the same module, so private would not stop it. That is the reason real code puts a type like this in a module of its own.
+
+    | Design | Line 24 |
+    |---|---|
+    | the field is `pub`, or the code using it is in the same module | compiles. The average goes wrong |
+    | the type is in its own module and the field is private | `E0616` |
+    | `average` is not stored but computed on each read | no promise to break. In exchange every read walks the whole list |
+
+    The third way can be the answer too. Storing the value is a choice made to speed up reads, and its price is "the duty to keep two fields in step".

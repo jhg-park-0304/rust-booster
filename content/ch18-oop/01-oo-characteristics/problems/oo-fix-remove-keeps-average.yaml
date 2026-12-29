@@ -1,0 +1,204 @@
+id: oo-fix-remove-keeps-average
+kind: fix
+title:
+  ko: 평균을 지키면서 값 빼기
+  en: Removing a value while keeping the average right
+prompt:
+  ko: |-
+    `main`은 마지막 값을 빼려고 `scores.list.pop()`을 부르지만, `list`가 private이어서 컴파일되지 않습니다. 컴파일되고 아래 출력이 나오게 고치세요.
+
+    - `list`와 `average`는 private으로 둡니다. `stats` module도 그대로 둡니다.
+    - 값을 뺀 뒤에도 `average()`는 남은 값들의 평균이어야 합니다.
+    - `main`에서 값을 빼는 줄은 바꿔도 됩니다. `println!` 세 줄은 바꾸지 않습니다.
+  en: |-
+    `main` calls `scores.list.pop()` to take the last value out, but `list` is private, so it does not compile. Fix it so that it compiles and prints the output below.
+
+    - Keep `list` and `average` private, and keep the `stats` module.
+    - After a value is removed, `average()` must still be the average of the values that remain.
+    - The line in `main` that removes the value may change. Do not change the three `println!` lines.
+code: |
+  mod stats {
+      pub struct AveragedCollection {
+          list: Vec<i32>,
+          average: f64,
+      }
+
+      impl AveragedCollection {
+          pub fn new() -> AveragedCollection {
+              AveragedCollection { list: Vec::new(), average: 0.0 }
+          }
+
+          pub fn add(&mut self, value: i32) {
+              self.list.push(value);
+              self.update_average();
+          }
+
+          pub fn average(&self) -> f64 {
+              self.average
+          }
+
+          fn update_average(&mut self) {
+              let total: i32 = self.list.iter().sum();
+              self.average = total as f64 / self.list.len() as f64;
+          }
+      }
+  }
+
+  fn main() {
+      let mut scores = stats::AveragedCollection::new();
+      scores.add(10);
+      scores.add(20);
+      scores.add(30);
+      println!("average {}", scores.average());
+
+      let removed = scores.list.pop();
+      println!("removed {removed:?}");
+      println!("average {}", scores.average());
+  }
+starter:
+  error: E0616
+expect:
+  stdout: |
+    average 20
+    removed Some(30)
+    average 15
+solution: |
+  mod stats {
+      pub struct AveragedCollection {
+          list: Vec<i32>,
+          average: f64,
+      }
+
+      impl AveragedCollection {
+          pub fn new() -> AveragedCollection {
+              AveragedCollection { list: Vec::new(), average: 0.0 }
+          }
+
+          pub fn add(&mut self, value: i32) {
+              self.list.push(value);
+              self.update_average();
+          }
+
+          pub fn remove(&mut self) -> Option<i32> {
+              let removed = self.list.pop();
+              if removed.is_some() {
+                  self.update_average();
+              }
+              removed
+          }
+
+          pub fn average(&self) -> f64 {
+              self.average
+          }
+
+          fn update_average(&mut self) {
+              let total: i32 = self.list.iter().sum();
+              self.average = total as f64 / self.list.len() as f64;
+          }
+      }
+  }
+
+  fn main() {
+      let mut scores = stats::AveragedCollection::new();
+      scores.add(10);
+      scores.add(20);
+      scores.add(30);
+      println!("average {}", scores.average());
+
+      let removed = scores.remove();
+      println!("removed {removed:?}");
+      println!("average {}", scores.average());
+  }
+require:
+  - pattern: 'mod\s+stats\s*\{'
+    message:
+      ko: "`stats` module은 그대로 둡니다. module을 없애면 private field가 아무것도 막지 못합니다."
+      en: "Keep the `stats` module. Without the module, a private field stops nothing."
+  - pattern: 'println!\("removed \{removed:\?\}"\);'
+    message:
+      ko: "`removed`를 출력하는 줄은 바꾸지 않습니다."
+      en: "Do not change the line that prints `removed`."
+forbid:
+  - pattern: 'pub(\s*\([^)]*\))?\s+(list|average)\s*:'
+    message:
+      ko: "`list`와 `average`를 공개하지 마세요. 값을 빼는 일을 `AveragedCollection`의 method로 만드세요."
+      en: "Do not make `list` or `average` public. Make removing a value a method of `AveragedCollection`."
+  - pattern: '&mut\s+Vec<i32>'
+    message:
+      ko: "`&mut Vec<i32>`를 돌려주는 method는 field를 공개한 것과 같습니다. 밖에서 `list`만 바꿀 수 있게 됩니다."
+      en: "A method that returns a `&mut Vec<i32>` is the same as making the field public. Outside code could change `list` alone."
+explain:
+  ko: |-
+    처음 코드는 35번 줄에서 `E0616`입니다.
+
+    ```text
+    error[E0616]: field `list` of struct `AveragedCollection` is private
+      --> src/main.rs:35:26
+       |
+    35 |     let removed = scores.list.pop();
+       |                          ^^^^ private field
+    ```
+
+    에러를 없애는 가장 짧은 방법은 `list`에 `pub`을 붙이는 것입니다. 그러면 컴파일되지만 마지막 줄이 `average 20`으로 나옵니다. 값은 `[10, 20]`인데 평균은 셋일 때의 것입니다. **이 에러는 고쳐야 할 문법이 아니라, 빠진 기능을 알려 주는 신호입니다.** `AveragedCollection`에 값을 빼는 method가 없습니다.
+
+    ```rust
+    pub fn remove(&mut self) -> Option<i32> {
+        let removed = self.list.pop();
+        if removed.is_some() {
+            self.update_average();
+        }
+        removed
+    }
+    ```
+
+    `main`의 35번 줄은 `let removed = scores.remove();`가 됩니다.
+
+    | 방법 | 컴파일 | 마지막 줄 |
+    |---|---|---|
+    | `pub list: Vec<i32>` | 된다 | `average 20`. 틀렸다 |
+    | `pub fn list_mut(&mut self) -> &mut Vec<i32>` | 된다 | `average 20`. field를 공개한 것과 같다 |
+    | `pub fn remove(&mut self) -> Option<i32>`가 `pop`만 한다 | 된다 | `average 20`. method가 약속을 어겼다 |
+    | `remove`가 `pop`한 뒤 `update_average`를 부른다 | 된다 | `average 15` |
+
+    셋째 줄이 중요합니다. private field는 "약속을 깰 수 있는 코드가 이 module 안에만 있다"까지만 보증합니다. module 안의 method가 맞는지는 사람이 확인해야 합니다. 리뷰에서 이런 타입에 method가 추가되면 "이 method가 끝났을 때 `average`가 `list`의 평균인가"를 method마다 묻습니다.
+
+    `if removed.is_some()`은 빈 list에서 `pop`이 `None`을 돌려줄 때 평균을 다시 계산하지 않게 합니다. 값이 빠져서 list가 비는 경우(값이 하나뿐일 때의 `remove`)에는 `update_average`가 `0.0 / 0.0`을 계산해 `NaN`이 됩니다. 이 문제의 출력에는 나오지 않지만, 실제 코드라면 빈 list의 평균을 무엇으로 할지 정해야 합니다. `average`를 `Option<f64>`로 돌려주는 것이 한 가지 답입니다.
+
+    `&mut Vec<i32>`를 돌려주는 getter가 안 되는 이유도 같습니다. 호출한 쪽이 그 reference로 `push`, `pop`, `clear`를 마음대로 할 수 있고, `update_average`는 불리지 않습니다. 읽기만 필요하다면 `pub fn values(&self) -> &[i32]`처럼 `&`로 내줍니다.
+  en: |-
+    The starting code fails with `E0616` on line 35.
+
+    ```text
+    error[E0616]: field `list` of struct `AveragedCollection` is private
+      --> src/main.rs:35:26
+       |
+    35 |     let removed = scores.list.pop();
+       |                          ^^^^ private field
+    ```
+
+    The shortest way to make the error go away is to put `pub` on `list`. That compiles, but the last line comes out as `average 20`. The values are `[10, 20]` and the average is that of three. **This error is not syntax to be fixed. It is a signal that a feature is missing.** `AveragedCollection` has no method for removing a value.
+
+    ```rust
+    pub fn remove(&mut self) -> Option<i32> {
+        let removed = self.list.pop();
+        if removed.is_some() {
+            self.update_average();
+        }
+        removed
+    }
+    ```
+
+    Line 35 of `main` becomes `let removed = scores.remove();`.
+
+    | Way | Compiles | Last line |
+    |---|---|---|
+    | `pub list: Vec<i32>` | yes | `average 20`. Wrong |
+    | `pub fn list_mut(&mut self) -> &mut Vec<i32>` | yes | `average 20`. The same as making the field public |
+    | `pub fn remove(&mut self) -> Option<i32>` that only does `pop` | yes | `average 20`. The method broke the promise |
+    | `remove` does `pop` and then calls `update_average` | yes | `average 15` |
+
+    The third row matters. A private field guarantees only this much: "the code that can break the promise is all inside this module". Whether the methods in the module are right is for a person to check. When a method is added to a type like this in review, ask of each method "when this method ends, is `average` the average of `list`?"
+
+    `if removed.is_some()` avoids recomputing the average when `pop` returns `None` on an empty list. When removing a value empties the list (a `remove` with only one value), `update_average` computes `0.0 / 0.0`, which is `NaN`. That does not show in this problem's output, but real code has to decide what the average of an empty list is. Returning the `average` as an `Option<f64>` is one answer.
+
+    A getter returning `&mut Vec<i32>` fails for the same reason. The caller can `push`, `pop` and `clear` through that reference as it likes, and `update_average` is not called. When only reading is needed, hand it out with `&`, as in `pub fn values(&self) -> &[i32]`.

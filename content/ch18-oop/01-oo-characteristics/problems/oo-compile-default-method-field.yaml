@@ -1,0 +1,127 @@
+id: oo-compile-default-method-field
+kind: compile
+title:
+  ko: default method에서 field 읽기
+  en: Reading a field in a default method
+prompt:
+  ko: |-
+    `User`와 `Robot`은 둘 다 `name` field를 갖고 있습니다. `greet`를 두 번 쓰지 않으려고 `Named` trait의 default method로 올렸습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `User` and `Robot` both have a `name` field. To avoid writing `greet` twice, it was moved up into a default method of the `Named` trait. Does this code compile? If not, pick the line rustc points at.
+code: |
+  trait Named {
+      fn greet(&self) -> String {
+          format!("hello, {}", self.name)
+      }
+  }
+
+  struct User {
+      name: String,
+  }
+
+  struct Robot {
+      name: String,
+  }
+
+  impl Named for User {}
+  impl Named for Robot {}
+
+  fn main() {
+      let user = User { name: String::from("kim") };
+      let robot = Robot { name: String::from("r2") };
+      println!("{}", user.greet());
+      println!("{}", robot.greet());
+  }
+expect:
+  compiles: false
+  error: E0609
+  line: 3
+explain:
+  ko: |-
+    컴파일되지 않습니다. 3번 줄에서 `E0609`입니다.
+
+    ```text
+    error[E0609]: no field `name` on type `&Self`
+     --> src/main.rs:3:35
+      |
+    1 | trait Named {
+      | ----------- type parameter 'Self' declared here
+    2 |     fn greet(&self) -> String {
+    3 |         format!("hello, {}", self.name)
+      |                                   ^^^^ unknown field
+    ```
+
+    default method는 trait 안에서 **한 번** 컴파일됩니다. 그때의 `self`는 `&Self`, 곧 "`Named`를 구현하는 어떤 타입"입니다. 컴파일러가 `Self`에 대해 아는 것은 `Named`의 method들뿐이고, field가 있는지는 모릅니다. 지금 구현한 두 타입에 모두 `name`이 있다는 사실은 쓰이지 않습니다. 내일 `name`이 없는 타입이 `Named`를 구현할 수 있기 때문입니다.
+
+    **trait은 동작을 공유하고, 데이터는 공유하지 않습니다.** class 상속에서는 부모가 field를 정의하고 자식이 물려받지만, Rust의 trait에는 field를 적을 자리가 없습니다.
+
+    고치는 방법은 필요한 값을 method로 요구하는 것입니다.
+
+    ```rust
+    trait Named {
+        fn name(&self) -> &str;
+
+        fn greet(&self) -> String {
+            format!("hello, {}", self.name())
+        }
+    }
+
+    impl Named for User {
+        fn name(&self) -> &str {
+            &self.name
+        }
+    }
+    ```
+
+    | 방법 | 결과 |
+    |---|---|
+    | default method에서 `self.name` | `E0609` |
+    | trait에 `fn name(&self) -> &str;`를 두고 default method가 `self.name()`을 부른다 | 컴파일된다. 타입마다 `name` 세 줄을 쓴다 |
+    | `greet`를 타입마다 따로 구현한다 | 컴파일된다. 형식이 두 곳에 중복된다 |
+    | 공통 field를 `struct Profile { name: String }`으로 빼고 두 타입이 그것을 field로 갖는다 | 데이터를 공유하는 방법. 동작은 `Profile`의 method로 둔다 |
+
+    둘째 방법이 흔한 답입니다. 타입마다 `name`을 구현하는 몇 줄이 생기지만, `greet`의 형식은 한 곳에 있고 `name`을 다른 방식으로 만드는 타입(예: 두 field를 이어 붙이는 타입)도 받아들일 수 있습니다.
+  en: |-
+    It does not compile: `E0609` on line 3.
+
+    ```text
+    error[E0609]: no field `name` on type `&Self`
+     --> src/main.rs:3:35
+      |
+    1 | trait Named {
+      | ----------- type parameter 'Self' declared here
+    2 |     fn greet(&self) -> String {
+    3 |         format!("hello, {}", self.name)
+      |                                   ^^^^ unknown field
+    ```
+
+    A default method is compiled **once**, inside the trait. There `self` is a `&Self`, that is, "some type that implements `Named`". All the compiler knows about `Self` is the methods of `Named`, and it does not know whether there are fields. The fact that both types implemented so far have a `name` is not used, because a type without `name` may implement `Named` tomorrow.
+
+    **A trait shares behavior and does not share data.** With class inheritance the parent defines fields and the children inherit them, but a Rust trait has no place to write a field.
+
+    The fix is to ask for the value through a method.
+
+    ```rust
+    trait Named {
+        fn name(&self) -> &str;
+
+        fn greet(&self) -> String {
+            format!("hello, {}", self.name())
+        }
+    }
+
+    impl Named for User {
+        fn name(&self) -> &str {
+            &self.name
+        }
+    }
+    ```
+
+    | Way | Result |
+    |---|---|
+    | `self.name` in the default method | `E0609` |
+    | put `fn name(&self) -> &str;` in the trait and have the default method call `self.name()` | compiles. Each type writes three lines for `name` |
+    | implement `greet` separately for each type | compiles. The format is duplicated in two places |
+    | move the shared field out into `struct Profile { name: String }` and have both types hold it as a field | the way to share data. The behavior becomes a method of `Profile` |
+
+    The second way is the usual answer. Each type gets a few lines implementing `name`, but the format of `greet` is in one place, and a type that makes its `name` differently (joining two fields, say) is accepted too.

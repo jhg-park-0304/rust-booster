@@ -1,0 +1,126 @@
+id: oo-compile-contains-is-not-is-a
+kind: compile
+title:
+  ko: Animal을 품은 Dog를 Animal 자리에 넘기기
+  en: Passing a Dog that holds an Animal where an Animal goes
+prompt:
+  ko: |-
+    `Dog`는 `Animal`을 field로 갖고 있습니다. `describe`는 `&Animal`을 받습니다. `main`은 `describe`를 세 번 부릅니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    A `Dog` has an `Animal` as a field. `describe` takes a `&Animal`. `main` calls `describe` three times. Does this code compile? If not, pick the line rustc points at.
+code: |
+  struct Animal {
+      name: String,
+  }
+
+  struct Dog {
+      animal: Animal,
+      tricks: u32,
+  }
+
+  fn describe(animal: &Animal) -> String {
+      format!("{} is an animal", animal.name)
+  }
+
+  fn main() {
+      let cat = Animal { name: String::from("tom") };
+      let dog = Dog { animal: Animal { name: String::from("rex") }, tricks: 3 };
+
+      println!("{}", describe(&cat));
+      println!("{}", describe(&dog.animal));
+      println!("{}", describe(&dog));
+      println!("{} tricks", dog.tricks);
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 20
+explain:
+  ko: |-
+    컴파일되지 않습니다. 20번 줄에서 `E0308`입니다.
+
+    ```text
+    error[E0308]: mismatched types
+      --> src/main.rs:20:29
+       |
+    20 |     println!("{}", describe(&dog));
+       |                    -------- ^^^^ expected `&Animal`, found `&Dog`
+       |                    |
+       |                    arguments to this function are incorrect
+       |
+       = note: expected reference `&Animal`
+                  found reference `&Dog`
+    ```
+
+    | 줄 | 넘기는 것 | 결과 |
+    |---|---|---|
+    | 18 | `&cat`. `&Animal` | 맞는다 |
+    | 19 | `&dog.animal`. `Dog` 안의 `Animal`을 빌린다 | 맞는다 |
+    | 20 | `&dog`. `&Dog` | `E0308` |
+
+    `Dog`가 `Animal`을 **갖고 있다**는 것과 `Dog`가 `Animal`**이다**는 것은 다릅니다. Rust의 struct에는 뒤쪽 관계를 만드는 방법이 없습니다. `Dog`와 `Animal`은 서로 무관한 두 타입이고, 하나가 다른 하나의 자리에 들어가는 변환은 일어나지 않습니다. 19번 줄처럼 안에 든 `Animal`을 직접 짚어야 합니다.
+
+    상속이 있는 언어에서 `class Dog extends Animal`은 두 가지를 한꺼번에 줍니다. `Animal`의 field와 method를 물려받고, `Dog`를 `Animal`을 받는 함수에 넘길 수 있게 합니다. Rust는 이 둘을 따로 다룹니다.
+
+    | 원하는 것 | Rust에서 |
+    |---|---|
+    | `Animal`의 데이터를 `Dog`도 갖는다 | field로 품는다. 이 코드. 접근은 `dog.animal.name` |
+    | `Dog`와 `Cat`을 한 함수가 받는다 | 둘이 같은 trait을 구현하고, 함수는 `&impl Named`나 `&dyn Named`를 받는다 |
+
+    ```rust
+    trait Named {
+        fn name(&self) -> &str;
+    }
+
+    fn describe(animal: &impl Named) -> String {
+        format!("{} is an animal", animal.name())
+    }
+    ```
+
+    `Animal`과 `Dog`가 둘 다 `Named`를 구현하면 `describe(&cat)`과 `describe(&dog)`가 모두 컴파일됩니다. 함수가 받는 것은 "부모 타입"이 아니라 "이 동작을 할 수 있는 타입"입니다.
+
+    `Dog`에 `Deref<Target = Animal>`을 구현하면 20번 줄이 컴파일되기는 합니다(15.2의 deref coercion). 상속을 흉내 내려고 그렇게 하는 것은 권장되지 않습니다. `Deref`는 smart pointer를 위한 것이고, 그렇게 하면 `dog.name`이 어디서 온 것인지 읽는 사람이 알기 어려워집니다. 리뷰에서 pointer가 아닌 타입의 `Deref` 구현을 보면 이유를 묻습니다.
+  en: |-
+    It does not compile: `E0308` on line 20.
+
+    ```text
+    error[E0308]: mismatched types
+      --> src/main.rs:20:29
+       |
+    20 |     println!("{}", describe(&dog));
+       |                    -------- ^^^^ expected `&Animal`, found `&Dog`
+       |                    |
+       |                    arguments to this function are incorrect
+       |
+       = note: expected reference `&Animal`
+                  found reference `&Dog`
+    ```
+
+    | Line | What is passed | Result |
+    |---|---|---|
+    | 18 | `&cat`. A `&Animal` | fits |
+    | 19 | `&dog.animal`. Borrows the `Animal` inside the `Dog` | fits |
+    | 20 | `&dog`. A `&Dog` | `E0308` |
+
+    That a `Dog` **has** an `Animal` and that a `Dog` **is** an `Animal` are different things. Rust structs have no way of making the second relation. `Dog` and `Animal` are two unrelated types, and no conversion puts one where the other goes. The `Animal` inside has to be pointed at directly, as on line 19.
+
+    In a language with inheritance, `class Dog extends Animal` gives two things at once. It hands down the fields and methods of `Animal`, and it lets a `Dog` be passed to a function that takes an `Animal`. Rust handles the two separately.
+
+    | What is wanted | In Rust |
+    |---|---|
+    | `Dog` has the data of `Animal` too | hold it as a field. This code. Access is `dog.animal.name` |
+    | one function takes both `Dog` and `Cat` | both implement the same trait, and the function takes a `&impl Named` or a `&dyn Named` |
+
+    ```rust
+    trait Named {
+        fn name(&self) -> &str;
+    }
+
+    fn describe(animal: &impl Named) -> String {
+        format!("{} is an animal", animal.name())
+    }
+    ```
+
+    When `Animal` and `Dog` both implement `Named`, `describe(&cat)` and `describe(&dog)` both compile. What the function takes is not "the parent type" but "a type that can do this".
+
+    Implementing `Deref<Target = Animal>` for `Dog` does make line 20 compile (the deref coercion of 15.2). Doing that to imitate inheritance is not recommended. `Deref` is meant for smart pointers, and it leaves a reader unsure where `dog.name` comes from. On seeing a `Deref` implementation for a type that is not a pointer in review, ask for the reason.

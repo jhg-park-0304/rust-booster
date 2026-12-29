@@ -1,0 +1,179 @@
+id: state-trace-two-approvals
+kind: trace
+title:
+  ko: 승인이 두 번 필요한 글
+  en: A post that needs two approvals
+prompt:
+  ko: |-
+    이번 `PendingReview`는 지금까지의 승인 횟수를 field로 갖고 있습니다. `approve`가 두 번 불려야 `Published`가 됩니다. `label`은 지금의 상태를 글자로 돌려줍니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    This `PendingReview` holds the number of approvals so far as a field. `approve` has to be called twice for the post to become `Published`. `label` returns the current state as text. Write this program's output.
+code: |
+  trait State {
+      fn request_review(self: Box<Self>) -> Box<dyn State>;
+      fn approve(self: Box<Self>) -> Box<dyn State>;
+      fn label(&self) -> String;
+  }
+
+  struct Draft;
+
+  struct PendingReview {
+      approvals: u32,
+  }
+
+  struct Published;
+
+  impl State for Draft {
+      fn request_review(self: Box<Self>) -> Box<dyn State> {
+          Box::new(PendingReview { approvals: 0 })
+      }
+
+      fn approve(self: Box<Self>) -> Box<dyn State> {
+          self
+      }
+
+      fn label(&self) -> String {
+          String::from("draft")
+      }
+  }
+
+  impl State for PendingReview {
+      fn request_review(self: Box<Self>) -> Box<dyn State> {
+          self
+      }
+
+      fn approve(self: Box<Self>) -> Box<dyn State> {
+          if self.approvals + 1 >= 2 {
+              Box::new(Published)
+          } else {
+              Box::new(PendingReview { approvals: self.approvals + 1 })
+          }
+      }
+
+      fn label(&self) -> String {
+          format!("pending {}", self.approvals)
+      }
+  }
+
+  impl State for Published {
+      fn request_review(self: Box<Self>) -> Box<dyn State> {
+          self
+      }
+
+      fn approve(self: Box<Self>) -> Box<dyn State> {
+          self
+      }
+
+      fn label(&self) -> String {
+          String::from("published")
+      }
+  }
+
+  struct Post {
+      state: Option<Box<dyn State>>,
+  }
+
+  impl Post {
+      fn request_review(&mut self) {
+          if let Some(state) = self.state.take() {
+              self.state = Some(state.request_review());
+          }
+      }
+
+      fn approve(&mut self) {
+          if let Some(state) = self.state.take() {
+              self.state = Some(state.approve());
+          }
+      }
+
+      fn label(&self) -> String {
+          self.state.as_ref().unwrap().label()
+      }
+  }
+
+  fn main() {
+      let mut post = Post { state: Some(Box::new(Draft)) };
+
+      post.approve();
+      println!("{}", post.label());
+
+      post.request_review();
+      println!("{}", post.label());
+
+      post.approve();
+      println!("{}", post.label());
+
+      post.request_review();
+      println!("{}", post.label());
+
+      post.approve();
+      println!("{}", post.label());
+
+      post.approve();
+      println!("{}", post.label());
+  }
+expect:
+  stdout: |
+    draft
+    pending 0
+    pending 1
+    pending 1
+    published
+    published
+explain:
+  ko: |-
+    ```text
+    draft
+    pending 0
+    pending 1
+    pending 1
+    published
+    published
+    ```
+
+    | 호출 | 호출 전 | 불리는 구현이 돌려주는 것 | 호출 후 |
+    |---|---|---|---|
+    | `approve()` | `Draft` | `self` | `draft` |
+    | `request_review()` | `Draft` | `PendingReview { approvals: 0 }` | `pending 0` |
+    | `approve()` | `PendingReview { 0 }` | `0 + 1 >= 2`가 거짓. `PendingReview { approvals: 1 }` | `pending 1` |
+    | `request_review()` | `PendingReview { 1 }` | `self`. **횟수가 그대로 남는다** | `pending 1` |
+    | `approve()` | `PendingReview { 1 }` | `1 + 1 >= 2`가 참. `Published` | `published` |
+    | `approve()` | `Published` | `self` | `published` |
+
+    넷째 줄이 `pending 0`이 아니라 `pending 1`입니다. `PendingReview`의 `request_review`는 새 값을 만들지 않고 받은 `self`를 그대로 돌려주므로, 그 안의 `approvals`도 그대로입니다. 여기서 `Box::new(PendingReview { approvals: 0 })`을 돌려주게 썼다면 리뷰를 다시 요청할 때마다 승인이 처음으로 돌아갔을 것입니다. 둘 다 컴파일되고, 어느 쪽이 맞는지는 요구사항이 정합니다.
+
+    **상태 객체가 데이터를 가질 수 있습니다.** 승인 횟수는 `PendingReview`일 때만 뜻이 있는 값이고, 그래서 `Post`가 아니라 `PendingReview`의 field입니다. `Draft`나 `Published`에는 그런 field가 없으므로 "초안인데 승인이 1"인 상태는 만들 수조차 없습니다. `Post`에 `approvals: u32`를 두었다면 모든 상태에서 그 값이 존재하고, 뜻이 없는 조합을 코드로 막아야 했을 것입니다.
+
+    이 변경에서 `Post`는 한 줄도 바뀌지 않았습니다. `Post::approve`는 여전히 `state.approve()`를 부를 뿐이고, "두 번째 승인이어야 게시된다"는 규칙은 `PendingReview`의 `approve` 안에만 있습니다. state pattern의 장점이 드러나는 자리입니다.
+
+    35번 줄의 `self.approvals`는 `Box<Self>`를 통해 field를 읽습니다. `self`가 `Box<PendingReview>`이고, field 접근은 `Box`를 자동으로 거칩니다. `approve`가 끝나면 옛 `Box`는 정리되고 새 `Box`가 그 자리를 대신합니다. `self.approvals += 1; self`처럼 옛 `Box`를 고쳐서 돌려줄 수도 있는데, 그러려면 parameter를 `mut self: Box<Self>`로 적습니다.
+
+    리뷰에서 상태가 데이터를 가진 state pattern을 보면, 다른 상태로 갔다가 돌아오는 경로에서 그 데이터가 어떻게 되는지 확인합니다. 예를 들어 반려되어 `Draft`로 돌아갔다가 다시 리뷰를 요청하면 17번 줄이 `approvals: 0`으로 새로 시작합니다. 의도한 것인지 물을 자리입니다.
+  en: |-
+    ```text
+    draft
+    pending 0
+    pending 1
+    pending 1
+    published
+    published
+    ```
+
+    | Call | Before | What the implementation called returns | After |
+    |---|---|---|---|
+    | `approve()` | `Draft` | `self` | `draft` |
+    | `request_review()` | `Draft` | `PendingReview { approvals: 0 }` | `pending 0` |
+    | `approve()` | `PendingReview { 0 }` | `0 + 1 >= 2` is false. `PendingReview { approvals: 1 }` | `pending 1` |
+    | `request_review()` | `PendingReview { 1 }` | `self`. **The count stays** | `pending 1` |
+    | `approve()` | `PendingReview { 1 }` | `1 + 1 >= 2` is true. `Published` | `published` |
+    | `approve()` | `Published` | `self` | `published` |
+
+    The fourth line is `pending 1`, not `pending 0`. `PendingReview`'s `request_review` makes no new value and returns the `self` it was given, so the `approvals` inside stays too. Had it been written to return `Box::new(PendingReview { approvals: 0 })`, the approvals would go back to the start every time review is requested again. Both compile, and which is right is for the requirements to say.
+
+    **A state object can hold data.** The approval count is a value that means something only in `PendingReview`, so it is a field of `PendingReview` and not of `Post`. `Draft` and `Published` have no such field, so a state "a draft with 1 approval" cannot even be built. Had `Post` held `approvals: u32`, the value would exist in every state, and the meaningless combinations would have to be ruled out by code.
+
+    Not one line of `Post` changed for this. `Post::approve` still just calls `state.approve()`, and the rule "it is published only on the second approval" lives only inside `PendingReview`'s `approve`. This is where the advantage of the state pattern shows.
+
+    `self.approvals` on line 35 reads the field through a `Box<Self>`. `self` is a `Box<PendingReview>`, and field access goes through the `Box` automatically. When `approve` ends, the old `Box` is cleaned up and the new `Box` takes its place. The old `Box` could also be changed and returned, as in `self.approvals += 1; self`, and for that the parameter is written `mut self: Box<Self>`.
+
+    On seeing a state pattern whose states hold data in review, check what becomes of that data on a path that goes to another state and comes back. For example, if the post is rejected back to `Draft` and review is requested again, line 17 starts afresh with `approvals: 0`. That is a place to ask whether it is intended.

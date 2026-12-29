@@ -1,0 +1,157 @@
+id: dyn-trace-nested-panels
+kind: trace
+title:
+  ko: Panel 안의 Panel 그리기
+  en: Drawing a Panel inside a Panel
+prompt:
+  ko: |-
+    `Panel`은 자식 component들을 `Vec<Box<dyn Draw>>`로 갖고, 자기도 `Draw`를 구현합니다. `draw`는 `depth`만큼 들여 써서 출력합니다(한 단계에 공백 2칸). 이 프로그램의 출력을 쓰세요.
+  en: |-
+    A `Panel` holds its child components as a `Vec<Box<dyn Draw>>`, and implements `Draw` itself. `draw` prints with an indent of `depth` levels (2 spaces per level). Write this program's output.
+code: |
+  trait Draw {
+      fn draw(&self, depth: usize);
+  }
+
+  struct Button {
+      label: String,
+  }
+
+  struct Panel {
+      title: String,
+      children: Vec<Box<dyn Draw>>,
+  }
+
+  impl Draw for Button {
+      fn draw(&self, depth: usize) {
+          println!("{}[{}]", "  ".repeat(depth), self.label);
+      }
+  }
+
+  impl Draw for Panel {
+      fn draw(&self, depth: usize) {
+          println!("{}{}:", "  ".repeat(depth), self.title);
+          for child in &self.children {
+              child.draw(depth + 1);
+          }
+      }
+  }
+
+  struct Screen {
+      components: Vec<Box<dyn Draw>>,
+  }
+
+  impl Screen {
+      fn run(&self) {
+          for component in &self.components {
+              component.draw(0);
+          }
+      }
+  }
+
+  fn button(label: &str) -> Box<dyn Draw> {
+      Box::new(Button { label: label.to_string() })
+  }
+
+  fn main() {
+      let inner = Panel { title: String::from("confirm"), children: vec![button("yes"), button("no")] };
+      let outer = Panel {
+          title: String::from("dialog"),
+          children: vec![button("help"), Box::new(inner)],
+      };
+
+      let screen = Screen { components: vec![button("menu"), Box::new(outer), button("quit")] };
+      screen.run();
+  }
+expect:
+  stdout: |
+    [menu]
+    dialog:
+      [help]
+      confirm:
+        [yes]
+        [no]
+    [quit]
+explain:
+  ko: |-
+    ```text
+    [menu]
+    dialog:
+      [help]
+      confirm:
+        [yes]
+        [no]
+    [quit]
+    ```
+
+    만들어진 구조는 이렇습니다.
+
+    ```text
+    screen
+    ├─ Button "menu"
+    ├─ Panel "dialog"
+    │  ├─ Button "help"
+    │  └─ Panel "confirm"
+    │     ├─ Button "yes"
+    │     └─ Button "no"
+    └─ Button "quit"
+    ```
+
+    | 호출 | 원소의 실제 타입 | 불리는 구현 | 출력 |
+    |---|---|---|---|
+    | `component.draw(0)` | `Button` | 15번 줄 | `[menu]` |
+    | `component.draw(0)` | `Panel` | 21번 줄 | `dialog:` |
+    | `child.draw(1)` | `Button` | 15번 줄 | `  [help]` |
+    | `child.draw(1)` | `Panel` | 21번 줄 | `  confirm:` |
+    | `child.draw(2)` | `Button` | 15번 줄 | `    [yes]` |
+    | `child.draw(2)` | `Button` | 15번 줄 | `    [no]` |
+    | `component.draw(0)` | `Button` | 15번 줄 | `[quit]` |
+
+    36번 줄의 `component.draw(0)`과 24번 줄의 `child.draw(depth + 1)`은 코드로는 각각 한 줄이지만, **실행될 때마다 다른 구현으로 갑니다.** 원소가 `Button`이면 15번 줄로, `Panel`이면 21번 줄로 갑니다. 어느 쪽인지는 `Box<dyn Draw>` 안에 든 값이 정합니다.
+
+    `Panel`이 `Draw`를 구현하면서 동시에 `Vec<Box<dyn Draw>>`를 갖고 있다는 점이 이 구조를 만듭니다. `Panel`의 자식은 `Button`일 수도 있고 다시 `Panel`일 수도 있습니다. `Panel`의 `draw`는 자식이 무엇인지 묻지 않고 `draw`만 부르고, 그것이 다시 `Panel`이면 재귀가 됩니다. tree 모양의 UI, 파일 시스템, 수식이 이런 식으로 표현됩니다.
+
+    `Screen`과 `Panel`의 코드는 `Button`이라는 이름을 모릅니다. 새 component 타입(`Slider`, `Image`)을 더할 때 `impl Draw for Slider`만 쓰면 되고, `Screen::run`과 `Panel::draw`는 고치지 않습니다. trait object를 쓰는 이유가 이것입니다.
+
+    49번과 52번 줄의 `Box::new(inner)`, `Box::new(outer)`는 `Box<Panel>`을 만들지만, `vec!`의 첫 원소가 `button(..)`의 반환값인 `Box<dyn Draw>`여서 `Vec`의 원소 타입이 이미 정해져 있습니다. 그래서 `Box<Panel>`이 `Box<dyn Draw>`로 바뀝니다.
+  en: |-
+    ```text
+    [menu]
+    dialog:
+      [help]
+      confirm:
+        [yes]
+        [no]
+    [quit]
+    ```
+
+    This is the structure that was built.
+
+    ```text
+    screen
+    ├─ Button "menu"
+    ├─ Panel "dialog"
+    │  ├─ Button "help"
+    │  └─ Panel "confirm"
+    │     ├─ Button "yes"
+    │     └─ Button "no"
+    └─ Button "quit"
+    ```
+
+    | Call | Actual type of the element | Implementation called | Printed |
+    |---|---|---|---|
+    | `component.draw(0)` | `Button` | line 15 | `[menu]` |
+    | `component.draw(0)` | `Panel` | line 21 | `dialog:` |
+    | `child.draw(1)` | `Button` | line 15 | `  [help]` |
+    | `child.draw(1)` | `Panel` | line 21 | `  confirm:` |
+    | `child.draw(2)` | `Button` | line 15 | `    [yes]` |
+    | `child.draw(2)` | `Button` | line 15 | `    [no]` |
+    | `component.draw(0)` | `Button` | line 15 | `[quit]` |
+
+    `component.draw(0)` on line 36 and `child.draw(depth + 1)` on line 24 are one line of code each, but **go to a different implementation each time they run.** When the element is a `Button` the call goes to line 15, and when it is a `Panel`, to line 21. Which it is is decided by the value inside the `Box<dyn Draw>`.
+
+    What makes this structure is that `Panel` implements `Draw` and at the same time holds a `Vec<Box<dyn Draw>>`. A child of a `Panel` may be a `Button` or again a `Panel`. `Panel`'s `draw` does not ask what a child is and just calls `draw`, and when that is a `Panel` again it becomes recursion. Tree-shaped UIs, file systems and expressions are represented this way.
+
+    The code of `Screen` and `Panel` does not know the name `Button`. Adding a new component type (`Slider`, `Image`) takes writing `impl Draw for Slider` and nothing else, and `Screen::run` and `Panel::draw` are not touched. That is the reason for using trait objects.
+
+    `Box::new(inner)` and `Box::new(outer)` on lines 49 and 52 make a `Box<Panel>`, but the first element of the `vec!` is what `button(..)` returns, a `Box<dyn Draw>`, so the element type of the `Vec` is already fixed. That is why the `Box<Panel>` becomes a `Box<dyn Draw>`.

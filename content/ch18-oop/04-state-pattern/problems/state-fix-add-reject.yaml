@@ -1,0 +1,346 @@
+id: state-fix-add-reject
+kind: fix
+title:
+  ko: 반려 기능 더하기
+  en: Adding rejection
+prompt:
+  ko: |-
+    리뷰어가 글을 반려할 수 있어야 합니다. `Post::reject`는 이미 써 두었는데, 상태에 `reject`가 없어서 컴파일되지 않습니다. 컴파일되고 아래 출력이 나오게 고치세요.
+
+    - 리뷰 대기 중인 글을 반려하면 초안으로 돌아갑니다.
+    - 초안과 게시된 글에서는 반려해도 아무 일이 없습니다.
+    - `Post`와 `main`은 바꾸지 않습니다.
+  en: |-
+    A reviewer must be able to reject a post. `Post::reject` is already written, but the states have no `reject`, so it does not compile. Fix it so that it compiles and prints the output below.
+
+    - Rejecting a post that is pending review sends it back to a draft.
+    - On a draft and on a published post, rejecting does nothing.
+    - Do not change `Post` or `main`.
+code: |
+  struct Post {
+      state: Option<Box<dyn State>>,
+      content: String,
+  }
+
+  impl Post {
+      fn new() -> Post {
+          Post { state: Some(Box::new(Draft)), content: String::new() }
+      }
+
+      fn add_text(&mut self, text: &str) {
+          self.content.push_str(text);
+      }
+
+      fn content(&self) -> &str {
+          self.state.as_ref().unwrap().content(self)
+      }
+
+      fn request_review(&mut self) {
+          if let Some(state) = self.state.take() {
+              self.state = Some(state.request_review());
+          }
+      }
+
+      fn approve(&mut self) {
+          if let Some(state) = self.state.take() {
+              self.state = Some(state.approve());
+          }
+      }
+
+      fn reject(&mut self) {
+          if let Some(state) = self.state.take() {
+              self.state = Some(state.reject());
+          }
+      }
+  }
+
+  trait State {
+      fn request_review(self: Box<Self>) -> Box<dyn State>;
+      fn approve(self: Box<Self>) -> Box<dyn State>;
+
+      fn content<'a>(&self, _post: &'a Post) -> &'a str {
+          ""
+      }
+  }
+
+  struct Draft;
+  struct PendingReview;
+  struct Published;
+
+  impl State for Draft {
+      fn request_review(self: Box<Self>) -> Box<dyn State> {
+          Box::new(PendingReview)
+      }
+
+      fn approve(self: Box<Self>) -> Box<dyn State> {
+          self
+      }
+  }
+
+  impl State for PendingReview {
+      fn request_review(self: Box<Self>) -> Box<dyn State> {
+          self
+      }
+
+      fn approve(self: Box<Self>) -> Box<dyn State> {
+          Box::new(Published)
+      }
+  }
+
+  impl State for Published {
+      fn request_review(self: Box<Self>) -> Box<dyn State> {
+          self
+      }
+
+      fn approve(self: Box<Self>) -> Box<dyn State> {
+          self
+      }
+
+      fn content<'a>(&self, post: &'a Post) -> &'a str {
+          &post.content
+      }
+  }
+
+  fn main() {
+      let mut post = Post::new();
+      post.add_text("salad");
+
+      post.request_review();
+      post.reject();
+      post.approve();
+      println!("1 [{}]", post.content());
+
+      post.request_review();
+      post.approve();
+      println!("2 [{}]", post.content());
+
+      post.reject();
+      println!("3 [{}]", post.content());
+  }
+starter:
+  error: E0599
+expect:
+  stdout: |
+    1 []
+    2 [salad]
+    3 [salad]
+solution: |
+  struct Post {
+      state: Option<Box<dyn State>>,
+      content: String,
+  }
+
+  impl Post {
+      fn new() -> Post {
+          Post { state: Some(Box::new(Draft)), content: String::new() }
+      }
+
+      fn add_text(&mut self, text: &str) {
+          self.content.push_str(text);
+      }
+
+      fn content(&self) -> &str {
+          self.state.as_ref().unwrap().content(self)
+      }
+
+      fn request_review(&mut self) {
+          if let Some(state) = self.state.take() {
+              self.state = Some(state.request_review());
+          }
+      }
+
+      fn approve(&mut self) {
+          if let Some(state) = self.state.take() {
+              self.state = Some(state.approve());
+          }
+      }
+
+      fn reject(&mut self) {
+          if let Some(state) = self.state.take() {
+              self.state = Some(state.reject());
+          }
+      }
+  }
+
+  trait State {
+      fn request_review(self: Box<Self>) -> Box<dyn State>;
+      fn approve(self: Box<Self>) -> Box<dyn State>;
+      fn reject(self: Box<Self>) -> Box<dyn State>;
+
+      fn content<'a>(&self, _post: &'a Post) -> &'a str {
+          ""
+      }
+  }
+
+  struct Draft;
+  struct PendingReview;
+  struct Published;
+
+  impl State for Draft {
+      fn request_review(self: Box<Self>) -> Box<dyn State> {
+          Box::new(PendingReview)
+      }
+
+      fn approve(self: Box<Self>) -> Box<dyn State> {
+          self
+      }
+
+      fn reject(self: Box<Self>) -> Box<dyn State> {
+          self
+      }
+  }
+
+  impl State for PendingReview {
+      fn request_review(self: Box<Self>) -> Box<dyn State> {
+          self
+      }
+
+      fn approve(self: Box<Self>) -> Box<dyn State> {
+          Box::new(Published)
+      }
+
+      fn reject(self: Box<Self>) -> Box<dyn State> {
+          Box::new(Draft)
+      }
+  }
+
+  impl State for Published {
+      fn request_review(self: Box<Self>) -> Box<dyn State> {
+          self
+      }
+
+      fn approve(self: Box<Self>) -> Box<dyn State> {
+          self
+      }
+
+      fn reject(self: Box<Self>) -> Box<dyn State> {
+          self
+      }
+
+      fn content<'a>(&self, post: &'a Post) -> &'a str {
+          &post.content
+      }
+  }
+
+  fn main() {
+      let mut post = Post::new();
+      post.add_text("salad");
+
+      post.request_review();
+      post.reject();
+      post.approve();
+      println!("1 [{}]", post.content());
+
+      post.request_review();
+      post.approve();
+      println!("2 [{}]", post.content());
+
+      post.reject();
+      println!("3 [{}]", post.content());
+  }
+require:
+  - pattern: 'fn\s+reject\s*\(\s*(mut\s+)?self\s*:\s*Box<Self>\s*\)\s*->\s*Box<dyn State>'
+    message:
+      ko: "`State` trait에 `fn reject(self: Box<Self>) -> Box<dyn State>`를 더하고 상태마다 구현하세요."
+      en: "Add `fn reject(self: Box<Self>) -> Box<dyn State>` to the `State` trait and implement it for each state."
+  - pattern: 'self\.state = Some\(state\.reject\(\)\);'
+    message:
+      ko: "`Post::reject`는 바꾸지 않습니다. 상태 쪽에 `reject`를 더하세요."
+      en: "Do not change `Post::reject`. Add `reject` on the state side."
+explain:
+  ko: |-
+    처음 코드는 33번 줄에서 `E0599`입니다.
+
+    ```text
+    error[E0599]: no method named `reject` found for struct `Box<dyn State>` in the current scope
+      --> src/main.rs:33:37
+       |
+    33 |             self.state = Some(state.reject());
+       |                                     ^^^^^^ method not found in `Box<dyn State>`
+    ```
+
+    `state`는 `Box<dyn State>`이고, trait object에서는 trait에 적힌 method만 부를 수 있습니다(18.2). `State`에 `reject`를 더합니다.
+
+    ```rust
+    trait State {
+        fn request_review(self: Box<Self>) -> Box<dyn State>;
+        fn approve(self: Box<Self>) -> Box<dyn State>;
+        fn reject(self: Box<Self>) -> Box<dyn State>;
+        // ...
+    }
+    ```
+
+    trait에 method를 더하는 순간 세 `impl`이 모두 `E0046`(구현하지 않은 method가 있다)으로 깨집니다. **컴파일러가 "상태마다 이 경우를 정하라"고 요구하는 것입니다.** 상태 하나를 빠뜨릴 수 없습니다.
+
+    | 상태 | `reject`가 돌려주는 것 |
+    |---|---|
+    | `Draft` | `self` |
+    | `PendingReview` | `Box::new(Draft)` |
+    | `Published` | `self` |
+
+    실행을 따라가면 이렇습니다.
+
+    | 호출 | 호출 전 | 호출 후 |
+    |---|---|---|
+    | `request_review()` | `Draft` | `PendingReview` |
+    | `reject()` | `PendingReview` | `Draft` |
+    | `approve()` | `Draft` | `Draft`. 초안은 승인되지 않는다 |
+    | 출력 | | `1 []` |
+    | `request_review()`, `approve()` | `Draft` | `Published` |
+    | 출력 | | `2 [salad]` |
+    | `reject()` | `Published` | `Published` |
+    | 출력 | | `3 [salad]` |
+
+    첫째 줄이 `[]`인 것이 반려가 동작했다는 증거입니다. 반려가 아무 일도 하지 않았다면 그 뒤의 `approve()`가 글을 게시해서 `1 [salad]`가 나왔을 것입니다.
+
+    `reject`를 default method로 두고 `PendingReview`만 덮어쓰고 싶어지지만, 앞 문제에서 본 대로 default 구현이 `self`를 `Box<dyn State>`로 돌려줄 수 없습니다(`E0277`). 그래서 `self`를 돌려주는 구현 둘을 손으로 씁니다.
+
+    이 변경에서 `Post`에 더해진 것은 넘겨 주는 method 하나뿐이고, 규칙은 모두 상태 쪽에 들어갔습니다. 반대로 `Post::reject`에서 상태를 확인하지 않고 언제나 `self.state = Some(Box::new(Draft))`로 쓰면, 이 `main`의 처음 두 줄은 같게 나오지만 셋째 줄이 `3 []`가 됩니다. 게시된 글이 초안으로 돌아가 버립니다. state pattern에서 "어느 상태에서 무엇이 되는가"는 상태 객체가 정해야 하고, `Post`가 정하기 시작하면 규칙이 두 곳으로 갈라집니다.
+  en: |-
+    The starting code fails with `E0599` on line 33.
+
+    ```text
+    error[E0599]: no method named `reject` found for struct `Box<dyn State>` in the current scope
+      --> src/main.rs:33:37
+       |
+    33 |             self.state = Some(state.reject());
+       |                                     ^^^^^^ method not found in `Box<dyn State>`
+    ```
+
+    `state` is a `Box<dyn State>`, and on a trait object only the methods written in the trait can be called (18.2). Add `reject` to `State`.
+
+    ```rust
+    trait State {
+        fn request_review(self: Box<Self>) -> Box<dyn State>;
+        fn approve(self: Box<Self>) -> Box<dyn State>;
+        fn reject(self: Box<Self>) -> Box<dyn State>;
+        // ...
+    }
+    ```
+
+    The moment the method is added to the trait, all three `impl`s break with `E0046` (a method is not implemented). **The compiler is demanding "decide this case for every state".** No state can be left out.
+
+    | State | What `reject` returns |
+    |---|---|
+    | `Draft` | `self` |
+    | `PendingReview` | `Box::new(Draft)` |
+    | `Published` | `self` |
+
+    Following the run:
+
+    | Call | Before | After |
+    |---|---|---|
+    | `request_review()` | `Draft` | `PendingReview` |
+    | `reject()` | `PendingReview` | `Draft` |
+    | `approve()` | `Draft` | `Draft`. A draft is not approved |
+    | printed | | `1 []` |
+    | `request_review()`, `approve()` | `Draft` | `Published` |
+    | printed | | `2 [salad]` |
+    | `reject()` | `Published` | `Published` |
+    | printed | | `3 [salad]` |
+
+    That the first line is `[]` is the evidence that rejection worked. Had rejection done nothing, the `approve()` after it would have published the post and printed `1 [salad]`.
+
+    It is tempting to make `reject` a default method and override it only in `PendingReview`, but as the previous problem showed, a default implementation cannot return `self` as a `Box<dyn State>` (`E0277`). So the two implementations that return `self` are written by hand.
+
+    All this change added to `Post` is one method that passes the call on, and the rules all went to the state side. Conversely, if `Post::reject` did not consult the state and always wrote `self.state = Some(Box::new(Draft))`, the first two lines of this `main` would come out the same, but the third would be `3 []`. A published post would go back to a draft. In the state pattern, "what becomes of which state" is for the state objects to decide, and once `Post` starts deciding, the rules split over two places.

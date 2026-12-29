@@ -1,0 +1,147 @@
+id: state-compile-default-returns-self
+kind: compile
+title:
+  ko: "\"그대로 머문다\"를 default method로 빼기"
+  en: "Factoring \"stays as it is\" into a default method"
+prompt:
+  ko: |-
+    대부분의 상태에서 `request_review`는 `self`를 그대로 돌려줍니다. 그 중복을 없애려고 trait에 default 구현을 두고, 달라지는 `Draft`만 덮어쓰게 했습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    In most states `request_review` returns `self` as it is. To remove that duplication, a default implementation was put in the trait, with only `Draft`, which differs, overriding it. Does this code compile? If not, pick the line rustc points at.
+code: |
+  trait State {
+      fn request_review(self: Box<Self>) -> Box<dyn State> {
+          self
+      }
+
+      fn name(&self) -> &'static str;
+  }
+
+  struct Draft;
+  struct PendingReview;
+
+  impl State for Draft {
+      fn request_review(self: Box<Self>) -> Box<dyn State> {
+          Box::new(PendingReview)
+      }
+
+      fn name(&self) -> &'static str {
+          "draft"
+      }
+  }
+
+  impl State for PendingReview {
+      fn name(&self) -> &'static str {
+          "pending review"
+      }
+  }
+
+  fn main() {
+      let state: Box<dyn State> = Box::new(Draft);
+      let state = state.request_review();
+      let state = state.request_review();
+      println!("{}", state.name());
+  }
+expect:
+  compiles: false
+  error: E0277
+  line: 3
+explain:
+  ko: |-
+    컴파일되지 않습니다. 3번 줄에서 `E0277`입니다.
+
+    ```text
+    error[E0277]: the size for values of type `Self` cannot be known at compilation time
+     --> src/main.rs:3:9
+      |
+    3 |         self
+      |         ^^^^ doesn't have a size known at compile-time
+      |
+      = note: required for the cast from `Box<Self>` to `Box<(dyn State + 'static)>`
+    help: consider further restricting `Self`
+      |
+    2 |     fn request_review(self: Box<Self>) -> Box<dyn State> where Self: Sized {
+      |                                                          +++++++++++++++++
+    ```
+
+    `impl State for PendingReview` 안에서 `self`를 돌려주는 것은 됩니다(앞 문제들이 그랬습니다). 같은 코드가 trait의 default method 안에서는 안 됩니다. 차이는 **`Self`가 무엇인지 아는가**입니다.
+
+    | `self`를 돌려주는 곳 | `self`의 타입 | `Box<dyn State>`로 바꾸기 |
+    |---|---|---|
+    | `impl State for PendingReview` 안 | `Box<PendingReview>` | 된다. `PendingReview`의 크기와 vtable을 안다 |
+    | trait의 default method 안 | `Box<Self>`. `Self`는 "`State`를 구현하는 어떤 타입" | 안 된다 |
+
+    `Box<Self>`를 `Box<dyn State>`로 바꾸려면 `Self`에 맞는 vtable을 붙여야 하고, 그러려면 `Self`가 크기를 아는 구체적인 타입이어야 합니다. default method는 `Self`가 크기를 모르는 타입(`dyn State` 자신)일 가능성까지 포함해서 컴파일되므로, 그 변환을 할 수 없습니다.
+
+    rustc의 제안대로 `where Self: Sized`를 붙이면 이 `E0277`은 사라지지만 문제는 풀리지 않습니다. 에러 둘이 새로 나옵니다.
+
+    | 새로 나오는 에러 | 뜻 |
+    |---|---|
+    | `E0310`. the parameter type `Self` may not live long enough | `Box<dyn State>`는 `'static`인 값을 요구하는데 `Self`가 그런지 모른다 |
+    | the `request_review` method cannot be invoked on a trait object | 30번 줄. `where Self: Sized`가 붙은 method는 trait object에서 부를 수 없다 (18.2) |
+
+    첫째는 trait에 `'static` bound를 더해 고칠 수 있지만 둘째는 고칠 수 없습니다. 30번 줄의 `state.request_review()`는 `Box<dyn State>`에서 부르는 것이고, state pattern은 상태를 `Box<dyn State>`로 들고 있다는 것이 전제입니다.
+
+    그래서 **Book의 코드는 "그대로 머문다"를 상태마다 반복해서 씁니다.**
+
+    ```rust
+    impl State for PendingReview {
+        fn request_review(self: Box<Self>) -> Box<dyn State> {
+            self
+        }
+        // ...
+    }
+    ```
+
+    Book은 이 중복을 state pattern을 trait object로 구현할 때의 단점으로 꼽습니다. 상태가 다섯, method가 다섯이면 스물다섯 칸을 모두 손으로 채워야 하고, 대부분이 `self`입니다. 줄이려면 macro를 쓰거나(20.5), 상태를 enum으로 바꿔 `match`의 `other => other` 한 줄로 처리합니다(18.3의 뒷부분).
+
+    `content`처럼 `&self`를 받는 method는 default로 둘 수 있습니다. 문제가 되는 것은 `self: Box<Self>`를 받아 `Box<dyn State>`로 **돌려주는** 모양입니다.
+  en: |-
+    It does not compile: `E0277` on line 3.
+
+    ```text
+    error[E0277]: the size for values of type `Self` cannot be known at compilation time
+     --> src/main.rs:3:9
+      |
+    3 |         self
+      |         ^^^^ doesn't have a size known at compile-time
+      |
+      = note: required for the cast from `Box<Self>` to `Box<(dyn State + 'static)>`
+    help: consider further restricting `Self`
+      |
+    2 |     fn request_review(self: Box<Self>) -> Box<dyn State> where Self: Sized {
+      |                                                          +++++++++++++++++
+    ```
+
+    Returning `self` inside `impl State for PendingReview` works (the earlier problems did so). The same code does not work inside a default method of the trait. The difference is **whether it is known what `Self` is.**
+
+    | Where `self` is returned | Type of `self` | Turning it into `Box<dyn State>` |
+    |---|---|---|
+    | inside `impl State for PendingReview` | `Box<PendingReview>` | works. The size and vtable of `PendingReview` are known |
+    | inside the trait's default method | `Box<Self>`. `Self` is "some type that implements `State`" | does not work |
+
+    Turning a `Box<Self>` into a `Box<dyn State>` means attaching the vtable that fits `Self`, and for that `Self` has to be a concrete type of known size. A default method is compiled to cover even the possibility that `Self` is a type of unknown size (`dyn State` itself), so the conversion cannot be done.
+
+    Adding `where Self: Sized` as rustc suggests makes this `E0277` go away, and does not solve the problem. Two new errors come up.
+
+    | New error | Meaning |
+    |---|---|
+    | `E0310`. the parameter type `Self` may not live long enough | a `Box<dyn State>` asks for a `'static` value, and it is not known that `Self` is one |
+    | the `request_review` method cannot be invoked on a trait object | line 30. A method with `where Self: Sized` cannot be called on a trait object (18.2) |
+
+    The first can be fixed by adding a `'static` bound to the trait, and the second cannot be fixed. `state.request_review()` on line 30 is a call on a `Box<dyn State>`, and the state pattern rests on holding the state as a `Box<dyn State>`.
+
+    So **the Book's code writes "stays as it is" again in every state.**
+
+    ```rust
+    impl State for PendingReview {
+        fn request_review(self: Box<Self>) -> Box<dyn State> {
+            self
+        }
+        // ...
+    }
+    ```
+
+    The Book lists this duplication as a downside of implementing the state pattern with trait objects. With five states and five methods, all twenty-five cells have to be filled in by hand, and most of them are `self`. To cut it down, use a macro (20.5), or turn the states into an enum and handle it with the one line `other => other` in a `match` (the later part of 18.3).
+
+    A method that takes `&self`, such as `content`, can be a default. What causes trouble is the shape that takes `self: Box<Self>` and **returns** it as a `Box<dyn State>`.

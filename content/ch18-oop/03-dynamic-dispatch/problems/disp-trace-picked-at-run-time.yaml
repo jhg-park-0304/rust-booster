@@ -1,0 +1,113 @@
+id: disp-trace-picked-at-run-time
+kind: trace
+title:
+  ko: 실행 중에 고른 타입
+  en: A type picked at run time
+prompt:
+  ko: |-
+    `pick`은 `code`가 짝수면 `Dog`를, 홀수면 `Cat`을 `Box<dyn Speak>`로 돌려줍니다. `Cat`은 default method `twice`를 덮어씁니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    `pick` returns a `Dog` when `code` is even and a `Cat` when it is odd, as a `Box<dyn Speak>`. `Cat` overrides the default method `twice`. Write this program's output.
+code: |
+  trait Speak {
+      fn speak(&self) -> String;
+
+      fn twice(&self) -> String {
+          format!("{} {}", self.speak(), self.speak())
+      }
+  }
+
+  struct Dog;
+
+  struct Cat {
+      lives: u32,
+  }
+
+  impl Speak for Dog {
+      fn speak(&self) -> String {
+          String::from("woof")
+      }
+  }
+
+  impl Speak for Cat {
+      fn speak(&self) -> String {
+          format!("meow{}", self.lives)
+      }
+
+      fn twice(&self) -> String {
+          String::from("purr")
+      }
+  }
+
+  fn pick(code: u32) -> Box<dyn Speak> {
+      if code % 2 == 0 {
+          Box::new(Dog)
+      } else {
+          Box::new(Cat { lives: code })
+      }
+  }
+
+  fn main() {
+      let mut current = pick(4);
+      println!("{}", current.speak());
+
+      for code in [9, 2, 7] {
+          current = pick(code);
+          println!("{} / {}", current.speak(), current.twice());
+      }
+  }
+expect:
+  stdout: |
+    woof
+    meow9 / purr
+    woof / woof woof
+    meow7 / purr
+explain:
+  ko: |-
+    ```text
+    woof
+    meow9 / purr
+    woof / woof woof
+    meow7 / purr
+    ```
+
+    | `code` | `pick`이 돌려주는 것 | `speak()` | `twice()` |
+    |---|---|---|---|
+    | 4 | `Dog` | `woof` | |
+    | 9 | `Cat { lives: 9 }` | `meow9` | `purr` (덮어쓴 것) |
+    | 2 | `Dog` | `woof` | `woof woof` (default) |
+    | 7 | `Cat { lives: 7 }` | `meow7` | `purr` |
+
+    45번 줄의 `current.speak()`와 `current.twice()`는 **loop를 돌 때마다 다른 함수를 부릅니다.** `current`의 타입은 처음부터 끝까지 `Box<dyn Speak>`로 같고, 44번 줄이 안에 든 값을 바꿀 뿐입니다. 값이 바뀌면 함께 들어 있는 vtable 주소도 바뀌고, 호출은 그 표를 따라갑니다.
+
+    컴파일러는 45번 줄을 번역할 때 `Dog`의 `speak`로 갈지 `Cat`의 `speak`로 갈지 알 수 없습니다. `code`가 사용자 입력이나 파일에서 온다면 더 분명합니다. 그래서 "표에서 `speak` 칸을 읽고 거기로 가라"는 code를 만듭니다. 이것이 dynamic dispatch가 필요한 자리입니다.
+
+    **default method도 표에 들어 있습니다.** `Dog`의 표에서 `twice` 칸은 4번 줄의 default 구현을 가리키고, `Cat`의 표에서는 26번 줄을 가리킵니다. default `twice` 안의 `self.speak()`는 `Dog`용으로 만들어진 구현 안에 있으므로 `Dog`의 `speak`를 부릅니다. 그래서 `woof woof`입니다.
+
+    44번 줄의 `current = pick(code)`는 새 `Box`를 넣으면서 전에 들어 있던 값을 정리합니다. 이때 불리는 `drop`도 표에서 찾습니다. `Dog`와 `Cat`은 크기가 다르지만(`Dog`는 0 byte, `Cat`은 4 byte) `Box<dyn Speak>` 자체는 언제나 pointer 두 칸이어서 같은 변수에 번갈아 담을 수 있습니다.
+
+    `pick`의 반환 타입을 `impl Speak`으로 바꾸면 컴파일되지 않습니다. `impl Speak`은 "한 가지 타입"을 뜻하는데 두 갈래가 서로 다른 타입을 돌려주기 때문입니다(`E0308`). **실행 중의 값에 따라 타입이 달라져야 하면 `Box<dyn Trait>`이 필요합니다.**
+  en: |-
+    ```text
+    woof
+    meow9 / purr
+    woof / woof woof
+    meow7 / purr
+    ```
+
+    | `code` | What `pick` returns | `speak()` | `twice()` |
+    |---|---|---|---|
+    | 4 | `Dog` | `woof` | |
+    | 9 | `Cat { lives: 9 }` | `meow9` | `purr` (the override) |
+    | 2 | `Dog` | `woof` | `woof woof` (the default) |
+    | 7 | `Cat { lives: 7 }` | `meow7` | `purr` |
+
+    `current.speak()` and `current.twice()` on line 45 **call different functions on each pass of the loop.** The type of `current` is `Box<dyn Speak>` from start to finish, and line 44 only changes the value inside. When the value changes, the vtable address held with it changes too, and the call follows that table.
+
+    When translating line 45 the compiler cannot know whether to go to `Dog`'s `speak` or `Cat`'s. It is clearer still when `code` comes from user input or a file. So it produces code that says "read the `speak` slot of the table and go there". This is the place where dynamic dispatch is needed.
+
+    **Default methods are in the table too.** In `Dog`'s table the `twice` slot points at the default implementation on line 4, and in `Cat`'s it points at line 26. The `self.speak()` inside the default `twice` is in the copy made for `Dog`, so it calls `Dog`'s `speak`. Hence `woof woof`.
+
+    `current = pick(code)` on line 44 puts in a new `Box` and cleans up the value that was there before. The `drop` called then is found in the table as well. `Dog` and `Cat` differ in size (`Dog` is 0 bytes, `Cat` is 4), but a `Box<dyn Speak>` itself is always two pointer words, so they can take turns in the same variable.
+
+    Changing the return type of `pick` to `impl Speak` does not compile. `impl Speak` means "one type", and the two branches return different types (`E0308`). **When the type has to differ according to a value at run time, `Box<dyn Trait>` is needed.**

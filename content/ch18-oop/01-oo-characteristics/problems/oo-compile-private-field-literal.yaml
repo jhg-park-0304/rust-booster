@@ -1,0 +1,103 @@
+id: oo-compile-private-field-literal
+kind: compile
+title:
+  ko: 음수 잔액으로 계좌 만들기
+  en: Making an account with a negative balance
+prompt:
+  ko: |-
+    `Account`의 `owner`는 `pub`이고 `balance`는 아닙니다. `main`은 `kim`의 계좌를 `open`으로 만들고, `lee`의 계좌는 struct literal로 직접 만들려 합니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `owner` of `Account` is `pub` and `balance` is not. `main` makes `kim`'s account with `open`, and tries to make `lee`'s account directly with a struct literal. Does this code compile? If not, pick the line rustc points at.
+code: |
+  mod bank {
+      pub struct Account {
+          pub owner: String,
+          balance: i64,
+      }
+
+      impl Account {
+          pub fn open(owner: &str) -> Account {
+              Account { owner: owner.to_string(), balance: 0 }
+          }
+
+          pub fn deposit(&mut self, amount: i64) {
+              if amount > 0 {
+                  self.balance += amount;
+              }
+          }
+
+          pub fn balance(&self) -> i64 {
+              self.balance
+          }
+      }
+  }
+
+  use bank::Account;
+
+  fn main() {
+      let mut kim = Account::open("kim");
+      kim.deposit(50);
+      kim.deposit(-80);
+
+      let lee = Account { owner: String::from("lee"), balance: -100 };
+
+      println!("{} {}", kim.owner, kim.balance());
+      println!("{} {}", lee.owner, lee.balance());
+  }
+expect:
+  compiles: false
+  error: E0451
+  line: 31
+explain:
+  ko: |-
+    컴파일되지 않습니다. 31번 줄에서 `E0451`입니다.
+
+    ```text
+    error[E0451]: field `balance` of struct `Account` is private
+      --> src/main.rs:31:53
+       |
+    31 |     let lee = Account { owner: String::from("lee"), balance: -100 };
+       |                                                     ^^^^^^^ private field
+    ```
+
+    struct literal은 모든 field에 값을 적어야 하는데, `balance`는 `bank` 밖에서 이름조차 쓸 수 없습니다. 그래서 **private field가 하나라도 있는 struct는 module 밖에서 literal로 만들 수 없습니다.** `bank` 밖의 코드가 `Account`를 얻는 길은 `Account::open`뿐입니다.
+
+    | 줄 | 하는 일 | 결과 |
+    |---|---|---|
+    | 27 | `Account::open("kim")` | 잔액 `0`으로 시작한다 |
+    | 28 | `deposit(50)` | `50` |
+    | 29 | `deposit(-80)` | 13번 줄의 검사에 걸려 아무 일도 없다. `50` |
+    | 31 | literal로 잔액 `-100` | `E0451` |
+    | 33 | `kim.owner` | `pub` field라 읽을 수 있다 |
+
+    이 module은 "잔액은 음수가 되지 않는다"를 지키려 합니다. `open`은 `0`에서 시작하고 `deposit`은 양수만 받습니다. 31번 줄이 컴파일되었다면 그 두 검사를 모두 건너뛴 계좌가 생깁니다. `E0451`은 값이 **만들어지는 길**까지 module이 쥐게 해 줍니다.
+
+    `owner`는 `pub`이어서 `kim.owner = String::from("park")`처럼 밖에서 바꿀 수도 있습니다. 지켜야 할 약속이 없는 field는 공개해도 됩니다. 리뷰에서 볼 것은 "어느 field가 약속에 묶여 있는가"이고, 묶인 field는 private이어야 합니다.
+
+    field를 모두 `pub`으로 두면 31번 줄이 컴파일됩니다. 그때는 `-100`인 계좌가 만들어지고 `deposit`의 검사는 의미가 없어집니다.
+  en: |-
+    It does not compile: `E0451` on line 31.
+
+    ```text
+    error[E0451]: field `balance` of struct `Account` is private
+      --> src/main.rs:31:53
+       |
+    31 |     let lee = Account { owner: String::from("lee"), balance: -100 };
+       |                                                     ^^^^^^^ private field
+    ```
+
+    A struct literal has to give a value for every field, and outside `bank` the name `balance` cannot even be written. So **a struct with even one private field cannot be made with a literal outside its module.** The only way for code outside `bank` to get an `Account` is `Account::open`.
+
+    | Line | What it does | Result |
+    |---|---|---|
+    | 27 | `Account::open("kim")` | starts with a balance of `0` |
+    | 28 | `deposit(50)` | `50` |
+    | 29 | `deposit(-80)` | stopped by the check on line 13, nothing happens. `50` |
+    | 31 | a literal with balance `-100` | `E0451` |
+    | 33 | `kim.owner` | a `pub` field, so it can be read |
+
+    This module is trying to keep "the balance never goes negative". `open` starts from `0` and `deposit` takes only positive amounts. Had line 31 compiled, there would be an account that skipped both checks. `E0451` puts even **the way a value comes into being** in the module's hands.
+
+    `owner` is `pub`, so it can also be changed from outside, as in `kim.owner = String::from("park")`. A field with no promise to keep may be public. What to look at in review is "which fields are tied to a promise", and a tied field has to be private.
+
+    With every field `pub`, line 31 compiles. Then an account at `-100` exists and the check in `deposit` means nothing.

@@ -1,0 +1,146 @@
+id: disp-compile-returns-self
+kind: compile
+title:
+  ko: Self를 돌려주는 method가 있는 trait
+  en: A trait with a method that returns Self
+prompt:
+  ko: |-
+    `Shape`에는 `area` 말고도, 두 배 크기의 같은 도형을 돌려주는 `doubled`가 있습니다. `main`은 `Square` 하나로 두 method를 부릅니다. 여기에 여러 도형을 담을 `Canvas`를 새로 정의했습니다(아직 쓰지는 않습니다). 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    Besides `area`, `Shape` has `doubled`, which returns the same shape at twice the size. `main` calls both methods on one `Square`. A `Canvas` that will hold several shapes has been newly defined (and is not used yet). Does this code compile? If not, pick the line rustc points at.
+code: |
+  trait Shape {
+      fn area(&self) -> u32;
+      fn doubled(&self) -> Self;
+  }
+
+  struct Square {
+      side: u32,
+  }
+
+  impl Shape for Square {
+      fn area(&self) -> u32 {
+          self.side * self.side
+      }
+
+      fn doubled(&self) -> Self {
+          Square { side: self.side * 2 }
+      }
+  }
+
+  struct Canvas {
+      shapes: Vec<Box<dyn Shape>>,
+  }
+
+  fn main() {
+      let small = Square { side: 2 };
+      let big = small.doubled();
+      println!("{} {}", small.area(), big.area());
+  }
+expect:
+  compiles: false
+  error: E0038
+  line: 21
+explain:
+  ko: |-
+    컴파일되지 않습니다. 21번 줄에서 `E0038`입니다.
+
+    ```text
+    error[E0038]: the trait `Shape` is not dyn compatible
+      --> src/main.rs:21:21
+       |
+    21 |     shapes: Vec<Box<dyn Shape>>,
+       |                     ^^^^^^^^^ `Shape` is not dyn compatible
+       |
+    note: for a trait to be dyn compatible it needs to allow building a vtable
+          for more information, visit <https://doc.rust-lang.org/reference/items/traits.html#dyn-compatibility>
+      --> src/main.rs:3:26
+       |
+     1 | trait Shape {
+       |       ----- this trait is not dyn compatible...
+     2 |     fn area(&self) -> u32;
+     3 |     fn doubled(&self) -> Self;
+       |                          ^^^^ ...because method `doubled` references the `Self` type in its return type
+       = help: consider moving `doubled` to another trait
+       = help: only type `Square` implements `Shape`; consider using it directly instead.
+    ```
+
+    에러는 `dyn Shape`라고 **쓴 자리**인 21번 줄에서 나고, 원인은 note가 가리키는 3번 줄에 있습니다. `Canvas`를 지우면 이 프로그램은 컴파일되고 `4 16`을 출력합니다. trait 정의 자체는 잘못되지 않았습니다. **이 trait은 `dyn`으로 쓸 수 없을 뿐입니다.**
+
+    `doubled`가 문제인 이유는 호출하는 쪽에서 보면 분명합니다.
+
+    ```rust
+    let shape: &dyn Shape = /* Square인지 Circle인지 모른다 */;
+    let bigger = shape.doubled();   // bigger의 타입은? 몇 byte인가?
+    ```
+
+    `Self`는 "이 method가 불린 값의 타입"입니다. `Square`에서 부르면 `Square`가 돌아오고 `Circle`에서 부르면 `Circle`이 돌아옵니다. `dyn Shape`를 통해 부르면 그 타입이 지워져 있으므로, 컴파일러는 `bigger`를 놓을 자리의 크기를 정할 수 없습니다.
+
+    | trait에 있는 것 | `dyn`으로 쓰면 | rustc가 말하는 이유 |
+    |---|---|---|
+    | `fn area(&self) -> u32` | 된다 | |
+    | `fn doubled(&self) -> Self` | `E0038` | references the `Self` type in its return type |
+    | `fn put<T: ToString>(&mut self, value: T)` | `E0038` | has generic type parameters |
+    | `fn make() -> Self` | `E0038` | has no `self` parameter |
+
+    고치는 방법은 무엇이 필요한지에 달려 있습니다.
+
+    | 방법 | 결과 |
+    |---|---|
+    | `fn doubled(&self) -> Box<dyn Shape>` | 돌려주는 타입도 지운다. trait object에서 부를 수 있다 |
+    | `fn doubled(&self) -> Self where Self: Sized;` | `dyn Shape`가 되지만, trait object에서는 `doubled`를 부를 수 없다 |
+    | `doubled`를 다른 trait으로 옮긴다 | `Shape`는 `dyn`으로 쓰고, `doubled`는 타입을 아는 곳에서만 쓴다 |
+    | `Canvas<T: Shape> { shapes: Vec<T> }` | `dyn`을 쓰지 않는다. 한 `Canvas`에는 한 종류만 들어간다 |
+
+    리뷰에서 이 규칙이 중요해지는 것은 **trait에 method를 더하는 변경**입니다. 누군가 `Shape`에 `doubled`를 더하면 trait을 고친 파일은 문제없이 컴파일되고, `dyn Shape`를 쓰던 멀리 떨어진 코드가 전부 깨집니다. library의 public trait이라면 그 library를 쓰는 다른 crate가 깨집니다.
+  en: |-
+    It does not compile: `E0038` on line 21.
+
+    ```text
+    error[E0038]: the trait `Shape` is not dyn compatible
+      --> src/main.rs:21:21
+       |
+    21 |     shapes: Vec<Box<dyn Shape>>,
+       |                     ^^^^^^^^^ `Shape` is not dyn compatible
+       |
+    note: for a trait to be dyn compatible it needs to allow building a vtable
+          for more information, visit <https://doc.rust-lang.org/reference/items/traits.html#dyn-compatibility>
+      --> src/main.rs:3:26
+       |
+     1 | trait Shape {
+       |       ----- this trait is not dyn compatible...
+     2 |     fn area(&self) -> u32;
+     3 |     fn doubled(&self) -> Self;
+       |                          ^^^^ ...because method `doubled` references the `Self` type in its return type
+       = help: consider moving `doubled` to another trait
+       = help: only type `Square` implements `Shape`; consider using it directly instead.
+    ```
+
+    The error is on line 21, **where `dyn Shape` is written**, and the cause is on line 3, which the note points at. With `Canvas` deleted this program compiles and prints `4 16`. Nothing is wrong with the trait definition itself. **This trait just cannot be used as `dyn`.**
+
+    Why `doubled` is the problem is clear from the caller's side.
+
+    ```rust
+    let shape: &dyn Shape = /* a Square or a Circle, unknown */;
+    let bigger = shape.doubled();   // what is the type of bigger? How many bytes?
+    ```
+
+    `Self` is "the type of the value this method was called on". Called on a `Square` it returns a `Square`, and on a `Circle`, a `Circle`. Called through a `dyn Shape`, that type has been erased, so the compiler cannot fix the size of the place where `bigger` goes.
+
+    | What the trait has | Used as `dyn` | The reason rustc gives |
+    |---|---|---|
+    | `fn area(&self) -> u32` | works | |
+    | `fn doubled(&self) -> Self` | `E0038` | references the `Self` type in its return type |
+    | `fn put<T: ToString>(&mut self, value: T)` | `E0038` | has generic type parameters |
+    | `fn make() -> Self` | `E0038` | has no `self` parameter |
+
+    The fix depends on what is needed.
+
+    | Way | Result |
+    |---|---|
+    | `fn doubled(&self) -> Box<dyn Shape>` | the returned type is erased too. Can be called on a trait object |
+    | `fn doubled(&self) -> Self where Self: Sized;` | `dyn Shape` works, but `doubled` cannot be called on a trait object |
+    | move `doubled` to another trait | `Shape` is used as `dyn`, and `doubled` only where the type is known |
+    | `Canvas<T: Shape> { shapes: Vec<T> }` | no `dyn`. One `Canvas` holds one kind only |
+
+    Where this rule matters in review is **a change that adds a method to a trait.** When someone adds `doubled` to `Shape`, the file with the trait compiles without trouble, and all the far-away code that used `dyn Shape` breaks. For a public trait of a library, it is the other crates using that library that break.

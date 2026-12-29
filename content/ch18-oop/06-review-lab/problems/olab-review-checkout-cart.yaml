@@ -1,0 +1,491 @@
+id: olab-review-checkout-cart
+kind: review
+title:
+  ko: 할인 rule과 결제 상태를 가진 Cart
+  en: A Cart with discount rules and a payment state
+prompt:
+  ko: |-
+    AI가 작성한 코드입니다. 경고 없이 컴파일되고, 기존 테스트인 아래 `main`의 출력도 기대한 값과 같습니다. 요구사항은 다음과 같습니다.
+
+    - `Cart`는 물건 값과 할인 rule을 담는다. `total()`은 할인한 뒤 낼 금액을 돌려준다. `total()`은 화면을 그릴 때마다 불리므로 계산해 둔 값을 돌려준다. **그 값은 언제나 담긴 물건과 rule에 맞아야 한다.**
+    - 할인은 rule마다 물건 값의 합을 보고 계산하고, 모두 더해서 뺀다. 낼 금액은 0 아래로 내려가지 않는다.
+    - **할인 rule은 다른 팀이 더한다.** 자기 crate에서 `Rule`을 구현해 `add_rule`로 넣으면, `checkout` module을 고치지 않아도 그 할인이 적용되어야 한다.
+    - 결제가 끝난 cart에는 물건을 더할 수 없다. **결제에 실패한 cart는 그대로 계속 쓸 수 있어야 한다.** 물건을 더하거나 다시 결제할 수 있다.
+
+    리뷰 코멘트를 작성하세요. 문제마다 어느 줄인지, 왜 문제인지, 어떻게 고칠지를 씁니다.
+  en: |-
+    An AI wrote this code. It compiles with no warnings, and the output of the existing test, the `main` below, is what was expected. The requirements are:
+
+    - A `Cart` holds item prices and discount rules. `total()` returns the amount to pay after discounts. `total()` is called every time the screen is drawn, so it returns a value computed ahead. **That value must always match the items and rules in the cart.**
+    - Each rule computes its discount from the sum of the prices, and the discounts are added up and taken off. The amount to pay does not go below 0.
+    - **Discount rules are added by other teams.** When one implements `Rule` in its own crate and puts it in with `add_rule`, that discount has to apply without the `checkout` module being changed.
+    - No item can be added to a cart that has been paid. **A cart whose payment failed must stay usable as it is:** items can be added and payment tried again.
+
+    Write your review comments. For each problem say which line, why it is a problem, and how to fix it.
+code: |
+  mod checkout {
+      /// A discount rule. Other teams add their own by implementing this trait.
+      pub trait Rule {
+          fn name(&self) -> &str;
+          fn amount(&self) -> u32;
+      }
+
+      /// A percentage off the sum of the prices.
+      pub struct Percent(pub u32);
+
+      /// A fixed amount off.
+      pub struct Flat(pub u32);
+
+      impl Rule for Percent {
+          fn name(&self) -> &str {
+              "percent"
+          }
+
+          fn amount(&self) -> u32 {
+              self.0
+          }
+      }
+
+      impl Rule for Flat {
+          fn name(&self) -> &str {
+              "flat"
+          }
+
+          fn amount(&self) -> u32 {
+              self.0
+          }
+      }
+
+      trait State {
+          fn pay(self: Box<Self>) -> Box<dyn State>;
+          fn is_open(&self) -> bool;
+      }
+
+      struct Open;
+      struct Paid;
+
+      impl State for Open {
+          fn pay(self: Box<Self>) -> Box<dyn State> {
+              Box::new(Paid)
+          }
+
+          fn is_open(&self) -> bool {
+              true
+          }
+      }
+
+      impl State for Paid {
+          fn pay(self: Box<Self>) -> Box<dyn State> {
+              self
+          }
+
+          fn is_open(&self) -> bool {
+              false
+          }
+      }
+
+      pub struct Cart {
+          pub prices: Vec<u32>,
+          pub rules: Vec<Box<dyn Rule>>,
+          total: u32,
+          state: Option<Box<dyn State>>,
+      }
+
+      impl Cart {
+          pub fn new() -> Cart {
+              Cart { prices: Vec::new(), rules: Vec::new(), total: 0, state: Some(Box::new(Open)) }
+          }
+
+          /// Adds an item. Returns false once the cart is paid.
+          pub fn add(&mut self, price: u32) -> bool {
+              if !self.state.as_ref().unwrap().is_open() {
+                  return false;
+              }
+              self.prices.push(price);
+              self.refresh();
+              true
+          }
+
+          pub fn add_rule(&mut self, rule: Box<dyn Rule>) {
+              self.rules.push(rule);
+              self.refresh();
+          }
+
+          /// The amount to pay, after discounts. Kept up to date by `refresh`.
+          pub fn total(&self) -> u32 {
+              self.total
+          }
+
+          fn refresh(&mut self) {
+              let subtotal: u32 = self.prices.iter().sum();
+              let mut discount = 0;
+              for rule in &self.rules {
+                  discount += match rule.name() {
+                      "percent" => subtotal * rule.amount() / 100,
+                      "flat" => rule.amount(),
+                      _ => 0,
+                  };
+              }
+              self.total = subtotal.saturating_sub(discount);
+          }
+
+          /// Pays for the cart and returns the change.
+          pub fn pay(&mut self, cash: u32) -> Result<u32, String> {
+              let state = self.state.take().unwrap();
+              if !state.is_open() {
+                  self.state = Some(state);
+                  return Err(String::from("already paid"));
+              }
+              if cash < self.total {
+                  return Err(format!("{} more needed", self.total - cash));
+              }
+              self.state = Some(state.pay());
+              Ok(cash - self.total)
+          }
+      }
+  }
+harness: |
+  use checkout::{Cart, Flat, Percent};
+
+  fn main() {
+      let mut cart = Cart::new();
+      cart.add_rule(Box::new(Percent(10)));
+      cart.add_rule(Box::new(Flat(50)));
+      cart.add(1000);
+      cart.add(500);
+      println!("{} items, total {}", cart.prices.len(), cart.total());
+
+      match cart.pay(2000) {
+          Ok(change) => println!("paid, change {change}"),
+          Err(message) => println!("{message}"),
+      }
+      println!("add after paying: {}", cart.add(100));
+      println!("pay again: {:?}", cart.pay(2000));
+  }
+expect:
+  stdout: |
+    2 items, total 1300
+    paid, change 700
+    add after paying: false
+    pay again: Err("already paid")
+issues:
+  - id: rules-dispatched-by-name
+    severity: major
+    lines: [98, 101]
+    title:
+      ko: "`refresh`가 rule의 이름 문자열로 `match`해서 할인을 계산하므로, 다른 팀이 더한 rule은 `_ => 0`에 걸려 조용히 무시된다"
+      en: "`refresh` computes the discount with a `match` on the rule's name string, so a rule added by another team lands on `_ => 0` and is silently ignored"
+    detail:
+      ko: |-
+        98번째 줄은 `rule.name()`이 돌려준 문자열로 갈라진다. 아는 이름은 `"percent"`와 `"flat"`뿐이고, 101번째 줄의 `_ => 0`이 나머지를 모두 할인 0으로 만든다. 3~6번째 줄의 `Rule` trait에는 `name`과 `amount`만 있고, 할인을 계산하는 식은 `Cart` 안에 있다. 다른 팀이 `Rule`을 구현한 타입(예: 이름이 `"bulk"`인 것)을 `add_rule`로 넣으면 컴파일되고 목록에도 들어가지만 `total()`은 달라지지 않는다. 실제로 넣어 보면 `total 1300` 그대로다. 요구사항은 `checkout` module을 고치지 않아도 그 할인이 적용되어야 한다고 한다. 기존 테스트는 이 module에 들어 있는 rule 둘만 써서 드러나지 않는다. rule을 `Box<dyn Rule>`로 담아 놓고 dynamic dispatch는 쓰지 않은 것이다. trait에 `fn discount(&self, subtotal: u32) -> u32`를 두고 rule마다 자기 계산을 구현하게 한다. `refresh`는 `self.rules.iter().map(|rule| rule.discount(subtotal)).sum()`이 되고, `name`, `amount`, 문자열 `match`는 없어진다. 지금의 trait 모양으로는 "합이 1000을 넘을 때만" 같은 조건을 표현할 방법도 없다.
+      en: |-
+        Line 98 branches on the string `rule.name()` returns. The only names it knows are `"percent"` and `"flat"`, and the `_ => 0` on line 101 turns everything else into a discount of 0. The `Rule` trait on lines 3 to 6 has only `name` and `amount`, and the formulas that compute a discount are inside `Cart`. When another team puts a type that implements `Rule` (one named `"bulk"`, say) in with `add_rule`, it compiles and goes into the list, yet `total()` does not change. Tried for real, it stays `total 1300`. The requirements say that discount has to apply without the `checkout` module being changed. The existing test uses only the two rules that come with this module, so nothing shows. The rules are held as `Box<dyn Rule>` and then dynamic dispatch is not used. Put `fn discount(&self, subtotal: u32) -> u32` in the trait and let each rule implement its own computation. `refresh` becomes `self.rules.iter().map(|rule| rule.discount(subtotal)).sum()`, and `name`, `amount` and the `match` on strings go away. With the present shape of the trait there is also no way to express a condition like "only when the sum is over 1000".
+  - id: pub-fields-bypass-the-cached-total
+    severity: major
+    lines: [63, 64]
+    title:
+      ko: "`prices`와 `rules`가 `pub`이어서 module 밖에서 직접 바꿀 수 있고, 그러면 계산해 둔 `total`이 맞지 않게 된다"
+      en: "`prices` and `rules` are `pub`, so code outside the module can change them directly, and then the precomputed `total` no longer matches"
+    detail:
+      ko: |-
+        91번째 줄의 `total()`은 `refresh`가 계산해 둔 field를 돌려준다. 그 값이 맞으려면 `prices`와 `rules`가 바뀔 때마다 `refresh`가 불려야 하는데, 63~64번째 줄이 두 field를 `pub`으로 열어 두었다. module 밖에서 `cart.prices.push(500)`을 하면 `refresh`를 거치지 않는다. 실제로 해 보면 `3 items, total 1300`이 나온다. 물건은 셋인데 금액은 둘일 때의 값이다. `cart.rules.push(..)`도 같다. 요구사항은 그 값이 언제나 담긴 물건과 rule에 맞아야 한다고 한다. 기존 테스트는 `add`와 `add_rule`만 써서 드러나지 않는다. 두 field를 private으로 바꾸고, 읽는 쪽에는 `len()`이나 `prices(&self) -> &[u32]`처럼 바꿀 수 없는 통로를 준다. 18.1의 `AveragedCollection`과 같은 구조다. 계산해 둔 값이 있는 struct는 그 값의 재료가 되는 field를 열어 둘 수 없다.
+      en: |-
+        `total()` on line 91 returns the field `refresh` computed ahead. For that value to be right, `refresh` has to be called every time `prices` or `rules` changes, yet lines 63 and 64 open the two fields as `pub`. A `cart.prices.push(500)` from outside the module does not go through `refresh`. Tried for real, it prints `3 items, total 1300`: three items, and the amount for two. `cart.rules.push(..)` is the same. The requirements say the value must always match the items and rules in the cart. The existing test uses only `add` and `add_rule`, so nothing shows. Make the two fields private and give readers a way in that cannot change anything, such as `len()` or `prices(&self) -> &[u32]`. It is the same structure as the `AveragedCollection` of 18.1. A struct with a precomputed value cannot leave open the fields that value is made from.
+  - id: state-left-empty-after-failed-payment
+    severity: major
+    lines: [109, 115]
+    title:
+      ko: "`pay`가 `take()`로 상태를 꺼낸 뒤 돈이 모자란 경로에서 다시 넣지 않고 return해서, 그 뒤의 `add`나 `pay`가 panic한다"
+      en: "`pay` takes the state out with `take()` and, on the path where the cash is short, returns without putting it back, so the next `add` or `pay` panics"
+    detail:
+      ko: |-
+        109번째 줄의 `take()`는 상태를 꺼내면서 `self.state`에 `None`을 남긴다. 이미 결제된 경우는 111번째 줄이 상태를 다시 넣고 return한다. 돈이 모자란 경우인 114~116번째 줄은 다시 넣지 않고 115번째 줄에서 return한다. `state`는 그 자리에서 drop되고 `self.state`는 `None`으로 남는다. 그 다음에 부르는 `add`는 76번째 줄의 `unwrap()`에서, `pay`는 109번째 줄의 `unwrap()`에서 panic한다. 실제로 `cart.pay(100)` 뒤에 `cart.add(100)`을 부르면 `Err("1200 more needed")`가 돌아온 뒤 `called Option::unwrap() on a None value`로 끝난다. 요구사항은 결제에 실패한 cart를 그대로 계속 쓸 수 있어야 한다고 한다. 기존 테스트는 실패하는 결제를 한 번도 하지 않는다. 115번째 줄 앞에 `self.state = Some(state);`를 넣으면 고쳐진다. `take()`와 다시 넣는 줄 사이의 모든 return을 확인해야 하는 구조 자체를 없애는 쪽이 더 낫다.
+      en: |-
+        The `take()` on line 109 takes the state out and leaves `None` in `self.state`. In the already-paid case, line 111 puts the state back and returns. Lines 114 to 116, the case where the cash is short, do not put it back and return on line 115. `state` is dropped there and `self.state` stays `None`. An `add` called after that panics at the `unwrap()` on line 76, and a `pay` at the `unwrap()` on line 109. Tried for real, calling `cart.add(100)` after `cart.pay(100)` gets `Err("1200 more needed")` back and then ends with `called Option::unwrap() on a None value`. The requirements say a cart whose payment failed must stay usable as it is. The existing test never makes a payment that fails. Putting `self.state = Some(state);` before line 115 fixes it. Better still is to remove the structure that makes every return between the `take()` and the line that puts the state back something to check.
+  - id: trait-object-for-two-fixed-states
+    severity: minor
+    lines: [34, 66]
+    title:
+      ko: "상태가 `Open`과 `Paid` 둘로 정해져 있고 module 밖으로 나가지 않으므로, `Option<Box<dyn State>>` 대신 enum으로 충분하다"
+      en: "The states are a fixed two, `Open` and `Paid`, and never leave the module, so an enum does instead of `Option<Box<dyn State>>`"
+    detail:
+      ko: |-
+        34번째 줄의 `State`는 private trait이고 구현은 `Open`과 `Paid` 둘뿐이다. 밖에서 상태를 더할 수 없고, 요구사항에도 그런 항목이 없다. 그런데 66번째 줄은 state pattern의 장치를 모두 가져왔다. `Box<dyn State>`, 그것을 꺼내기 위한 `Option`과 `take()`, `self: Box<Self>`를 받는 method다. 동작은 맞다. 하지만 이 장치가 "`take()` 뒤에 다시 넣지 않는 경로"가 생길 자리를 만들었다. `enum State { Open, Paid }`를 field로 두고 `match self.state`로 쓰면 꺼낼 것이 없어서 비워 둘 수도 없고, 상태가 더해질 때 빠진 `match`를 컴파일러가 찾아 준다. trait object로 만든 state pattern은 상태의 목록이 열려 있어야 할 때 쓴다.
+      en: |-
+        The `State` on line 34 is a private trait with just two implementations, `Open` and `Paid`. Nothing outside can add a state, and no requirement asks for that. Yet line 66 brings in all the machinery of the state pattern: a `Box<dyn State>`, an `Option` and `take()` to get it out, and methods that take `self: Box<Self>`. It behaves correctly. But this machinery is what made room for "a path that does not put the state back after `take()`". With an `enum State { Open, Paid }` as the field and `match self.state`, there is nothing to take out, so nothing can be left empty, and when a state is added the compiler finds the `match` that misses it. A state pattern built on trait objects is for when the list of states has to stay open.
+decoys:
+  - id: dynamic-dispatch-is-too-slow
+    severity: major
+    lines: [64, 97]
+    title:
+      ko: "rule을 Box<dyn Rule>로 두어 loop에서 dynamic dispatch가 일어나 느리므로 Cart<R: Rule>처럼 generic으로 바꿔야 한다는 지적"
+      en: "The claim that holding the rules as Box<dyn Rule> makes the loop slow through dynamic dispatch, so it has to become generic, as in Cart<R: Rule>"
+    detail:
+      ko: |-
+        사실이 아니다. `Cart<R: Rule>`의 `Vec<R>`은 한 타입의 rule만 담는다. `Percent`와 `Flat`을 한 cart에 함께 넣을 수 없고(`E0308`), 다른 팀이 만든 타입을 섞는 것은 더욱 안 된다. 요구사항이 "여러 종류의 rule을, 밖에서 더할 수 있게"이므로 trait object가 맞는 선택이다(18.2). 비용도 문제가 되지 않는다. rule 하나에 간접 호출 한 번이고, 그것도 물건이나 rule이 바뀔 때만 일어난다. 이 코드의 문제는 `dyn`을 쓴 것이 아니라, `dyn`으로 담아 놓고 이름으로 `match`한 것이다.
+      en: |-
+        Not true. The `Vec<R>` of a `Cart<R: Rule>` holds rules of one type only. A `Percent` and a `Flat` could not go into one cart together (`E0308`), let alone a type made by another team. The requirement is "several kinds of rule, addable from outside", so a trait object is the right choice (18.2). The cost is no problem either: one indirect call per rule, and only when an item or a rule changes. The trouble with this code is not that it uses `dyn` but that it holds the rules as `dyn` and then matches on a name.
+  - id: boxed-rules-are-leaked
+    severity: major
+    lines: [64, 85]
+    title:
+      ko: "Box<dyn Rule>은 구체 타입을 모르므로 Cart가 사라질 때 rule이 해제되지 않아 메모리가 샌다는 지적"
+      en: "The claim that a Box<dyn Rule> does not know its concrete type, so the rules are not freed when the Cart goes away and memory leaks"
+    detail:
+      ko: |-
+        사실이 아니다. `Box<dyn Rule>`이 가리키는 vtable에는 trait의 method와 함께 그 구체 타입의 drop과 크기가 들어 있다. `Cart`가 drop되면 `Vec`이 drop되고, `Vec`은 `Box`를 하나씩 drop하고, 각 `Box`는 vtable을 통해 안의 값을 정리하고 메모리를 돌려준다. `Drop`을 구현한 rule을 넣어 보면 `Vec`이 사라질 때 rule마다 `drop`이 실행된다. `Cart`에 `Drop`을 직접 쓸 필요가 없다.
+      en: |-
+        Not true. The vtable a `Box<dyn Rule>` points at holds, along with the trait's methods, the drop and the size of the concrete type. When the `Cart` is dropped the `Vec` is dropped, the `Vec` drops its `Box`es one by one, and each `Box` cleans up the value inside through the vtable and gives the memory back. Put in a rule that implements `Drop`, and `drop` runs for every rule when the `Vec` goes away. There is no need to write a `Drop` for `Cart`.
+  - id: returning-self-frees-twice
+    severity: major
+    lines: [53, 54]
+    title:
+      ko: "Paid::pay가 self: Box<Self>로 넘겨받은 box를 그대로 돌려주므로 같은 메모리가 두 번 해제된다는 지적"
+      en: "The claim that Paid::pay returns the very box it took as self: Box<Self>, so the same memory is freed twice"
+    detail:
+      ko: |-
+        사실이 아니다. 53번째 줄의 `self: Box<Self>`는 box의 소유권을 넘겨받는다는 뜻이고, 54번째 줄은 그 소유권을 그대로 호출한 쪽에 돌려준다. 값은 들어왔다가 나갔을 뿐이고 그 사이에 해제되지 않는다. 해제는 마지막에 가진 쪽이 한 번 한다. Book의 state pattern에서 "그대로 머무는" 상태가 쓰는 모양 그대로다. 같은 box로 `pay`를 두 번 불러도 `drop`은 한 번만 실행된다.
+      en: |-
+        Not true. The `self: Box<Self>` on line 53 means taking ownership of the box, and line 54 hands that ownership straight back to the caller. The value came in and went out, and was not freed in between. It is freed once, by whoever holds it last. It is exactly the shape the Book's state pattern uses for a state that "stays as it is". Calling `pay` twice with the same box still runs `drop` only once.
+  - id: option-around-the-state-is-pointless
+    severity: major
+    lines: [66, 109]
+    title:
+      ko: "state를 Option으로 감쌀 이유가 없고 self.state = self.state.pay()로 쓰면 된다는 지적"
+      en: "The claim that there is no reason to wrap the state in an Option, and self.state = self.state.pay() would do"
+    detail:
+      ko: |-
+        사실이 아니다. `State::pay`는 `self: Box<Self>`로 box를 옮겨 받는다. `Cart::pay`의 `self`는 `&mut`로 빌린 것이어서, 그 field에서 값을 옮겨 내면 `E0507`로 컴파일되지 않는다. 빌린 struct의 field는 잠깐이라도 비어 있을 수 없기 때문이다. `Option`과 `take()`는 그 빈 순간을 `None`이라는 값으로 만드는 장치이고, Book의 구현이 쓰는 방법이다. `Box<dyn State>`를 쓰는 한 `Option`은 필요하다. 없애려면 `Option`만 뺄 것이 아니라 상태의 표현을 enum으로 바꿔야 한다.
+      en: |-
+        Not true. `State::pay` takes the box over by move, as `self: Box<Self>`. The `self` of `Cart::pay` is borrowed through `&mut`, so moving a value out of its field does not compile, with `E0507`: a field of a borrowed struct cannot be empty even for a moment. `Option` and `take()` are the device that makes that empty moment a value, `None`, and it is the way the Book's implementation uses. As long as a `Box<dyn State>` is used, the `Option` is needed. Getting rid of it means changing how the state is expressed, to an enum, not just removing the `Option`.
+improved:
+  code: |
+    mod checkout {
+        /// A discount rule. Other teams add their own by implementing this trait.
+        pub trait Rule {
+            /// How much to take off, given the sum of the prices.
+            fn discount(&self, subtotal: u32) -> u32;
+        }
+
+        /// A percentage off the sum of the prices.
+        pub struct Percent(pub u32);
+
+        /// A fixed amount off.
+        pub struct Flat(pub u32);
+
+        impl Rule for Percent {
+            fn discount(&self, subtotal: u32) -> u32 {
+                subtotal * self.0 / 100
+            }
+        }
+
+        impl Rule for Flat {
+            fn discount(&self, _subtotal: u32) -> u32 {
+                self.0
+            }
+        }
+
+        enum State {
+            Open,
+            Paid,
+        }
+
+        pub struct Cart {
+            prices: Vec<u32>,
+            rules: Vec<Box<dyn Rule>>,
+            total: u32,
+            state: State,
+        }
+
+        impl Cart {
+            pub fn new() -> Cart {
+                Cart { prices: Vec::new(), rules: Vec::new(), total: 0, state: State::Open }
+            }
+
+            /// Adds an item. Returns false once the cart is paid.
+            pub fn add(&mut self, price: u32) -> bool {
+                match self.state {
+                    State::Open => {
+                        self.prices.push(price);
+                        self.refresh();
+                        true
+                    }
+                    State::Paid => false,
+                }
+            }
+
+            pub fn add_rule(&mut self, rule: Box<dyn Rule>) {
+                self.rules.push(rule);
+                self.refresh();
+            }
+
+            pub fn len(&self) -> usize {
+                self.prices.len()
+            }
+
+            /// The amount to pay, after discounts. Kept up to date by `refresh`.
+            pub fn total(&self) -> u32 {
+                self.total
+            }
+
+            fn refresh(&mut self) {
+                let subtotal: u32 = self.prices.iter().sum();
+                let discount: u32 = self.rules.iter().map(|rule| rule.discount(subtotal)).sum();
+                self.total = subtotal.saturating_sub(discount);
+            }
+
+            /// Pays for the cart and returns the change. A failed payment leaves the cart open.
+            pub fn pay(&mut self, cash: u32) -> Result<u32, String> {
+                match self.state {
+                    State::Paid => Err(String::from("already paid")),
+                    State::Open if cash < self.total => Err(format!("{} more needed", self.total - cash)),
+                    State::Open => {
+                        self.state = State::Paid;
+                        Ok(cash - self.total)
+                    }
+                }
+            }
+        }
+    }
+  harness: |
+    use checkout::{Cart, Flat, Percent, Rule};
+
+    /// A rule another team wrote: 200 off when the sum of the prices is over 1000.
+    struct Bulk;
+
+    impl Rule for Bulk {
+        fn discount(&self, subtotal: u32) -> u32 {
+            if subtotal > 1000 { 200 } else { 0 }
+        }
+    }
+
+    fn main() {
+        let mut cart = Cart::new();
+        cart.add_rule(Box::new(Percent(10)));
+        cart.add_rule(Box::new(Flat(50)));
+        cart.add(1000);
+        cart.add(500);
+        println!("{} items, total {}", cart.len(), cart.total());
+
+        cart.add_rule(Box::new(Bulk));
+        println!("with bulk rule: total {}", cart.total());
+
+        println!("pay 100: {:?}", cart.pay(100));
+        println!("add after failed pay: {}", cart.add(100));
+        println!("{} items, total {}", cart.len(), cart.total());
+
+        match cart.pay(2000) {
+            Ok(change) => println!("paid, change {change}"),
+            Err(message) => println!("{message}"),
+        }
+        println!("add after paying: {}", cart.add(100));
+        println!("pay again: {:?}", cart.pay(2000));
+    }
+  expect:
+    stdout: |
+      2 items, total 1300
+      with bulk rule: total 1100
+      pay 100: Err("1000 more needed")
+      add after failed pay: true
+      3 items, total 1190
+      paid, change 810
+      add after paying: false
+      pay again: Err("already paid")
+  note:
+    ko: |-
+      고친 코드의 `main`은 원래 테스트가 건드리지 않던 두 경우를 더 확인합니다. module 밖에서 만든 rule(`Bulk`, 합이 1000을 넘으면 200 할인)과 실패하는 결제입니다.
+
+      | 확인하는 것 | 출력 |
+      |---|---|
+      | 밖에서 만든 rule이 적용된다 | `with bulk rule: total 1100` |
+      | 실패한 결제 뒤에도 물건을 더할 수 있다 | `add after failed pay: true`, `3 items, total 1190` |
+      | 그 뒤의 결제가 성공한다 | `paid, change 810` |
+
+      원래 코드에 해 본 것은 다음과 같습니다.
+
+      | 원래 코드에 해 본 것 | 결과 |
+      |---|---|
+      | 이름이 `"bulk"`인 rule을 `add_rule`로 넣는다 | `total 1300` 그대로. 할인이 적용되지 않는다 |
+      | `cart.prices.push(500)` | `3 items, total 1300`. 물건은 셋, 금액은 둘일 때의 값 |
+      | `cart.pay(100)` 뒤에 `cart.add(100)` | `Err("1200 more needed")` 뒤에 panic. `called Option::unwrap() on a None value` |
+
+      세 수정은 모두 **코드를 줄였습니다.**
+
+      | | 원래 | 고친 뒤 |
+      |---|---|---|
+      | `Rule` | `name`, `amount`와 `Cart` 안의 문자열 `match` | `discount` 하나. 계산은 rule 안에 있다 |
+      | field | `pub prices`, `pub rules` | private. 읽는 쪽에는 `len()` |
+      | 상태 | trait, struct 둘, `impl` 둘, `Option`, `take()` | variant 둘인 enum과 `match` |
+
+      `pay`의 `match`는 세 경우를 한 눈에 보여 줍니다. 이미 결제됨, 돈이 모자람, 결제 성공입니다. 앞의 둘은 상태를 건드리지 않으므로 "실패한 cart는 그대로"가 구조에서 나옵니다.
+
+      남는 것이 둘 있습니다.
+
+      **고친 코드의 `match`는 지금 상태가 둘이라서 간단합니다.** 상태마다 동작이 크게 달라지고 수가 늘면 `match`가 여러 method에 흩어집니다. 그때는 상태별 `impl`로 모으는 state pattern이 다시 후보가 됩니다. 기준은 유행이 아니라 "상태의 목록이 열려 있어야 하는가", "규칙을 상태별로 모아 읽고 싶은가"입니다.
+
+      **결제된 cart에 `add_rule`을 부르면 금액이 바뀝니다.** 요구사항이 말하지 않은 경우라서 고치지 않았습니다. 리뷰에서는 질문으로 남길 만합니다.
+    en: |-
+      The `main` of the fixed code checks two more cases the original test did not touch: a rule made outside the module (`Bulk`, 200 off when the sum is over 1000) and a payment that fails.
+
+      | What is checked | Output |
+      |---|---|
+      | A rule made outside applies | `with bulk rule: total 1100` |
+      | Items can still be added after a failed payment | `add after failed pay: true`, `3 items, total 1190` |
+      | The payment after that goes through | `paid, change 810` |
+
+      These were tried on the original code.
+
+      | Tried on the original code | Result |
+      |---|---|
+      | Putting in a rule named `"bulk"` with `add_rule` | still `total 1300`. The discount is not applied |
+      | `cart.prices.push(500)` | `3 items, total 1300`. Three items, and the amount for two |
+      | `cart.add(100)` after `cart.pay(100)` | a panic after `Err("1200 more needed")`: `called Option::unwrap() on a None value` |
+
+      All three fixes **made the code shorter.**
+
+      | | Original | Fixed |
+      |---|---|---|
+      | `Rule` | `name`, `amount`, and a `match` on strings inside `Cart` | one `discount`. The computation lives in the rule |
+      | fields | `pub prices`, `pub rules` | private. Readers get `len()` |
+      | state | a trait, two structs, two `impl`s, an `Option`, `take()` | an enum with two variants and a `match` |
+
+      The `match` in `pay` shows the three cases at a glance: already paid, short of cash, paid. The first two do not touch the state, so "a failed cart stays as it is" comes out of the structure.
+
+      Two things remain.
+
+      **The `match` of the fixed code is simple because there are two states now.** When behavior differs a lot per state and the states grow in number, the `match`es spread over several methods. Then the state pattern, which gathers them into an `impl` per state, is a candidate again. The yardstick is not fashion but "does the list of states have to stay open?" and "do I want to read the rules gathered per state?"
+
+      **Calling `add_rule` on a paid cart changes the amount.** The requirements say nothing about that case, so it was left alone. In a review it is worth leaving as a question.
+explain:
+  ko: |-
+    이 코드는 이 장에서 배운 도구 셋을 모두 썼고, 셋 모두 **모양만 갖췄습니다.**
+
+    | 도구 | 이 코드에서 | 결함 |
+    |---|---|---|
+    | trait object (18.2) | rule을 `Box<dyn Rule>`로 담고는 이름 문자열로 `match`한다 | 새 rule이 조용히 무시된다 |
+    | encapsulation (18.1) | 계산해 둔 `total` 옆에 `pub` field를 둔다 | 금액이 물건과 맞지 않게 된다 |
+    | state pattern (18.3) | `take()` 뒤에 다시 넣지 않는 경로가 있다 | 실패한 결제 뒤에 panic한다 |
+
+    **첫째는 `dyn`을 보고 안심하면 놓칩니다.** `Vec<Box<dyn Rule>>`와 `add_rule(Box<dyn Rule>)`이라는 signature는 "열려 있다"고 말합니다. 그런데 열려 있는지는 signature가 아니라 **trait의 method가 무엇을 하는가**가 정합니다. `Rule`이 가진 것은 이름과 숫자뿐이고, 무엇을 할지는 `Cart`가 이름을 보고 정합니다. 이것은 enum과 `match`를 문자열로 다시 만든 것이고, enum이 주는 검사(`E0004`)마저 없습니다. trait object를 리뷰할 때는 "받는 쪽이 구체 타입이나 이름을 다시 확인하는가"를 봅니다. 확인한다면 dispatch가 두 번 일어나고 있고, 둘째 것이 닫혀 있습니다.
+
+    **둘째는 테스트가 `pub` field를 읽고 있어서 자연스러워 보입니다.** 기존 `main`은 `cart.prices.len()`을 읽습니다. 읽기만 하려고 연 field가 쓰기까지 엽니다. Rust의 `pub` field에는 읽기 전용이 없으므로, 지켜야 할 관계가 있는 struct는 field를 닫고 method로 읽게 합니다.
+
+    **셋째는 실패 경로를 실행해 봐야 보입니다.** `take()`가 있는 함수는 그 아래의 모든 `return`, `?`, panic할 수 있는 호출을 "상태를 다시 넣었는가"로 하나씩 확인합니다. 이 코드의 `pay`는 나가는 길이 셋이고 그 가운데 하나에서 빠졌습니다.
+
+    가짜 지적 넷은 반대 방향의 실수입니다. `dyn`은 느리다, `Box<dyn Trait>`은 해제되지 않는다, `self`를 돌려주면 두 번 해제된다, `Option`은 군더더기다. 모두 다른 언어의 경험이나 막연한 인상에서 나온 말이고, Rust에서 실제로 무슨 일이 일어나는지 확인하면 사실이 아닙니다. 마지막 것은 특히 조심할 만합니다. "`Option`을 없애라"는 그대로 하면 컴파일되지 않습니다. 맞는 지적은 "상태를 enum으로 바꾸면 `Option`이 필요 없어진다"이고, 둘은 다른 말입니다.
+  en: |-
+    This code uses all three tools of this chapter, and all three **in shape only.**
+
+    | Tool | In this code | Defect |
+    |---|---|---|
+    | trait object (18.2) | holds the rules as `Box<dyn Rule>` and then matches on a name string | a new rule is silently ignored |
+    | encapsulation (18.1) | puts `pub` fields next to a precomputed `total` | the amount stops matching the items |
+    | state pattern (18.3) | has a path that does not put the state back after `take()` | a panic after a failed payment |
+
+    **The first is missed by anyone reassured at the sight of `dyn`.** The signatures `Vec<Box<dyn Rule>>` and `add_rule(Box<dyn Rule>)` say "this is open". But whether it is open is decided not by the signatures but by **what the methods of the trait do.** All `Rule` has is a name and a number, and what to do is decided by `Cart` looking at the name. That is an enum and a `match` rebuilt out of strings, without even the check an enum gives (`E0004`). When reviewing a trait object, see "does the receiving side check the concrete type or a name again?" If it does, dispatch is happening twice, and the second one is closed.
+
+    **The second looks natural because the test reads a `pub` field.** The existing `main` reads `cart.prices.len()`. A field opened just for reading is open for writing too. A `pub` field in Rust has no read-only form, so a struct with a relation to keep closes its fields and lets them be read through methods.
+
+    **The third shows only when a failing path is run.** In a function with a `take()`, check every `return`, every `?` and every call that can panic below it, one by one, for "was the state put back?" The `pay` of this code has three ways out, and one of them misses it.
+
+    The four false claims are mistakes in the other direction. `dyn` is slow, a `Box<dyn Trait>` is not freed, returning `self` frees twice, the `Option` is clutter. All come from experience with other languages or a vague impression, and checking what really happens in Rust shows they are not true. The last deserves particular care. "Remove the `Option`", done as said, does not compile. The right comment is "change the state to an enum and the `Option` is no longer needed", and the two are different statements.

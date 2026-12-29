@@ -1,0 +1,142 @@
+id: state-probe-move-out-of-self
+kind: compile
+title:
+  ko: 지금의 상태를 다음 상태로 바꾸기
+  en: Replacing the current state with the next one
+prompt:
+  ko: |-
+    `Post`는 지금의 상태를 `Box<dyn State>`로 갖고 있습니다. 상태의 `request_review`는 자기 자신(`self: Box<Self>`)을 넘겨받아 다음 상태를 돌려줍니다. `Post::request_review`는 그 결과를 `self.state`에 다시 넣습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    A `Post` holds its current state as a `Box<dyn State>`. A state's `request_review` takes itself over (`self: Box<Self>`) and returns the next state. `Post::request_review` puts that result back into `self.state`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  trait State {
+      fn request_review(self: Box<Self>) -> Box<dyn State>;
+      fn name(&self) -> &'static str;
+  }
+
+  struct Draft;
+  struct PendingReview;
+
+  impl State for Draft {
+      fn request_review(self: Box<Self>) -> Box<dyn State> {
+          Box::new(PendingReview)
+      }
+
+      fn name(&self) -> &'static str {
+          "draft"
+      }
+  }
+
+  impl State for PendingReview {
+      fn request_review(self: Box<Self>) -> Box<dyn State> {
+          self
+      }
+
+      fn name(&self) -> &'static str {
+          "pending review"
+      }
+  }
+
+  struct Post {
+      state: Box<dyn State>,
+  }
+
+  impl Post {
+      fn new() -> Post {
+          Post { state: Box::new(Draft) }
+      }
+
+      fn request_review(&mut self) {
+          self.state = self.state.request_review();
+      }
+  }
+
+  fn main() {
+      let mut post = Post::new();
+      println!("{}", post.state.name());
+      post.request_review();
+      println!("{}", post.state.name());
+  }
+expect:
+  compiles: false
+  error: E0507
+  line: 39
+explain:
+  ko: |-
+    컴파일되지 않습니다. 39번 줄에서 `E0507`입니다.
+
+    ```text
+    error[E0507]: cannot move out of `self.state` which is behind a mutable reference
+      --> src/main.rs:39:22
+       |
+    39 |         self.state = self.state.request_review();
+       |                      ^^^^^^^^^^ ---------------- `self.state` moved due to this method call
+       |                      |
+       |                      move occurs because `self.state` has type `Box<dyn State>`, which does not implement the `Copy` trait
+       |
+    note: `State::request_review` takes ownership of the receiver `self`, which moves `self.state`
+      --> src/main.rs:2:23
+       |
+     2 |     fn request_review(self: Box<Self>) -> Box<dyn State>;
+       |                       ^^^^
+    ```
+
+    39번 줄은 두 단계로 실행됩니다.
+
+    | 단계 | 일어나는 일 | `self.state` |
+    |---|---|---|
+    | 1 | `self.state.request_review()`. 2번 줄의 `self: Box<Self>`가 `Box`를 **옮겨 받는다** | 비어 있다 |
+    | 2 | 돌아온 값을 `self.state`에 넣는다 | 새 상태 |
+
+    문제는 1과 2 사이입니다. `Post::request_review`는 `&mut self`를 받았습니다. 빌린 것이므로 `Post`는 호출한 쪽의 것이고, 함수가 어떻게 끝나든 온전한 값으로 돌려줘야 합니다. 1과 2 사이에서 panic이 나면 호출한 쪽에는 `state`가 비어 있는 `Post`가 남고, 그것이 정리될 때 이미 옮겨진 `Box`를 다시 해제하게 됩니다. **Rust는 빌린 값의 field를 잠깐이라도 비워 두는 것을 허락하지 않습니다.**
+
+    "곧 다시 채울 건데"는 통하지 않습니다. 컴파일러가 보는 것은 "비는 순간이 있는가"입니다.
+
+    | 고치는 방법 | 코드 | 뜻 |
+    |---|---|---|
+    | `Option`과 `take()` | `state: Option<Box<dyn State>>`, `if let Some(s) = self.state.take() { self.state = Some(s.request_review()); }` | 비는 순간을 `None`이라는 값으로 만든다. Book의 방법 |
+    | `std::mem::replace` | `let old = std::mem::replace(&mut self.state, Box::new(Draft)); self.state = old.request_review();` | 꺼내는 동시에 임시 값을 넣는다. 빈 순간이 없다 |
+    | method가 `&self`를 받는다 | `fn request_review(&self) -> Box<dyn State>` | 옛 상태를 옮기지 않는다. "그대로 머문다"도 새 `Box`를 만들어야 한다 |
+
+    `take()`는 `Option`에 대해 둘째 방법을 해 주는 method입니다. 값을 꺼내면서 그 자리에 `None`을 넣습니다. `Option<Box<dyn State>>`는 `Box<dyn State>`와 크기가 같아서(`None`이 null pointer로 표현됩니다) 메모리 비용이 없습니다. 대가는 `state`를 읽는 곳마다 `as_ref().unwrap()`이 붙는 것과, "`None`인 채로 남는 경로가 없는가"를 사람이 확인해야 한다는 것입니다.
+
+    rustc가 help로 제안하는 `clone`은 여기서 쓸 수 없습니다. `dyn State`는 `Clone`이 아니고, 될 수도 없습니다(18.2).
+  en: |-
+    It does not compile: `E0507` on line 39.
+
+    ```text
+    error[E0507]: cannot move out of `self.state` which is behind a mutable reference
+      --> src/main.rs:39:22
+       |
+    39 |         self.state = self.state.request_review();
+       |                      ^^^^^^^^^^ ---------------- `self.state` moved due to this method call
+       |                      |
+       |                      move occurs because `self.state` has type `Box<dyn State>`, which does not implement the `Copy` trait
+       |
+    note: `State::request_review` takes ownership of the receiver `self`, which moves `self.state`
+      --> src/main.rs:2:23
+       |
+     2 |     fn request_review(self: Box<Self>) -> Box<dyn State>;
+       |                       ^^^^
+    ```
+
+    Line 39 runs in two steps.
+
+    | Step | What happens | `self.state` |
+    |---|---|---|
+    | 1 | `self.state.request_review()`. The `self: Box<Self>` of line 2 **takes the `Box` over by move** | empty |
+    | 2 | the value that comes back goes into `self.state` | the new state |
+
+    The trouble is between 1 and 2. `Post::request_review` took `&mut self`. That is a borrow, so the `Post` belongs to the caller and has to be handed back whole however the function ends. If a panic came between 1 and 2, the caller would be left with a `Post` whose `state` is empty, and cleaning that up would free a `Box` that was already moved away. **Rust does not allow a field of a borrowed value to be left empty even for a moment.**
+
+    "I am about to fill it again" does not help. What the compiler looks at is "is there a moment when it is empty?"
+
+    | Way to fix | Code | Meaning |
+    |---|---|---|
+    | `Option` and `take()` | `state: Option<Box<dyn State>>`, `if let Some(s) = self.state.take() { self.state = Some(s.request_review()); }` | makes the empty moment a value, `None`. The Book's way |
+    | `std::mem::replace` | `let old = std::mem::replace(&mut self.state, Box::new(Draft)); self.state = old.request_review();` | puts a temporary value in while taking the old one out. No empty moment |
+    | the method takes `&self` | `fn request_review(&self) -> Box<dyn State>` | the old state is not moved. Even "stays as it is" has to make a new `Box` |
+
+    `take()` is the method that does the second way for an `Option`. It takes the value out and puts `None` in its place. An `Option<Box<dyn State>>` is the same size as a `Box<dyn State>` (`None` is represented as a null pointer), so there is no memory cost. The price is an `as_ref().unwrap()` at every place that reads `state`, and that a person has to check "is there a path that leaves it as `None`?"
+
+    The `clone` that rustc suggests in its help cannot be used here. `dyn State` is not `Clone`, and cannot be (18.2).

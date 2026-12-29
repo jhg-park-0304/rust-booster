@@ -1,0 +1,144 @@
+id: ty-compile-mixed-states-in-vec
+kind: compile
+title:
+  ko: 게시되지 않은 글을 한 Vec에 모으기
+  en: Collecting the unpublished posts in one Vec
+prompt:
+  ko: |-
+    상태마다 타입을 둔 버전입니다. 글 셋을 만들어 하나는 초안으로 두고, 하나는 리뷰를 요청하고, 하나는 게시까지 했습니다. 아직 게시되지 않은 둘을 `Vec`에 모아 개수를 셉니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    The version with a type per state. Three posts are made: one stays a draft, one has a review requested, one goes all the way to published. The two that are not published yet are collected in a `Vec` and counted. Does this code compile? If not, pick the line rustc points at.
+code: |
+  struct Post {
+      content: String,
+  }
+
+  struct DraftPost {
+      content: String,
+  }
+
+  struct PendingReviewPost {
+      content: String,
+  }
+
+  impl DraftPost {
+      fn request_review(self) -> PendingReviewPost {
+          PendingReviewPost { content: self.content }
+      }
+  }
+
+  impl PendingReviewPost {
+      fn approve(self) -> Post {
+          Post { content: self.content }
+      }
+  }
+
+  fn main() {
+      let first = DraftPost { content: String::from("salad") };
+      let second = DraftPost { content: String::from("soup") };
+      let third = DraftPost { content: String::from("stew") };
+
+      let second = second.request_review();
+      let third = third.request_review().approve();
+      println!("{}", third.content);
+
+      let queue = vec![first, second];
+      println!("{} posts are not published yet", queue.len());
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 34
+explain:
+  ko: |-
+    컴파일되지 않습니다. 34번 줄에서 `E0308`입니다.
+
+    ```text
+    error[E0308]: mismatched types
+      --> src/main.rs:34:29
+       |
+    34 |     let queue = vec![first, second];
+       |                             ^^^^^^ expected `DraftPost`, found `PendingReviewPost`
+    ```
+
+    34번 줄에 이른 변수들의 타입은 이렇습니다.
+
+    | 변수 | 타입 |
+    |---|---|
+    | `first` | `DraftPost` |
+    | `second` (30번 줄에서 다시 받았다) | `PendingReviewPost` |
+    | `third` (31번 줄에서 다시 받았다) | `Post` |
+
+    `Vec<T>`는 한 타입의 값만 담습니다(18.2). 첫 요소가 `DraftPost`이므로 `Vec<DraftPost>`가 되고, `second`는 들어갈 수 없습니다. 사람에게는 둘 다 "글"이지만 컴파일러에게 `DraftPost`와 `PendingReviewPost`는 `i32`와 `String`만큼 다른 타입입니다.
+
+    **이것이 상태를 타입으로 옮긴 값입니다.** 상태가 다른 값을 섞을 수 없다는 성질이 "초안의 내용을 읽지 못한다"를 지켜 주는 동시에 "여러 상태의 글을 한 목록에 담는다"를 막습니다. 한쪽만 얻을 수는 없습니다.
+
+    | 하고 싶은 일 | `Box<dyn State>` | enum | 상태마다 타입 |
+    |---|---|---|---|
+    | 모든 글을 한 `Vec`에 | `Vec<Post>` | `Vec<Post>` | 그대로는 안 된다 |
+    | DB에서 읽은 상태로 글 만들기 | 된다 | 된다 | 어느 타입이 될지 컴파일할 때 알 수 없다 |
+    | 상태별 개수 세기 | 상태에 묻는 method가 필요하다 | `match`나 `matches!` | 타입별로 다른 `Vec`을 둔다 |
+
+    타입 버전에서 섞어 담아야 하면 enum으로 감쌉니다.
+
+    ```rust
+    enum AnyPost {
+        Draft(DraftPost),
+        Pending(PendingReviewPost),
+        Published(Post),
+    }
+
+    let queue = vec![AnyPost::Draft(first), AnyPost::Pending(second)];
+    ```
+
+    이렇게 하면 "지금 어떤 상태인지 실행 중에 확인하는" 코드가 `match`로 돌아옵니다. 대신 `match`의 arm 안에서는 다시 구체 타입입니다. `AnyPost::Draft(draft)` arm의 `draft`는 `DraftPost`이므로 `request_review`는 부를 수 있고 `approve`는 부를 수 없습니다. 실행 중에 정해지는 부분은 enum이, 그 안에서 할 수 있는 일은 타입이 맡습니다.
+
+    trait object로 담는 방법(`Vec<Box<dyn Summary>>`)도 있지만, 그러면 trait에 적은 method만 남고 `request_review`나 `approve`처럼 타입마다 다른 전이는 부를 수 없습니다.
+
+    설계를 고를 때 물을 것은 "잘못된 순서를 막고 싶은가"만이 아닙니다. **"이 값들이 어디에서 오고 어디에 모이는가"** 도 물어야 합니다. 글이 코드 안에서 한 줄로 만들어져 흘러가면 타입이 잘 맞고, 저장소에서 읽어 목록으로 다루면 enum이 먼저 필요합니다.
+  en: |-
+    It does not compile: `E0308` on line 34.
+
+    ```text
+    error[E0308]: mismatched types
+      --> src/main.rs:34:29
+       |
+    34 |     let queue = vec![first, second];
+       |                             ^^^^^^ expected `DraftPost`, found `PendingReviewPost`
+    ```
+
+    These are the types of the variables by the time line 34 is reached.
+
+    | Variable | Type |
+    |---|---|
+    | `first` | `DraftPost` |
+    | `second` (received again on line 30) | `PendingReviewPost` |
+    | `third` (received again on line 31) | `Post` |
+
+    A `Vec<T>` holds values of one type only (18.2). The first element is a `DraftPost`, so this is a `Vec<DraftPost>`, and `second` cannot go in. To a person both are "posts", but to the compiler `DraftPost` and `PendingReviewPost` are as different as `i32` and `String`.
+
+    **This is the price of moving the state into the types.** The property that values in different states cannot be mixed is what keeps "the content of a draft cannot be read", and at the same time it blocks "posts in several states in one list". You cannot have just one side of it.
+
+    | What you want to do | `Box<dyn State>` | enum | a type per state |
+    |---|---|---|---|
+    | every post in one `Vec` | `Vec<Post>` | `Vec<Post>` | not as it is |
+    | build a post from a state read from a database | possible | possible | which type it will be is not known at compile time |
+    | count posts per state | needs a method that asks the state | `match` or `matches!` | keep a separate `Vec` per type |
+
+    When the typed version has to mix them, wrap them in an enum.
+
+    ```rust
+    enum AnyPost {
+        Draft(DraftPost),
+        Pending(PendingReviewPost),
+        Published(Post),
+    }
+
+    let queue = vec![AnyPost::Draft(first), AnyPost::Pending(second)];
+    ```
+
+    This brings back, as a `match`, the code that "checks at run time which state it is in". In exchange, inside an arm of the `match` the value is a concrete type again. The `draft` of the `AnyPost::Draft(draft)` arm is a `DraftPost`, so `request_review` can be called on it and `approve` cannot. The enum takes the part that is decided at run time, and the types take what may be done inside it.
+
+    Holding them as trait objects (`Vec<Box<dyn Summary>>`) is possible too, but then only the methods written in the trait remain, and transitions that differ per type, like `request_review` and `approve`, cannot be called.
+
+    The question to ask when picking a design is not only "do I want to block the wrong order?" **"Where do these values come from, and where are they gathered?"** has to be asked too. When a post is made and flows along one line inside the code, types fit well; when posts are read from storage and handled as a list, an enum is needed first.

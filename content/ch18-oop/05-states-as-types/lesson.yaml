@@ -1,0 +1,16 @@
+id: ch18-states-as-types
+title:
+  ko: 상태를 enum으로, 타입으로 표현하기
+  en: States as an enum, states as types
+book:
+  section: "18.3"
+  url: https://doc.rust-lang.org/book/ch18-03-oo-design-patterns.html#why-not-an-enum
+probes:
+  - ty-probe-draft-has-no-content
+problems:
+  - ty-trace-wildcard-hides-new-state
+  - ty-compile-match-misses-new-state
+  - ty-compile-draft-used-after-review
+  - ty-compile-mixed-states-in-vec
+  - ty-trace-approve-returns-result
+  - ty-fix-enum-transition

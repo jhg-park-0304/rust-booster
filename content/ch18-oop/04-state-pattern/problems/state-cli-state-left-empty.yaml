@@ -1,0 +1,162 @@
+id: state-cli-state-left-empty
+kind: cli
+title:
+  ko: 빈 글의 리뷰 요청
+  en: A review request for an empty post
+prompt:
+  ko: |-
+    `Post::request_review`에 검사가 하나 더해졌습니다. 글이 비어 있으면 `nothing to review`를 출력하고 돌아갑니다. 이 프로그램은 **경고 없이 컴파일됩니다.** 인자 없이 실행했을 때의 결과 세 가지를 예측하세요.
+  en: |-
+    One check was added to `Post::request_review`. When the text is empty it prints `nothing to review` and returns. This program **compiles with no warning.** Predict the three results of running it with no arguments.
+code: |
+  trait State {
+      fn request_review(self: Box<Self>) -> Box<dyn State>;
+      fn name(&self) -> &'static str;
+  }
+
+  struct Draft;
+  struct PendingReview;
+
+  impl State for Draft {
+      fn request_review(self: Box<Self>) -> Box<dyn State> {
+          Box::new(PendingReview)
+      }
+
+      fn name(&self) -> &'static str {
+          "draft"
+      }
+  }
+
+  impl State for PendingReview {
+      fn request_review(self: Box<Self>) -> Box<dyn State> {
+          self
+      }
+
+      fn name(&self) -> &'static str {
+          "pending"
+      }
+  }
+
+  struct Post {
+      state: Option<Box<dyn State>>,
+      content: String,
+  }
+
+  impl Post {
+      fn new(content: &str) -> Post {
+          Post { state: Some(Box::new(Draft)), content: content.to_string() }
+      }
+
+      fn request_review(&mut self) {
+          if let Some(state) = self.state.take() {
+              if self.content.is_empty() {
+                  println!("nothing to review");
+                  return;
+              }
+              self.state = Some(state.request_review());
+          }
+      }
+
+      fn status(&self) -> &'static str {
+          self.state.as_ref().unwrap().name()
+      }
+  }
+
+  fn main() {
+      let mut first = Post::new("salad");
+      first.request_review();
+      println!("first: {}", first.status());
+
+      let mut second = Post::new("");
+      println!("second: {}", second.status());
+      second.request_review();
+      println!("second: {}", second.status());
+  }
+run:
+  args: []
+expect:
+  stdout: |
+    first: pending
+    second: draft
+    nothing to review
+  stderr: panic
+  exit: 101
+explain:
+  ko: |-
+    | 남기는 것 | 값 |
+    |---|---|
+    | stdout | `first: pending`, `second: draft`, `nothing to review` |
+    | stderr | panic 메시지 |
+    | exit code | `101` |
+
+    ```text
+    thread 'main' panicked at src/main.rs:50:29:
+    called `Option::unwrap()` on a `None` value
+    ```
+
+    panic이 난 곳은 50번 줄, `status` 안의 `unwrap()`입니다. **원인은 43번 줄의 `return`에 있습니다.**
+
+    | 줄 | 일어나는 일 | `second.state` |
+    |---|---|---|
+    | 59 | `Post::new("")` | `Some(Draft)` |
+    | 60 | `second: draft` 출력 | `Some(Draft)` |
+    | 40 | `self.state.take()`. 상태를 꺼내 `state`에 담는다 | **`None`** |
+    | 41 | 글이 비어 있다 | `None` |
+    | 42 | `nothing to review` 출력 | `None` |
+    | 43 | `return`. 지역 변수 `state`가 정리된다. 다시 넣지 않았다 | `None` |
+    | 50 | `self.state.as_ref().unwrap()` | panic |
+
+    `take()`는 값을 꺼내면서 그 자리에 `None`을 남깁니다. 45번 줄이 새 상태를 다시 넣어 주기로 되어 있는데, 43번 줄의 `return`이 그 줄을 건너뜁니다. 꺼낸 `Draft`는 `state` 변수와 함께 사라지고, `Post`는 상태가 없는 채로 남습니다.
+
+    `first`는 글이 있어서 45번 줄까지 갔고 문제가 없습니다. 글이 있는 post로만 테스트하면 이 버그는 보이지 않습니다.
+
+    **`Option`과 `take()`는 "잠깐 비는 순간"을 컴파일러가 받아들이게 해 주는 대신, 그 순간이 끝났는지 확인하는 일을 사람에게 넘깁니다.** 타입은 `Option<Box<dyn State>>`이고 `None`은 맞는 값이므로 컴파일러는 아무 말도 하지 않습니다. 50번 줄의 `unwrap()`은 "여기는 언제나 `Some`이다"라는, 코드 어디에도 검사되지 않는 가정입니다.
+
+    | 고치는 방법 | 코드 |
+    |---|---|
+    | 검사를 `take()` 앞으로 옮긴다 | `if self.content.is_empty() { println!(..); return; }`를 40번 줄 앞에 둔다 |
+    | 돌아가기 전에 다시 넣는다 | 43번 줄 앞에 `self.state = Some(state);` |
+    | 꺼내고 넣는 것을 한 식으로 쓴다 | `self.state = self.state.take().map(\|state\| state.request_review());` |
+
+    첫째가 가장 단순합니다. 셋째는 꺼내는 일과 넣는 일 사이에 다른 문장이 끼어들 자리를 없앱니다.
+
+    리뷰에서 `take()`를 보면 그 줄에서 다시 넣는 줄까지의 **모든 경로**를 따라갑니다. `return`, `?`, `break`, 그리고 panic할 수 있는 호출이 사이에 있는지 봅니다. 이 pattern에 조건을 더하는 변경은 작아 보이지만 이 문제처럼 되기 쉽습니다.
+  en: |-
+    | What is left | Value |
+    |---|---|
+    | stdout | `first: pending`, `second: draft`, `nothing to review` |
+    | stderr | a panic message |
+    | exit code | `101` |
+
+    ```text
+    thread 'main' panicked at src/main.rs:50:29:
+    called `Option::unwrap()` on a `None` value
+    ```
+
+    The panic is on line 50, at the `unwrap()` in `status`. **The cause is the `return` on line 43.**
+
+    | Line | What happens | `second.state` |
+    |---|---|---|
+    | 59 | `Post::new("")` | `Some(Draft)` |
+    | 60 | prints `second: draft` | `Some(Draft)` |
+    | 40 | `self.state.take()`. Takes the state out into `state` | **`None`** |
+    | 41 | the text is empty | `None` |
+    | 42 | prints `nothing to review` | `None` |
+    | 43 | `return`. The local variable `state` is cleaned up. Nothing was put back | `None` |
+    | 50 | `self.state.as_ref().unwrap()` | panic |
+
+    `take()` takes the value out and leaves `None` in its place. Line 45 is supposed to put a new state back, and the `return` on line 43 skips that line. The `Draft` that was taken out goes away with the variable `state`, and the `Post` is left with no state.
+
+    `first` had text, so it got as far as line 45 and had no problem. Testing only with posts that have text does not show this bug.
+
+    **`Option` and `take()` get the compiler to accept "a moment of being empty", and in exchange hand the job of checking that the moment has ended to a person.** The type is `Option<Box<dyn State>>` and `None` is a valid value, so the compiler says nothing. The `unwrap()` on line 50 is an assumption, "this is always `Some` here", that nothing in the code checks.
+
+    | Way to fix | Code |
+    |---|---|
+    | move the check before the `take()` | put `if self.content.is_empty() { println!(..); return; }` before line 40 |
+    | put it back before returning | `self.state = Some(state);` before line 43 |
+    | write taking out and putting in as one expression | `self.state = self.state.take().map(\|state\| state.request_review());` |
+
+    The first is the simplest. The third leaves no room for another statement to come between taking out and putting in.
+
+    On seeing a `take()` in review, follow **every path** from that line to the line that puts the value back. Look for a `return`, a `?`, a `break`, and any call that can panic in between. A change that adds a condition to this pattern looks small, and easily ends up like this problem.

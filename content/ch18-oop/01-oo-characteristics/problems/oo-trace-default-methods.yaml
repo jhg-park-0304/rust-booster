@@ -1,0 +1,120 @@
+id: oo-trace-default-methods
+kind: trace
+title:
+  ko: default method와 덮어쓴 method
+  en: Default methods and overridden ones
+prompt:
+  ko: |-
+    `Report` trait에는 구현해야 하는 `title`과, default 구현이 있는 `body`, `render`가 있습니다. 세 타입은 서로 다른 method를 덮어씁니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    The `Report` trait has `title`, which must be implemented, and `body` and `render`, which have default implementations. The three types override different methods. Write this program's output.
+code: |
+  trait Report {
+      fn title(&self) -> String;
+
+      fn body(&self) -> String {
+          String::from("(no details)")
+      }
+
+      fn render(&self) -> String {
+          format!("[{}] {}", self.title(), self.body())
+      }
+  }
+
+  struct Ping;
+
+  struct Outage {
+      minutes: u32,
+  }
+
+  struct Banner;
+
+  impl Report for Ping {
+      fn title(&self) -> String {
+          String::from("ping")
+      }
+  }
+
+  impl Report for Outage {
+      fn title(&self) -> String {
+          String::from("outage")
+      }
+
+      fn body(&self) -> String {
+          format!("{} min", self.minutes)
+      }
+  }
+
+  impl Report for Banner {
+      fn title(&self) -> String {
+          String::from("banner")
+      }
+
+      fn render(&self) -> String {
+          format!("*** {} ***", self.title())
+      }
+  }
+
+  fn main() {
+      println!("{}", Ping.render());
+      println!("{}", Outage { minutes: 42 }.render());
+      println!("{}", Banner.render());
+      println!("{}", Banner.body());
+  }
+expect:
+  stdout: |
+    [ping] (no details)
+    [outage] 42 min
+    *** banner ***
+    (no details)
+explain:
+  ko: |-
+    ```text
+    [ping] (no details)
+    [outage] 42 min
+    *** banner ***
+    (no details)
+    ```
+
+    | 타입 | `title` | `body` | `render` |
+    |---|---|---|---|
+    | `Ping` | 자기 것 | default | default |
+    | `Outage` | 자기 것 | **자기 것** | default |
+    | `Banner` | 자기 것 | default | **자기 것** |
+
+    **`Ping.render()`.** `Ping`은 `render`를 구현하지 않았으므로 8번 줄의 default가 불립니다. default 안의 `self.title()`은 `Ping`의 것이고, `self.body()`는 4번 줄의 default입니다.
+
+    **`Outage { .. }.render()`.** `render`는 여전히 default입니다. 그런데 그 안의 `self.body()`는 `Outage`가 덮어쓴 32번 줄의 것이 불립니다. **default method 안에서 부르는 method도 `self`의 타입을 따라갑니다.** `render`를 쓴 사람은 `Outage`를 몰랐지만 `Outage`의 `body`가 그 안에 끼워집니다. 다른 언어에서 부모 class의 method가 자식이 덮어쓴 method를 부르는 것과 같은 구조입니다.
+
+    **`Banner.render()`.** `Banner`는 `render`를 통째로 덮어썼습니다. default는 불리지 않고, `body`도 쓰이지 않습니다. 덮어쓴 구현 안에서 default 구현을 부르는 방법은 없습니다. 다른 언어의 `super.render()`에 해당하는 것이 Rust의 trait에는 없습니다.
+
+    **`Banner.body()`.** `render`를 덮어썼다고 `body`가 사라지지는 않습니다. 직접 부르면 default가 불립니다.
+
+    상속 없이 코드를 공유하는 방법이 이것입니다. 공통 흐름(`render`)을 trait에 한 번 쓰고, 타입마다 다른 부분(`title`, `body`)만 구현하게 합니다. 물려받는 것은 **동작**뿐이고, `minutes` 같은 field는 각 타입이 따로 갖습니다.
+
+    리뷰에서 볼 곳은 `Banner` 같은 구현입니다. default `render`는 `[제목] 본문` 형식을 지키는데 `Banner`는 그 형식에서 벗어났습니다. 의도한 것일 수도 있고, default가 하던 일을 모르고 빠뜨린 것일 수도 있습니다. default method를 덮어쓴 구현을 보면 "default가 하던 일 가운데 빠진 것이 있는가"를 확인합니다.
+  en: |-
+    ```text
+    [ping] (no details)
+    [outage] 42 min
+    *** banner ***
+    (no details)
+    ```
+
+    | Type | `title` | `body` | `render` |
+    |---|---|---|---|
+    | `Ping` | its own | default | default |
+    | `Outage` | its own | **its own** | default |
+    | `Banner` | its own | default | **its own** |
+
+    **`Ping.render()`.** `Ping` does not implement `render`, so the default on line 8 runs. Inside the default, `self.title()` is `Ping`'s and `self.body()` is the default on line 4.
+
+    **`Outage { .. }.render()`.** `render` is still the default. But the `self.body()` inside it calls the one on line 32, which `Outage` overrode. **A method called inside a default method follows the type of `self` as well.** Whoever wrote `render` did not know about `Outage`, yet `Outage`'s `body` is slotted into it. It is the same structure as a parent class's method calling a method that a child overrode in other languages.
+
+    **`Banner.render()`.** `Banner` overrode `render` wholesale. The default does not run, and `body` is not used either. There is no way to call the default implementation from inside the override. A Rust trait has nothing that corresponds to `super.render()` in other languages.
+
+    **`Banner.body()`.** Overriding `render` does not make `body` go away. Called directly, the default runs.
+
+    This is how code is shared without inheritance. The common flow (`render`) is written once in the trait, and each type implements only the parts that differ (`title`, `body`). Only **behavior** is handed down, and a field such as `minutes` belongs to each type separately.
+
+    The place to look in review is an implementation like `Banner`'s. The default `render` keeps the `[title] body` format, and `Banner` leaves that format. It may be intended, or it may have dropped something the default did without knowing. On seeing an implementation that overrides a default method, check "is anything the default did missing?"

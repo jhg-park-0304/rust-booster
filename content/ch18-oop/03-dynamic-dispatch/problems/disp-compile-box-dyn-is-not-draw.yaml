@@ -1,0 +1,129 @@
+id: disp-compile-box-dyn-is-not-draw
+kind: compile
+title:
+  ko: generic 함수에 Box<dyn Draw> 넘기기
+  en: Passing a Box<dyn Draw> to a generic function
+prompt:
+  ko: |-
+    `render`는 `T: Draw`인 값을 빌려 받는 generic 함수입니다. `main`은 `Button`을 한 번, `Box<dyn Draw>`를 한 번 넘깁니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `render` is a generic function that borrows a value of some `T: Draw`. `main` passes a `Button` once and a `Box<dyn Draw>` once. Does this code compile? If not, pick the line rustc points at.
+code: |
+  trait Draw {
+      fn draw(&self) -> String;
+  }
+
+  struct Button {
+      label: String,
+  }
+
+  impl Draw for Button {
+      fn draw(&self) -> String {
+          format!("[{}]", self.label)
+      }
+  }
+
+  fn render<T: Draw>(item: &T) {
+      println!("{}", item.draw());
+  }
+
+  fn main() {
+      let ok = Button { label: String::from("OK") };
+      render(&ok);
+
+      let boxed: Box<dyn Draw> = Box::new(Button { label: String::from("Cancel") });
+      render(&boxed);
+  }
+expect:
+  compiles: false
+  error: E0277
+  line: 24
+explain:
+  ko: |-
+    컴파일되지 않습니다. 24번 줄에서 `E0277`입니다.
+
+    ```text
+    error[E0277]: the trait bound `Box<dyn Draw>: Draw` is not satisfied
+      --> src/main.rs:24:12
+       |
+    24 |     render(&boxed);
+       |     ------ ^^^^^^ the trait `Draw` is not implemented for `Box<dyn Draw>`
+       |     |
+       |     required by a bound introduced by this call
+       |
+    help: the trait `Draw` is implemented for `Button`
+      --> src/main.rs:9:1
+       |
+     9 | impl Draw for Button {
+       | ^^^^^^^^^^^^^^^^^^^^
+    note: required by a bound in `render`
+      --> src/main.rs:15:14
+       |
+    15 | fn render<T: Draw>(item: &T) {
+       |              ^^^^ required by this bound in `render`
+    ```
+
+    | 줄 | 넘기는 것 | `T` | `T: Draw`인가 |
+    |---|---|---|---|
+    | 21 | `&ok`. `&Button` | `Button` | 그렇다. 9번 줄 |
+    | 24 | `&boxed`. `&Box<dyn Draw>` | `Box<dyn Draw>` | **아니다** |
+
+    `boxed.draw()`는 됩니다. method 호출은 `Box`를 자동으로 거쳐 안의 `dyn Draw`에 닿기 때문입니다(15.2). 그래서 "`Box<dyn Draw>`는 `Draw`다"라고 생각하기 쉽습니다. 하지만 **`Draw`를 구현하는 것은 `dyn Draw`이고, 그것을 담은 `Box`가 아닙니다.** 이 프로그램에 `impl Draw for Box<..>`는 어디에도 없습니다. trait bound를 검사할 때는 자동으로 벗겨 주지 않습니다.
+
+    안에 든 값을 빌려 넘겨도 한 가지가 더 걸립니다. `&*boxed`의 타입은 `&dyn Draw`이고, 그러면 `T`는 `dyn Draw`가 되어야 합니다. generic parameter에는 보이지 않는 `T: Sized`가 붙어 있어서 크기를 모르는 `dyn Draw`는 `T`가 될 수 없습니다.
+
+    | 고치는 방법 | 호출 | 뜻 |
+    |---|---|---|
+    | `fn render(item: &dyn Draw)` | `render(&ok)`, `render(boxed.as_ref())` | 함수가 하나. dynamic dispatch |
+    | `fn render<T: Draw + ?Sized>(item: &T)` | `render(&ok)`, `render(&*boxed)` | `T`가 `dyn Draw`여도 된다 |
+    | `impl<T: Draw + ?Sized> Draw for Box<T>`를 더한다 | `render(&boxed)` 그대로 | `Box`에 든 것도 `Draw`라고 선언한다 |
+
+    첫째로 바꿔도 `render(&boxed)`는 여전히 `E0277`입니다. `&Box<dyn Draw>`를 `&dyn Draw`로 바꾸려 할 때 rustc는 "`Box<dyn Draw>`가 `Draw`를 구현하는가"를 먼저 묻기 때문입니다. `boxed.as_ref()`나 `&*boxed`로 안의 값을 빌려야 합니다.
+
+    셋째는 library가 자기 trait에 흔히 넣어 두는 구현입니다. 표준 라이브러리도 `Box<T>`에 `Iterator`, `Read`, `Write`, `Fn` 같은 trait을 그렇게 구현해 두었습니다. 그래서 `Box<dyn Iterator>`는 iterator를 받는 generic 함수에 그대로 넘길 수 있습니다. 직접 만든 trait에는 그 구현이 없으므로 이 문제처럼 됩니다.
+
+    리뷰에서는 반대 방향도 봅니다. `&Box<dyn Draw>`를 parameter로 받는 함수는 `Box`에 든 것만 받을 수 있습니다. `&dyn Draw`로 받으면 `Box`에 든 것(`as_ref()`), stack에 있는 것(`&ok`) 모두 받습니다.
+  en: |-
+    It does not compile: `E0277` on line 24.
+
+    ```text
+    error[E0277]: the trait bound `Box<dyn Draw>: Draw` is not satisfied
+      --> src/main.rs:24:12
+       |
+    24 |     render(&boxed);
+       |     ------ ^^^^^^ the trait `Draw` is not implemented for `Box<dyn Draw>`
+       |     |
+       |     required by a bound introduced by this call
+       |
+    help: the trait `Draw` is implemented for `Button`
+      --> src/main.rs:9:1
+       |
+     9 | impl Draw for Button {
+       | ^^^^^^^^^^^^^^^^^^^^
+    note: required by a bound in `render`
+      --> src/main.rs:15:14
+       |
+    15 | fn render<T: Draw>(item: &T) {
+       |              ^^^^ required by this bound in `render`
+    ```
+
+    | Line | What is passed | `T` | Is `T: Draw`? |
+    |---|---|---|---|
+    | 21 | `&ok`. A `&Button` | `Button` | yes. Line 9 |
+    | 24 | `&boxed`. A `&Box<dyn Draw>` | `Box<dyn Draw>` | **no** |
+
+    `boxed.draw()` works, because a method call goes through the `Box` automatically to reach the `dyn Draw` inside (15.2). That makes it easy to think "a `Box<dyn Draw>` is a `Draw`". But **what implements `Draw` is `dyn Draw`, not the `Box` holding it.** Nowhere in this program is there an `impl Draw for Box<..>`. When a trait bound is checked, nothing is taken off automatically.
+
+    Borrowing the value inside and passing that runs into one more thing. The type of `&*boxed` is `&dyn Draw`, and then `T` would have to be `dyn Draw`. A generic parameter carries an invisible `T: Sized`, so `dyn Draw`, whose size is unknown, cannot be `T`.
+
+    | Way to fix | Calls | Meaning |
+    |---|---|---|
+    | `fn render(item: &dyn Draw)` | `render(&ok)`, `render(boxed.as_ref())` | one function. Dynamic dispatch |
+    | `fn render<T: Draw + ?Sized>(item: &T)` | `render(&ok)`, `render(&*boxed)` | `T` may be `dyn Draw` |
+    | add `impl<T: Draw + ?Sized> Draw for Box<T>` | `render(&boxed)` as it is | declares that what is in a `Box` is a `Draw` too |
+
+    Even after the first change, `render(&boxed)` is still `E0277`, because when turning a `&Box<dyn Draw>` into a `&dyn Draw`, rustc first asks "does `Box<dyn Draw>` implement `Draw`?" The value inside has to be borrowed with `boxed.as_ref()` or `&*boxed`.
+
+    The third is an implementation libraries commonly provide for their own traits. The standard library implements traits such as `Iterator`, `Read`, `Write` and `Fn` for `Box<T>` that way. That is why a `Box<dyn Iterator>` can be passed as it is to a generic function taking an iterator. A trait you make yourself has no such implementation, so things go as in this problem.
+
+    In review, look in the other direction too. A function taking a `&Box<dyn Draw>` as its parameter can accept only what is in a `Box`. Taking a `&dyn Draw` accepts both what is in a `Box` (`as_ref()`) and what is on the stack (`&ok`).

@@ -1,0 +1,112 @@
+id: disp-probe-dyn-by-value
+kind: compile
+title:
+  ko: dyn Draw를 값으로 받는 함수
+  en: A function taking a dyn Draw by value
+prompt:
+  ko: |-
+    `show`는 `Draw`를 구현한 것이면 무엇이든 받으려고 parameter의 타입을 `dyn Draw`로 적었습니다. `main`은 아직 `show`를 부르지 않습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `show` wants to take anything that implements `Draw`, so its parameter type is written as `dyn Draw`. `main` does not call `show` yet. Does this code compile? If not, pick the line rustc points at.
+code: |
+  trait Draw {
+      fn draw(&self) -> String;
+  }
+
+  struct Button {
+      label: String,
+  }
+
+  impl Draw for Button {
+      fn draw(&self) -> String {
+          format!("[{}]", self.label)
+      }
+  }
+
+  fn show(item: dyn Draw) {
+      println!("{}", item.draw());
+  }
+
+  fn main() {
+      let ok = Button { label: String::from("OK") };
+      println!("{}", ok.draw());
+  }
+expect:
+  compiles: false
+  error: E0277
+  line: 15
+explain:
+  ko: |-
+    컴파일되지 않습니다. 15번 줄에서 `E0277`입니다. `show`를 한 번도 부르지 않았는데도 정의만으로 에러입니다.
+
+    ```text
+    error[E0277]: the size for values of type `(dyn Draw + 'static)` cannot be known at compilation time
+      --> src/main.rs:15:15
+       |
+    15 | fn show(item: dyn Draw) {
+       |               ^^^^^^^^ doesn't have a size known at compile-time
+       |
+       = help: the trait `Sized` is not implemented for `(dyn Draw + 'static)`
+    help: you can use `impl Trait` as the argument type
+       |
+    15 - fn show(item: dyn Draw) {
+    15 + fn show(item: impl Draw) {
+       |
+    help: function arguments must have a statically known size, borrowed types always have a known size
+       |
+    15 | fn show(item: &dyn Draw) {
+       |               +
+    ```
+
+    함수의 parameter는 호출할 때 stack에 놓입니다. 그러려면 컴파일러가 **몇 byte를 비워 둘지** 알아야 합니다. `dyn Draw`는 "`Draw`를 구현한 어떤 타입"이고, 그 타입은 `Button`일 수도 있고 훨씬 큰 다른 struct일 수도 있습니다. 크기가 하나로 정해지지 않습니다.
+
+    `dyn Draw`는 타입이 맞지만 **값으로 다룰 수 없는 타입**입니다. `str`이나 `[i32]`와 같은 종류입니다. 이런 타입은 언제나 pointer 뒤에 둡니다. pointer의 크기는 가리키는 값과 상관없이 정해져 있기 때문입니다.
+
+    rustc가 제안한 두 가지는 뜻이 다릅니다.
+
+    | 고친 모양 | 뜻 | dispatch |
+    |---|---|---|
+    | `fn show(item: impl Draw)` | `fn show<T: Draw>(item: T)`와 같다. 넘기는 타입마다 `show`가 하나씩 만들어지고, 값을 넘겨받는다 | static |
+    | `fn show(item: &dyn Draw)` | `show`는 하나. 어떤 타입이든 빌려서 받는다 | dynamic |
+    | `fn show(item: Box<dyn Draw>)` | `show`는 하나. heap에 있는 값을 넘겨받는다 | dynamic |
+
+    첫째는 `dyn`을 쓰지 않는 답입니다. `impl Draw`와 `dyn Draw`는 글자가 비슷하지만 반대쪽에 있습니다. `impl Draw`는 "컴파일할 때 정해지는 한 타입"이고 `dyn Draw`는 "실행 중에야 알 수 있는 타입"입니다.
+
+    둘 가운데 무엇을 고를지는 이 함수가 어떻게 쓰이는지에 달려 있습니다. `Vec<Box<dyn Draw>>`의 원소를 넘길 거라면 `&dyn Draw`가 맞습니다. 호출하는 곳마다 타입이 정해져 있다면 `impl Draw`가 더 단순합니다.
+  en: |-
+    It does not compile: `E0277` on line 15. `show` is never called, yet the definition alone is an error.
+
+    ```text
+    error[E0277]: the size for values of type `(dyn Draw + 'static)` cannot be known at compilation time
+      --> src/main.rs:15:15
+       |
+    15 | fn show(item: dyn Draw) {
+       |               ^^^^^^^^ doesn't have a size known at compile-time
+       |
+       = help: the trait `Sized` is not implemented for `(dyn Draw + 'static)`
+    help: you can use `impl Trait` as the argument type
+       |
+    15 - fn show(item: dyn Draw) {
+    15 + fn show(item: impl Draw) {
+       |
+    help: function arguments must have a statically known size, borrowed types always have a known size
+       |
+    15 | fn show(item: &dyn Draw) {
+       |               +
+    ```
+
+    A function's parameter is placed on the stack at the call. For that the compiler has to know **how many bytes to set aside.** `dyn Draw` is "some type that implements `Draw`", and that type may be `Button` or some far larger struct. There is no one size.
+
+    `dyn Draw` is a real type, but **a type that cannot be handled by value.** It is the same kind of type as `str` and `[i32]`. Such a type always goes behind a pointer, because the size of a pointer is fixed whatever it points at.
+
+    The two things rustc suggests mean different things.
+
+    | Fixed shape | Meaning | Dispatch |
+    |---|---|---|
+    | `fn show(item: impl Draw)` | the same as `fn show<T: Draw>(item: T)`. One `show` is made per type passed, and the value is taken over | static |
+    | `fn show(item: &dyn Draw)` | one `show`. Takes any type by borrowing it | dynamic |
+    | `fn show(item: Box<dyn Draw>)` | one `show`. Takes over a value that is on the heap | dynamic |
+
+    The first is an answer that does not use `dyn`. `impl Draw` and `dyn Draw` look alike but sit on opposite sides. `impl Draw` is "one type settled at compile time" and `dyn Draw` is "a type known only at run time".
+
+    Which of the two to pick depends on how this function is used. If elements of a `Vec<Box<dyn Draw>>` are to be passed, `&dyn Draw` is right. If the type is known at every call site, `impl Draw` is simpler.

@@ -1,0 +1,355 @@
+id: olab-compare-report-exporters
+kind: compare
+title:
+  ko: 설정에 적힌 format으로 report를 내보내는 세 가지 방법
+  en: Three ways to export a report in the formats named in the config
+prompt:
+  ko: |-
+    report를 여러 format으로 내보내는 library입니다. `Pipeline`이 이 library가 제공하는 타입이고, `main`은 그것을 쓰는 쪽의 예입니다. 요구사항은 다음과 같습니다.
+
+    - 어떤 format으로 내보낼지는 실행할 때 읽는 설정(`config`)이 정한다. **설정에 적힌 순서대로** 내보낸다.
+    - **다른 팀의 crate가 format을 더할 수 있어야 한다.** 이 library의 코드를 고치지 않고, 자기 crate에서 타입을 만들어 같은 pipeline에 넣을 수 있어야 한다.
+    - format마다 자기 설정을 가질 수 있다(예: CSV의 구분자).
+
+    세 구현은 지금 같은 결과를 출력합니다. 이 요구사항에 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    A library that exports a report in several formats. `Pipeline` is the type the library offers, and `main` is an example of code that uses it. The requirements are:
+
+    - Which formats to export is decided by a config read at run time (`config`). The report is exported **in the order the config lists them.**
+    - **Another team's crate must be able to add a format.** Without changing this library's code, it has to be able to make a type in its own crate and put it into the same pipeline.
+    - Each format can have settings of its own (the separator of CSV, say).
+
+    The three implementations print the same result now. Pick the one that fits these requirements and say why.
+variants:
+  - id: A
+    code: |
+      struct Report {
+          rows: Vec<(String, u32)>,
+      }
+
+      enum Format {
+          Csv { separator: char },
+          Json,
+      }
+
+      impl Format {
+          fn name(&self) -> &str {
+              match self {
+                  Format::Csv { .. } => "csv",
+                  Format::Json => "json",
+              }
+          }
+
+          fn export(&self, report: &Report) -> String {
+              match self {
+                  Format::Csv { separator } => {
+                      let rows: Vec<String> =
+                          report.rows.iter().map(|(name, count)| format!("{name}{separator}{count}")).collect();
+                      rows.join(";")
+                  }
+                  Format::Json => {
+                      let rows: Vec<String> =
+                          report.rows.iter().map(|(name, count)| format!("\"{name}\":{count}")).collect();
+                      format!("{{{}}}", rows.join(","))
+                  }
+              }
+          }
+      }
+
+      struct Pipeline {
+          formats: Vec<Format>,
+      }
+
+      impl Pipeline {
+          fn new() -> Pipeline {
+              Pipeline { formats: Vec::new() }
+          }
+
+          fn add(&mut self, format: Format) {
+              self.formats.push(format);
+          }
+
+          fn run(&self, report: &Report) {
+              for format in &self.formats {
+                  println!("{}: {}", format.name(), format.export(report));
+              }
+          }
+      }
+
+      fn main() {
+          let report = Report { rows: vec![(String::from("apples"), 3), (String::from("pears"), 5)] };
+          let config = ["csv", "json"];
+
+          let mut pipeline = Pipeline::new();
+          for name in config {
+              match name {
+                  "csv" => pipeline.add(Format::Csv { separator: ',' }),
+                  "json" => pipeline.add(Format::Json),
+                  other => println!("unknown format {other}"),
+              }
+          }
+          pipeline.run(&report);
+      }
+  - id: B
+    code: |
+      struct Report {
+          rows: Vec<(String, u32)>,
+      }
+
+      trait Exporter {
+          fn name(&self) -> &str;
+          fn export(&self, report: &Report) -> String;
+      }
+
+      struct Csv {
+          separator: char,
+      }
+
+      struct Json;
+
+      impl Exporter for Csv {
+          fn name(&self) -> &str {
+              "csv"
+          }
+
+          fn export(&self, report: &Report) -> String {
+              let rows: Vec<String> =
+                  report.rows.iter().map(|(name, count)| format!("{name}{}{count}", self.separator)).collect();
+              rows.join(";")
+          }
+      }
+
+      impl Exporter for Json {
+          fn name(&self) -> &str {
+              "json"
+          }
+
+          fn export(&self, report: &Report) -> String {
+              let rows: Vec<String> =
+                  report.rows.iter().map(|(name, count)| format!("\"{name}\":{count}")).collect();
+              format!("{{{}}}", rows.join(","))
+          }
+      }
+
+      struct Pipeline<E: Exporter> {
+          exporters: Vec<E>,
+      }
+
+      impl<E: Exporter> Pipeline<E> {
+          fn new() -> Pipeline<E> {
+              Pipeline { exporters: Vec::new() }
+          }
+
+          fn add(&mut self, exporter: E) {
+              self.exporters.push(exporter);
+          }
+
+          fn run(&self, report: &Report) {
+              for exporter in &self.exporters {
+                  println!("{}: {}", exporter.name(), exporter.export(report));
+              }
+          }
+      }
+
+      fn main() {
+          let report = Report { rows: vec![(String::from("apples"), 3), (String::from("pears"), 5)] };
+          let config = ["csv", "json"];
+
+          let mut csv = Pipeline::new();
+          let mut json = Pipeline::new();
+          for name in config {
+              match name {
+                  "csv" => csv.add(Csv { separator: ',' }),
+                  "json" => json.add(Json),
+                  other => println!("unknown format {other}"),
+              }
+          }
+          csv.run(&report);
+          json.run(&report);
+      }
+  - id: C
+    code: |
+      struct Report {
+          rows: Vec<(String, u32)>,
+      }
+
+      trait Exporter {
+          fn name(&self) -> &str;
+          fn export(&self, report: &Report) -> String;
+      }
+
+      struct Csv {
+          separator: char,
+      }
+
+      struct Json;
+
+      impl Exporter for Csv {
+          fn name(&self) -> &str {
+              "csv"
+          }
+
+          fn export(&self, report: &Report) -> String {
+              let rows: Vec<String> =
+                  report.rows.iter().map(|(name, count)| format!("{name}{}{count}", self.separator)).collect();
+              rows.join(";")
+          }
+      }
+
+      impl Exporter for Json {
+          fn name(&self) -> &str {
+              "json"
+          }
+
+          fn export(&self, report: &Report) -> String {
+              let rows: Vec<String> =
+                  report.rows.iter().map(|(name, count)| format!("\"{name}\":{count}")).collect();
+              format!("{{{}}}", rows.join(","))
+          }
+      }
+
+      struct Pipeline {
+          exporters: Vec<Box<dyn Exporter>>,
+      }
+
+      impl Pipeline {
+          fn new() -> Pipeline {
+              Pipeline { exporters: Vec::new() }
+          }
+
+          fn add(&mut self, exporter: Box<dyn Exporter>) {
+              self.exporters.push(exporter);
+          }
+
+          fn run(&self, report: &Report) {
+              for exporter in &self.exporters {
+                  println!("{}: {}", exporter.name(), exporter.export(report));
+              }
+          }
+      }
+
+      fn main() {
+          let report = Report { rows: vec![(String::from("apples"), 3), (String::from("pears"), 5)] };
+          let config = ["csv", "json"];
+
+          let mut pipeline = Pipeline::new();
+          for name in config {
+              match name {
+                  "csv" => pipeline.add(Box::new(Csv { separator: ',' })),
+                  "json" => pipeline.add(Box::new(Json)),
+                  other => println!("unknown format {other}"),
+              }
+          }
+          pipeline.run(&report);
+      }
+expect:
+  stdout: |
+    csv: apples,3;pears,5
+    json: {"apples":3,"pears":5}
+best: C
+rubric:
+  - id: enum-closes-the-set
+    point:
+      ko: |-
+        A의 `enum Format`은 format의 목록을 이 library 안에서 닫는다. format을 더하려면 `Format`에 variant를 더하고 `name`과 `export`의 `match`를 고쳐야 하는데, 그 셋은 모두 이 library의 코드다. 다른 crate는 남의 enum에 variant를 더할 수 없다. "이 library의 코드를 고치지 않고 format을 더한다"를 어긴다.
+      en: |-
+        The `enum Format` of A closes the list of formats inside this library. Adding a format means adding a variant to `Format` and changing the `match`es in `name` and `export`, and all three are this library's code. Another crate cannot add a variant to someone else's enum. That breaks "add a format without changing this library's code".
+  - id: generic-holds-one-type
+    point:
+      ko: |-
+        B의 `Pipeline<E: Exporter>`에서 `E`는 pipeline 하나에 대해 타입 하나로 정해진다. `Vec<E>`에는 `Csv`와 `Json`을 함께 담을 수 없다. 그래서 B의 `main`은 format마다 pipeline을 하나씩 따로 두었다. 다른 crate가 만든 타입을 "같은 pipeline에" 넣을 방법이 없다. 넣으려 하면 `E0308`이다.
+      en: |-
+        In the `Pipeline<E: Exporter>` of B, `E` is fixed to one type for one pipeline. A `Vec<E>` cannot hold a `Csv` and a `Json` together. So the `main` of B keeps a separate pipeline per format. There is no way to put a type made by another crate "into the same pipeline". Trying is `E0308`.
+  - id: order-comes-from-the-code
+    point:
+      ko: |-
+        B가 내보내는 순서는 설정이 아니라 `main`의 마지막 두 줄(`csv.run`, `json.run`)이 정한다. 지금 출력이 같은 것은 설정이 마침 `["csv", "json"]`이기 때문이다. 설정을 `["json", "csv"]`로 바꿔도 B는 csv를 먼저 내보낸다. "설정에 적힌 순서대로"를 어긴다.
+      en: |-
+        The order B exports in is decided not by the config but by the last two lines of `main` (`csv.run`, `json.run`). The output is the same now only because the config happens to be `["csv", "json"]`. With the config changed to `["json", "csv"]`, B still exports csv first. That breaks "in the order the config lists them".
+  - id: trait-object-keeps-it-open
+    point:
+      ko: |-
+        C의 `Vec<Box<dyn Exporter>>`는 `Exporter`를 구현한 타입이면 무엇이든 한 목록에 담는다. `Pipeline`은 안에 든 것이 어떤 타입인지 모르고 `name`과 `export`만 부른다. 다른 crate는 자기 타입에 `impl Exporter`를 쓰고 `pipeline.add(Box::new(..))`를 부르면 된다. 목록의 순서는 넣은 순서, 곧 설정의 순서다. 어떤 타입이 들어올지 컴파일할 때 알 수 없다는 것이 바로 이 요구사항이고, trait object가 그 경우를 위한 도구다.
+      en: |-
+        The `Vec<Box<dyn Exporter>>` of C holds any type that implements `Exporter` in one list. `Pipeline` does not know what types are inside and only calls `name` and `export`. Another crate writes `impl Exporter` for its own type and calls `pipeline.add(Box::new(..))`. The order of the list is the order things were put in, which is the order of the config. Not knowing at compile time which types will come in is exactly this requirement, and a trait object is the tool for that case.
+  - id: dyn-cost-is-not-the-issue-here
+    core: false
+    point:
+      ko: |-
+        C는 exporter마다 heap 할당 하나와, 호출마다 vtable을 거치는 간접 호출을 치른다. report 하나를 문자열로 만드는 일에 비하면 보이지 않는 비용이다. 여기서 A나 B를 고를 이유가 되지 못한다.
+      en: |-
+        C pays one heap allocation per exporter and an indirect call through the vtable per call. Next to turning a whole report into text, that cost is invisible. It is no reason to pick A or B here.
+  - id: when-the-enum-is-right
+    core: false
+    point:
+      ko: |-
+        format의 목록이 이 library 안에서 끝나고 밖에서 더할 일이 없다면 A가 더 단순하고 좋다. variant를 더했을 때 빠뜨린 `match`를 컴파일러가 `E0004`로 찾아 준다. 이 문제는 "다른 crate가 더한다"가 요구사항이라서 해당하지 않는다.
+      en: |-
+        If the list of formats ended inside this library, with nothing added from outside, A would be simpler and better. When a variant is added, the compiler finds a `match` that misses it, with `E0004`. Here "another crate adds one" is a requirement, so that does not apply.
+explain:
+  ko: |-
+    **C가 맞습니다.**
+
+    세 구현은 같은 두 줄을 출력합니다. 차이는 설정이 바뀌었을 때와 format이 더해질 때 드러납니다. 각각 해 본 결과입니다.
+
+    | 구현 | 설정을 `["json", "csv"]`로 바꾼다 | 다른 곳에서 만든 `Markdown`을 더한다 |
+    |---|---|---|
+    | A enum | json, csv 순서로 출력 | `Format`에 variant를 더하고 `match` 둘을 고쳐야 한다. 다른 crate에서는 할 수 없다 |
+    | B generic | **csv, json 순서로 출력** | `csv.add(Markdown)`은 `E0308`. pipeline 변수와 `run` 호출을 `main`에 더해야 한다 |
+    | C trait object | json, csv 순서로 출력 | `pipeline.add(Box::new(Markdown))` 한 줄 |
+
+    **A는 목록을 닫습니다.** 5번 줄의 `enum Format`이 "format은 이 둘뿐"이라고 적습니다. 닫힌 목록에는 장점이 있습니다. `match`가 모든 variant를 다루는지 컴파일러가 확인합니다. 하지만 요구사항은 목록이 열려 있어야 한다는 것입니다. enum은 정의한 crate만 variant를 더할 수 있습니다.
+
+    **B는 trait을 쓰지만 한 번에 한 타입만 담습니다.** 18.2에서 본 차이입니다. `Pipeline<E>`의 `E`는 컴파일할 때 구체 타입 하나로 바뀌고, `Vec<E>`는 그 타입의 값만 담습니다. 64~65번 줄에서 pipeline을 둘 만든 것이 그 때문입니다. `Pipeline::new()`의 타입은 68번 줄의 `csv.add(Csv { .. })`에서 `Pipeline<Csv>`로 정해지고, 거기에 다른 타입을 넣으면 이렇게 됩니다.
+
+    ```text
+    error[E0308]: mismatched types
+       |
+       |     csv.add(Markdown);
+       |         --- ^^^^^^^^ expected `Csv`, found `Markdown`
+    ```
+
+    pipeline이 타입마다 나뉘면 순서도 잃습니다. 설정을 읽는 loop는 "어느 pipeline에 넣을까"만 정하고, 실제 출력 순서는 73~74번 줄이 정합니다. 테스트의 설정이 마침 그 순서와 같아서 드러나지 않았습니다.
+
+    **C는 어떤 타입이 올지 모른 채로 동작합니다.** `Box<dyn Exporter>`는 "`Exporter`를 구현한 어떤 값"입니다. `Pipeline::run`은 54번 줄에서 `exporter.name()`과 `exporter.export(report)`를 부르고, 어느 구현이 실행될지는 실행 중에 vtable에서 찾습니다. `Markdown`이 이 파일에 없어도, 이 library가 컴파일된 뒤에 만들어진 타입이어도 됩니다.
+
+    | 질문 | 답이 "예"이면 |
+    |---|---|
+    | 타입의 목록이 이 crate 안에서 끝나는가 | enum |
+    | 한 번에 한 타입만 쓰고, 그 타입을 컴파일할 때 아는가 | generic |
+    | 여러 타입을 한 목록에 섞고, 밖에서 타입을 더할 수 있어야 하는가 | trait object |
+
+    C에도 `main`의 `match name`(66~70번 줄)이 남아 있습니다. 이름에서 exporter를 만드는 곳은 어디엔가 있어야 하고, 그 목록은 `Pipeline`이 아니라 쓰는 쪽에 있습니다. 다른 crate의 format을 설정에서 이름으로 고르게 하려면 이름과 생성 함수를 등록하는 표가 필요합니다. 그것도 `Pipeline`을 고치지 않고 더할 수 있습니다.
+  en: |-
+    **C is right.**
+
+    The three implementations print the same two lines. The differences show when the config changes and when a format is added. These are the results of trying each.
+
+    | Implementation | Config changed to `["json", "csv"]` | A `Markdown` made elsewhere is added |
+    |---|---|---|
+    | A enum | prints json, then csv | a variant has to be added to `Format` and two `match`es changed. Another crate cannot do it |
+    | B generic | **prints csv, then json** | `csv.add(Markdown)` is `E0308`. A pipeline variable and a `run` call have to be added to `main` |
+    | C trait object | prints json, then csv | the one line `pipeline.add(Box::new(Markdown))` |
+
+    **A closes the list.** The `enum Format` on line 5 writes down "these two are the formats". A closed list has an advantage: the compiler checks that a `match` handles every variant. But the requirement is that the list stay open. Only the crate that defines an enum can add a variant to it.
+
+    **B uses a trait, but holds one type at a time.** It is the difference seen in 18.2. The `E` of `Pipeline<E>` is replaced by one concrete type at compile time, and a `Vec<E>` holds only values of that type. That is why lines 64 and 65 make two pipelines. The type of `Pipeline::new()` is fixed as `Pipeline<Csv>` by `csv.add(Csv { .. })` on line 68, and putting another type in gives this.
+
+    ```text
+    error[E0308]: mismatched types
+       |
+       |     csv.add(Markdown);
+       |         --- ^^^^^^^^ expected `Csv`, found `Markdown`
+    ```
+
+    Once the pipelines are split by type, the order is lost too. The loop that reads the config decides only "which pipeline does this go into", and the real order of the output is decided by lines 73 and 74. The config of the test happened to match that order, so nothing showed.
+
+    **C works without knowing which types will come.** A `Box<dyn Exporter>` is "some value that implements `Exporter`". `Pipeline::run` calls `exporter.name()` and `exporter.export(report)` on line 54, and which implementation runs is looked up in the vtable at run time. `Markdown` need not be in this file; it can be a type made after this library was compiled.
+
+    | Question | If the answer is "yes" |
+    |---|---|
+    | Does the list of types end inside this crate? | enum |
+    | Is one type used at a time, and known at compile time? | generic |
+    | Are several types mixed in one list, with types added from outside? | trait object |
+
+    C still has the `match name` in `main` (lines 66 to 70). Somewhere an exporter has to be made from a name, and that list is on the caller's side, not in `Pipeline`. To let the config pick another crate's format by name, a table that registers names with functions that make exporters is needed. That too can be added without changing `Pipeline`.

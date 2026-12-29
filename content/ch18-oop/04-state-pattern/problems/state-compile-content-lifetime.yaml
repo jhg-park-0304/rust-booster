@@ -1,0 +1,157 @@
+id: state-compile-content-lifetime
+kind: compile
+title:
+  ko: 상태가 Post의 글을 빌려 주기
+  en: A state lending the Post's text
+prompt:
+  ko: |-
+    상태의 `content`는 `Post`를 인자로 받아 보여 줄 글을 돌려줍니다. lifetime은 적지 않고 생략 규칙에 맡겼습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    A state's `content` takes the `Post` as an argument and returns the text to show. No lifetimes are written, leaving it to the elision rules. Does this code compile? If not, pick the line rustc points at.
+code: |
+  struct Post {
+      state: Box<dyn State>,
+      content: String,
+  }
+
+  impl Post {
+      fn content(&self) -> &str {
+          self.state.content(self)
+      }
+  }
+
+  trait State {
+      fn content(&self, _post: &Post) -> &str {
+          ""
+      }
+  }
+
+  struct Draft;
+  struct Published;
+
+  impl State for Draft {}
+
+  impl State for Published {
+      fn content(&self, post: &Post) -> &str {
+          &post.content
+      }
+  }
+
+  fn main() {
+      let draft = Post { state: Box::new(Draft), content: String::from("salad") };
+      let published = Post { state: Box::new(Published), content: String::from("soup") };
+      println!("[{}] [{}]", draft.content(), published.content());
+  }
+expect:
+  compiles: false
+  error: no-code
+  line: 25
+explain:
+  ko: |-
+    컴파일되지 않습니다. 25번 줄입니다. 이 에러에는 번호가 없습니다.
+
+    ```text
+    error: lifetime may not live long enough
+      --> src/main.rs:25:9
+       |
+    24 |     fn content(&self, post: &Post) -> &str {
+       |                -            - let's call the lifetime of this reference `'1`
+       |                |
+       |                let's call the lifetime of this reference `'2`
+    25 |         &post.content
+       |         ^^^^^^^^^^^^^ method was supposed to return data with lifetime `'2` but it is returning data with lifetime `'1`
+       |
+    help: consider introducing a named lifetime parameter and update trait if needed
+       |
+    24 |     fn content<'a>(&self, post: &'a Post) -> &'a str {
+       |               ++++               ++           ++
+    ```
+
+    10.3의 lifetime 생략 규칙 셋째가 여기서 작동합니다. **parameter에 `&self`가 있으면, 돌려주는 reference의 lifetime은 `self`의 것이 됩니다.** 그래서 24번 줄은 이렇게 읽힙니다.
+
+    ```rust
+    fn content<'s, 'p>(&'s self, post: &'p Post) -> &'s str
+    ```
+
+    "돌려주는 `&str`은 상태 객체(`self`)에서 빌린 것"이라고 약속한 셈입니다. 그런데 25번 줄이 돌려주는 것은 `post`에서 빌린 것입니다. 약속과 구현이 다릅니다.
+
+    | 줄 | 돌려주는 것 | 어디서 빌렸나 | `&'s str`에 맞는가 |
+    |---|---|---|---|
+    | 14 | `""` | 아무 데서도. `'static` | 맞는다. 어떤 lifetime에도 맞는다 |
+    | 25 | `&post.content` | `post` | 아니다 |
+
+    14번 줄의 default 구현이 통과하는 것은 문자열 literal이 프로그램 내내 살아 있기 때문입니다. 그래서 trait 정의만 봐서는 문제가 보이지 않고, 글을 실제로 돌려주는 `Published`에서야 에러가 납니다.
+
+    고치려면 help대로 "돌려주는 것은 `post`에서 온다"고 적습니다. trait의 선언과 구현을 모두 바꿔야 합니다.
+
+    ```rust
+    trait State {
+        fn content<'a>(&self, _post: &'a Post) -> &'a str {
+            ""
+        }
+    }
+
+    impl State for Published {
+        fn content<'a>(&self, post: &'a Post) -> &'a str {
+            &post.content
+        }
+    }
+    ```
+
+    Book의 코드에 `<'a>`가 붙어 있는 이유가 이것입니다. 생략 규칙은 "method가 돌려주는 reference는 대개 `self`의 것"이라는 흔한 경우에 맞춰져 있고, state pattern의 `content`는 그 흔한 경우가 아닙니다. 상태 객체는 글을 갖고 있지 않고 `Post`에게서 빌려 옵니다.
+
+    리뷰에서 "`&self`와 다른 reference를 함께 받고 reference를 돌려주는 method"를 보면, 돌려주는 것이 정말 `self`에서 오는지 확인합니다. 아니라면 lifetime을 적어야 하고, 적혀 있지 않다면 이 문제처럼 구현 쪽에서 에러가 납니다.
+  en: |-
+    It does not compile, on line 25. This error has no code.
+
+    ```text
+    error: lifetime may not live long enough
+      --> src/main.rs:25:9
+       |
+    24 |     fn content(&self, post: &Post) -> &str {
+       |                -            - let's call the lifetime of this reference `'1`
+       |                |
+       |                let's call the lifetime of this reference `'2`
+    25 |         &post.content
+       |         ^^^^^^^^^^^^^ method was supposed to return data with lifetime `'2` but it is returning data with lifetime `'1`
+       |
+    help: consider introducing a named lifetime parameter and update trait if needed
+       |
+    24 |     fn content<'a>(&self, post: &'a Post) -> &'a str {
+       |               ++++               ++           ++
+    ```
+
+    The third lifetime elision rule of 10.3 is at work here. **When the parameters include `&self`, the returned reference gets the lifetime of `self`.** So line 24 reads like this.
+
+    ```rust
+    fn content<'s, 'p>(&'s self, post: &'p Post) -> &'s str
+    ```
+
+    That amounts to promising "the returned `&str` is borrowed from the state object (`self`)". But what line 25 returns is borrowed from `post`. The promise and the implementation differ.
+
+    | Line | What is returned | Borrowed from | Fits `&'s str`? |
+    |---|---|---|---|
+    | 14 | `""` | nowhere. `'static` | yes. It fits any lifetime |
+    | 25 | `&post.content` | `post` | no |
+
+    The default implementation on line 14 passes because a string literal lives for the whole program. So the problem does not show from the trait definition alone, and the error comes only at `Published`, which really returns the text.
+
+    The fix is to write, as the help says, that "what is returned comes from `post`". Both the declaration in the trait and the implementation have to change.
+
+    ```rust
+    trait State {
+        fn content<'a>(&self, _post: &'a Post) -> &'a str {
+            ""
+        }
+    }
+
+    impl State for Published {
+        fn content<'a>(&self, post: &'a Post) -> &'a str {
+            &post.content
+        }
+    }
+    ```
+
+    This is why the Book's code carries `<'a>`. The elision rules are tuned to the common case, "a reference returned by a method usually belongs to `self`", and the `content` of the state pattern is not that common case. A state object does not hold the text and borrows it from the `Post`.
+
+    On seeing "a method that takes `&self` together with another reference and returns a reference" in review, check that what is returned really comes from `self`. If it does not, a lifetime has to be written, and if none is written, the error comes on the implementation side as in this problem.

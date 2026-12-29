@@ -1,0 +1,333 @@
+id: olab-compare-ticket-status
+kind: compare
+title:
+  ko: 저장소에서 읽은 ticket의 상태를 표현하는 세 가지 방법
+  en: Three ways to express the status of tickets read from storage
+prompt:
+  ko: |-
+    작업 board입니다. ticket은 저장소에서 읽어 오고(`ROWS`가 그 대역입니다), 상태는 문자열 column으로 들어 있습니다. 요구사항은 다음과 같습니다.
+
+    - 저장소에 모르는 상태 문자열이 있으면 읽을 때 에러로 알린다.
+    - 상태별 개수를 보여 주고, 모든 ticket을 **저장된 순서 그대로** 보여 준다.
+    - 상태는 앞으로 더해진다(다음은 `blocked`가 예정되어 있다). **상태를 더했을 때 고쳐야 할 곳을 컴파일러가 모두 짚어 줘야 한다.** 새 상태의 ticket이 개수나 목록에서 조용히 빠지면 안 된다.
+
+    세 구현은 지금 같은 결과를 출력합니다. 이 요구사항에 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    A task board. Tickets are read from storage (`ROWS` stands in for it), and the status is held as a text column. The requirements are:
+
+    - If storage holds a status text that is not known, reading reports it as an error.
+    - It shows the count per status, and every ticket **in the order it is stored.**
+    - Statuses will be added (`blocked` is planned next). **When a status is added, the compiler must point at every place that has to change.** A ticket in the new status must not silently drop out of the counts or the list.
+
+    The three implementations print the same result now. Pick the one that fits these requirements and say why.
+variants:
+  - id: A
+    code: |
+      const ROWS: [(u32, &str, &str); 4] =
+          [(1, "fix login", "open"), (2, "update docs", "closed"), (3, "add search", "in_progress"), (4, "slow page", "open")];
+
+      trait Status {
+          fn label(&self) -> &'static str;
+      }
+
+      struct Open;
+      struct InProgress;
+      struct Closed;
+
+      impl Status for Open {
+          fn label(&self) -> &'static str {
+              "open"
+          }
+      }
+
+      impl Status for InProgress {
+          fn label(&self) -> &'static str {
+              "in progress"
+          }
+      }
+
+      impl Status for Closed {
+          fn label(&self) -> &'static str {
+              "closed"
+          }
+      }
+
+      struct Ticket {
+          id: u32,
+          title: String,
+          status: Box<dyn Status>,
+      }
+
+      fn parse(text: &str) -> Result<Box<dyn Status>, String> {
+          match text {
+              "open" => Ok(Box::new(Open)),
+              "in_progress" => Ok(Box::new(InProgress)),
+              "closed" => Ok(Box::new(Closed)),
+              other => Err(format!("unknown status {other}")),
+          }
+      }
+
+      fn load(rows: &[(u32, &str, &str)]) -> Result<Vec<Ticket>, String> {
+          let mut tickets = Vec::new();
+          for (id, title, status) in rows {
+              tickets.push(Ticket { id: *id, title: title.to_string(), status: parse(status)? });
+          }
+          Ok(tickets)
+      }
+
+      fn main() {
+          let tickets = match load(&ROWS) {
+              Ok(tickets) => tickets,
+              Err(message) => {
+                  println!("{message}");
+                  return;
+              }
+          };
+
+          for label in ["open", "in progress", "closed"] {
+              let count = tickets.iter().filter(|ticket| ticket.status.label() == label).count();
+              println!("{label} {count}");
+          }
+          for ticket in &tickets {
+              println!("#{} {} [{}]", ticket.id, ticket.title, ticket.status.label());
+          }
+      }
+  - id: B
+    code: |
+      const ROWS: [(u32, &str, &str); 4] =
+          [(1, "fix login", "open"), (2, "update docs", "closed"), (3, "add search", "in_progress"), (4, "slow page", "open")];
+
+      #[derive(Clone, Copy)]
+      enum Status {
+          Open,
+          InProgress,
+          Closed,
+      }
+
+      impl Status {
+          fn label(self) -> &'static str {
+              match self {
+                  Status::Open => "open",
+                  Status::InProgress => "in progress",
+                  Status::Closed => "closed",
+              }
+          }
+      }
+
+      struct Ticket {
+          id: u32,
+          title: String,
+          status: Status,
+      }
+
+      fn parse(text: &str) -> Result<Status, String> {
+          match text {
+              "open" => Ok(Status::Open),
+              "in_progress" => Ok(Status::InProgress),
+              "closed" => Ok(Status::Closed),
+              other => Err(format!("unknown status {other}")),
+          }
+      }
+
+      fn load(rows: &[(u32, &str, &str)]) -> Result<Vec<Ticket>, String> {
+          let mut tickets = Vec::new();
+          for (id, title, status) in rows {
+              tickets.push(Ticket { id: *id, title: title.to_string(), status: parse(status)? });
+          }
+          Ok(tickets)
+      }
+
+      fn main() {
+          let tickets = match load(&ROWS) {
+              Ok(tickets) => tickets,
+              Err(message) => {
+                  println!("{message}");
+                  return;
+              }
+          };
+
+          let (mut open, mut in_progress, mut closed) = (0, 0, 0);
+          for ticket in &tickets {
+              match ticket.status {
+                  Status::Open => open += 1,
+                  Status::InProgress => in_progress += 1,
+                  Status::Closed => closed += 1,
+              }
+          }
+          println!("open {open}");
+          println!("in progress {in_progress}");
+          println!("closed {closed}");
+          for ticket in &tickets {
+              println!("#{} {} [{}]", ticket.id, ticket.title, ticket.status.label());
+          }
+      }
+  - id: C
+    code: |
+      const ROWS: [(u32, &str, &str); 4] =
+          [(1, "fix login", "open"), (2, "update docs", "closed"), (3, "add search", "in_progress"), (4, "slow page", "open")];
+
+      struct OpenTicket {
+          id: u32,
+          title: String,
+      }
+
+      struct InProgressTicket {
+          id: u32,
+          title: String,
+      }
+
+      struct ClosedTicket {
+          id: u32,
+          title: String,
+      }
+
+      struct Board {
+          open: Vec<OpenTicket>,
+          in_progress: Vec<InProgressTicket>,
+          closed: Vec<ClosedTicket>,
+      }
+
+      fn load(rows: &[(u32, &str, &str)]) -> Result<Board, String> {
+          let mut board = Board { open: Vec::new(), in_progress: Vec::new(), closed: Vec::new() };
+          for (id, title, status) in rows {
+              let (id, title) = (*id, title.to_string());
+              match *status {
+                  "open" => board.open.push(OpenTicket { id, title }),
+                  "in_progress" => board.in_progress.push(InProgressTicket { id, title }),
+                  "closed" => board.closed.push(ClosedTicket { id, title }),
+                  other => return Err(format!("unknown status {other}")),
+              }
+          }
+          Ok(board)
+      }
+
+      fn main() {
+          let board = match load(&ROWS) {
+              Ok(board) => board,
+              Err(message) => {
+                  println!("{message}");
+                  return;
+              }
+          };
+
+          println!("open {}", board.open.len());
+          println!("in progress {}", board.in_progress.len());
+          println!("closed {}", board.closed.len());
+
+          let mut lines = Vec::new();
+          for ticket in &board.open {
+              lines.push((ticket.id, format!("#{} {} [open]", ticket.id, ticket.title)));
+          }
+          for ticket in &board.in_progress {
+              lines.push((ticket.id, format!("#{} {} [in progress]", ticket.id, ticket.title)));
+          }
+          for ticket in &board.closed {
+              lines.push((ticket.id, format!("#{} {} [closed]", ticket.id, ticket.title)));
+          }
+          lines.sort();
+          for (_, line) in lines {
+              println!("{line}");
+          }
+      }
+expect:
+  stdout: |
+    open 2
+    in progress 1
+    closed 1
+    #1 fix login [open]
+    #2 update docs [closed]
+    #3 add search [in progress]
+    #4 slow page [open]
+best: B
+rubric:
+  - id: match-on-the-enum-is-checked
+    point:
+      ko: |-
+        B는 상태를 `enum Status`로 두고, 상태에 따라 갈라지는 곳(`label`, 개수 세기)을 `_` 없는 `match`로 썼다. `Blocked` variant를 더하면 그 두 `match`가 각각 `E0004`로 컴파일을 멈춘다. "고쳐야 할 곳을 컴파일러가 모두 짚어 준다"가 이것이다.
+      en: |-
+        B keeps the status as `enum Status` and writes the places that branch on it (`label`, the counting) as `match`es with no `_`. Add a `Blocked` variant and each of those two `match`es stops the compile with `E0004`. That is "the compiler points at every place that has to change".
+  - id: trait-object-loses-the-check
+    point:
+      ko: |-
+        A는 상태를 `Box<dyn Status>`로 두었다. 상태를 더하는 일은 struct와 `impl` 하나로 끝나고 다른 곳은 그대로 컴파일된다. 그런데 개수를 세는 loop는 `main`에 적힌 label 문자열 목록을 돈다. 새 상태는 그 목록에 없으므로 세지 않는다. 경고도 없다. trait object가 주는 것은 "목록이 열려 있다"이고, 이 요구사항이 바라는 것은 그 반대인 "목록이 닫혀 있고 빠짐없이 다룬다"이다.
+      en: |-
+        A keeps the status as a `Box<dyn Status>`. Adding a status is done with one struct and one `impl`, and everything else compiles as it was. But the loop that counts goes over the list of label strings written in `main`. The new status is not in that list, so it is not counted. There is no warning either. What a trait object gives is "the list is open", and this requirement wants the opposite: "the list is closed and handled without gaps".
+  - id: types-split-the-collection
+    point:
+      ko: |-
+        C는 상태마다 타입을 두었다. 타입이 다르면 한 `Vec`에 담을 수 없어서 `Board`가 `Vec` 셋을 갖는다. 저장된 순서는 읽는 순간 사라지고, 목록을 보여 줄 때 id로 정렬해 순서를 추측한다. 상태를 더하면 새 `Vec`을 개수와 목록에 각각 이어 붙여야 하는데, 빠뜨려도 에러가 아니다. 그 상태의 ticket이 통째로 보이지 않게 된다.
+      en: |-
+        C makes a type per status. Different types cannot share a `Vec`, so `Board` has three `Vec`s. The stored order is gone the moment the rows are read, and the listing guesses an order by sorting on the id. Adding a status means attaching a new `Vec` to the counts and to the listing, and leaving that out is not an error. The tickets in that status just stop showing at all.
+  - id: status-here-is-run-time-data
+    point:
+      ko: |-
+        이 프로그램의 상태는 실행 중에 문자열에서 정해지고, 모든 상태의 ticket을 한 목록으로 함께 다룬다. 그런 값은 타입이 아니라 값으로 표현해야 한다. 상태마다 타입을 두는 방법은 흐름이 코드에 적혀 있고 잘못된 순서를 컴파일 에러로 막고 싶을 때 값을 하는데, 이 요구사항에는 그런 항목이 없다.
+      en: |-
+        The status in this program is decided at run time from a string, and tickets in every status are handled together as one list. Such a thing has to be expressed as a value, not as a type. A type per state pays off when the flow is written in the code and a wrong order should be a compile error, and no item of these requirements asks for that.
+  - id: text-to-status-is-never-checked
+    core: false
+    point:
+      ko: |-
+        세 구현 모두 문자열을 상태로 바꾸는 `match`(B의 `parse`)는 컴파일러가 확인하지 못한다. `&str`에 대한 `match`라서 `Blocked`를 더해도 `"blocked"` arm이 없다는 에러는 나오지 않고, 저장소에 `blocked`가 있으면 실행 중에 "unknown status"가 된다. 이 방향은 테스트로 지킨다.
+      en: |-
+        In all three, the `match` that turns text into a status (`parse` in B) cannot be checked by the compiler. It is a `match` on a `&str`, so adding `Blocked` gives no error about a missing `"blocked"` arm, and with `blocked` in storage it becomes "unknown status" at run time. That direction is kept by a test.
+  - id: enum-values-can-be-compared
+    core: false
+    point:
+      ko: |-
+        B의 `Status`는 `Copy`인 작은 값이다. `PartialEq`를 derive하면 `ticket.status == filter`로 비교하고, `Hash`까지 derive하면 `HashMap`의 key로 쓸 수 있다. A의 `Box<dyn Status>` 둘은 `==`로 비교할 수 없어서 label 문자열을 비교하게 된다.
+      en: |-
+        The `Status` of B is a small `Copy` value. Derive `PartialEq` and it is compared with `ticket.status == filter`; derive `Hash` as well and it can be the key of a `HashMap`. Two `Box<dyn Status>` of A cannot be compared with `==`, which is how the code ends up comparing label strings.
+explain:
+  ko: |-
+    **B가 맞습니다.**
+
+    세 구현에 같은 변경을 해 봤습니다. `blocked` 상태를 더하고(A는 struct와 `impl`, B는 variant, C는 struct와 `Vec` field), 문자열을 읽는 `match`에 `"blocked"` arm을 더하고, 저장소에 `(5, "pay vendor", "blocked")`를 넣었습니다. 개발자가 맨 먼저 할 만한 최소한의 변경입니다.
+
+    | 구현 | 컴파일 | 출력 |
+    |---|---|---|
+    | A trait object | 경고 없이 통과 | 개수는 `open 2`, `in progress 1`, `closed 1` 그대로. 목록에는 `#5 pay vendor [blocked]`가 나온다. ticket은 다섯인데 개수의 합은 넷 |
+    | B enum | **`E0004` 둘.** `label`의 `match`와 개수를 세는 `match` | 컴파일되지 않는다 |
+    | C 상태마다 타입 | 통과. "field가 읽히지 않는다"는 경고 하나 | **5번 ticket이 개수에도 목록에도 없다** |
+
+    요구사항이 바란 것은 B의 줄입니다. 컴파일러가 멈춘 두 곳이 "새 상태의 label은 무엇인가", "새 상태를 어느 칸에 셀 것인가"라는, 사람이 정해야 하는 두 질문입니다.
+
+    **A가 놓친 것.** 62번 줄의 `["open", "in progress", "closed"]`가 사실상 상태의 목록인데, 컴파일러에게는 문자열 배열일 뿐입니다. 상태 타입을 더해도 이 배열과는 아무 관계가 없습니다. trait object는 "무엇이 올지 모른다"를 위한 도구이고, 그 성질 때문에 "모든 경우를 다뤘는가"를 물을 수 없습니다. 앞 문제에서는 그 열려 있음이 요구사항이었고, 여기서는 반대입니다.
+
+    **C가 놓친 것.** 상태마다 타입을 두면 `Vec`이 갈라집니다(18.3). 19번 줄의 `Board`가 `Vec` 셋을 갖게 되고, 그때부터 "모든 ticket"은 코드 어디에도 값으로 존재하지 않습니다. 개수와 목록은 `Vec`을 하나씩 손으로 이어 붙여 만들고, 하나를 빠뜨려도 컴파일됩니다. 경고가 하나 나오지만 "이 field를 아무도 읽지 않는다"일 뿐, 어디에 이어 붙여야 하는지는 말해 주지 않습니다.
+
+    C는 두 번째 요구사항도 이미 어기고 있습니다. 62번 줄의 `lines.sort()`는 id 순서가 저장된 순서일 것이라고 가정합니다. 저장소의 행을 2, 1, 3, 4 순서로 바꾸면 A와 B는 그 순서대로, C는 1, 2, 3, 4로 출력합니다.
+
+    | 상태가 정해지는 때 | 맞는 표현 | 이유 |
+    |---|---|---|
+    | 실행 중(저장소, 입력). 목록이 닫혀 있다 | enum | 한 `Vec`에 담기고, `match`가 빠진 경우를 찾는다 |
+    | 실행 중. 밖에서 더할 수 있어야 한다 | trait object | 목록이 열린다. 빠짐없이 다뤘는지는 확인되지 않는다 |
+    | 컴파일할 때. 흐름이 코드에 있다 | 상태마다 타입 | 잘못된 순서가 컴파일 에러가 된다. 섞어 담을 수 없다 |
+
+    **B에서도 컴파일러가 보지 못하는 곳이 하나 있습니다.** 27번 줄의 `parse`는 `&str`에 대한 `match`입니다. variant를 더해도 `"blocked"` arm을 빠뜨렸다는 에러는 나오지 않습니다. enum에서 문자열로 가는 방향(`label`)은 확인되고, 문자열에서 enum으로 가는 방향은 확인되지 않습니다. "모든 variant를 문자열로 바꿨다가 다시 읽으면 같은 variant가 나온다"는 테스트 하나가 이 틈을 막습니다.
+  en: |-
+    **B is right.**
+
+    The same change was tried on all three: add a `blocked` status (a struct and an `impl` in A, a variant in B, a struct and a `Vec` field in C), add a `"blocked"` arm to the `match` that reads the text, and put `(5, "pay vendor", "blocked")` into storage. It is the minimal change a developer would make first.
+
+    | Implementation | Compile | Output |
+    |---|---|---|
+    | A trait object | passes with no warning | the counts stay `open 2`, `in progress 1`, `closed 1`. The list shows `#5 pay vendor [blocked]`. Five tickets, and the counts add up to four |
+    | B enum | **two `E0004`s:** the `match` in `label` and the `match` that counts | does not compile |
+    | C a type per status | passes, with one warning that fields are never read | **ticket 5 is in neither the counts nor the list** |
+
+    What the requirements asked for is the row of B. The two places where the compiler stopped are two questions a person has to decide: "what is the label of the new status?" and "which column counts the new status?"
+
+    **What A missed.** The `["open", "in progress", "closed"]` on line 62 is in effect the list of statuses, yet to the compiler it is just an array of strings. Adding a status type has nothing to do with this array. A trait object is the tool for "we do not know what will come", and because of that very property it cannot be asked "has every case been handled?" In the previous problem that openness was the requirement; here it is the opposite.
+
+    **What C missed.** A type per state splits the `Vec` (18.3). The `Board` on line 19 gets three `Vec`s, and from then on "all the tickets" exists nowhere in the code as a value. The counts and the list are built by attaching the `Vec`s one by one by hand, and leaving one out still compiles. One warning does appear, but it only says "nobody reads these fields", not where they should have been attached.
+
+    C already breaks the second requirement too. The `lines.sort()` on line 62 assumes the id order is the stored order. With the rows of storage reordered as 2, 1, 3, 4, A and B print them in that order and C prints 1, 2, 3, 4.
+
+    | When the state is decided | Fitting form | Why |
+    |---|---|---|
+    | at run time (storage, input). The list is closed | enum | fits in one `Vec`, and `match` finds the missing case |
+    | at run time. It must be possible to add from outside | trait object | the list is open. Whether everything was handled is not checked |
+    | at compile time. The flow is in the code | a type per state | a wrong order becomes a compile error. Cannot be mixed in a collection |
+
+    **Even in B there is one place the compiler does not see.** The `parse` on line 27 is a `match` on a `&str`. Adding a variant gives no error for a missing `"blocked"` arm. The direction from enum to text (`label`) is checked, and the direction from text to enum is not. One test, "turn every variant into text and read it back, and the same variant comes out", closes this gap.

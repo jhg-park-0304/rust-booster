@@ -1,0 +1,155 @@
+id: ty-trace-approve-returns-result
+kind: trace
+title:
+  ko: 승인이 두 번 필요한 글, 타입 버전
+  en: A post that needs two approvals, the typed version
+prompt:
+  ko: |-
+    상태마다 타입을 둔 버전에 "승인 두 번"과 "반려"를 더했습니다. `approve`는 `Result<Post, PendingReviewPost>`를 돌려줍니다. 승인이 모자라면 `Err` 안에 리뷰 대기 글을 돌려줍니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    "Two approvals" and "rejection" were added to the version with a type per state. `approve` returns a `Result<Post, PendingReviewPost>`. When there are not enough approvals, it hands the pending post back inside the `Err`. Write this program's output.
+code: |
+  struct Post {
+      content: String,
+  }
+
+  struct DraftPost {
+      content: String,
+  }
+
+  struct PendingReviewPost {
+      content: String,
+      approvals: u32,
+  }
+
+  impl Post {
+      fn new() -> DraftPost {
+          DraftPost { content: String::new() }
+      }
+
+      fn content(&self) -> &str {
+          &self.content
+      }
+  }
+
+  impl DraftPost {
+      fn add_text(&mut self, text: &str) {
+          self.content.push_str(text);
+      }
+
+      fn request_review(self) -> PendingReviewPost {
+          PendingReviewPost { content: self.content, approvals: 0 }
+      }
+  }
+
+  impl PendingReviewPost {
+      fn approve(self) -> Result<Post, PendingReviewPost> {
+          if self.approvals + 1 >= 2 {
+              Ok(Post { content: self.content })
+          } else {
+              Err(PendingReviewPost { content: self.content, approvals: self.approvals + 1 })
+          }
+      }
+
+      fn reject(self) -> DraftPost {
+          DraftPost { content: self.content }
+      }
+  }
+
+  fn main() {
+      let mut draft = Post::new();
+      draft.add_text("salad");
+
+      let pending = draft.request_review();
+      let pending = match pending.approve() {
+          Ok(post) => {
+              println!("published early: {}", post.content());
+              return;
+          }
+          Err(pending) => pending,
+      };
+      println!("approvals {}", pending.approvals);
+
+      let mut draft = pending.reject();
+      draft.add_text(" and soup");
+
+      let mut pending = draft.request_review();
+      let mut rounds = 0;
+      let post = loop {
+          rounds += 1;
+          match pending.approve() {
+              Ok(post) => break post,
+              Err(still_pending) => pending = still_pending,
+          }
+      };
+      println!("rounds {rounds}");
+      println!("[{}]", post.content());
+  }
+expect:
+  stdout: |
+    approvals 1
+    rounds 2
+    [salad and soup]
+explain:
+  ko: |-
+    ```text
+    approvals 1
+    rounds 2
+    [salad and soup]
+    ```
+
+    값이 어느 타입으로 옮겨 가는지를 따라갑니다.
+
+    | 줄 | 호출 | 결과 |
+    |---|---|---|
+    | 52 | `draft.request_review()` | `PendingReviewPost { "salad", approvals: 0 }` |
+    | 53 | `pending.approve()` | `0 + 1 >= 2`가 거짓. `Err(PendingReviewPost { "salad", approvals: 1 })` |
+    | 58 | `Err(pending) => pending` | 돌려받은 글을 다시 `pending`에 받는다 |
+    | 60 | 출력 | `approvals 1` |
+    | 62 | `pending.reject()` | `DraftPost { "salad" }`. 승인 횟수를 담을 field가 없다 |
+    | 63 | `add_text(" and soup")` | `DraftPost { "salad and soup" }` |
+    | 65 | `draft.request_review()` | `approvals: 0`에서 다시 시작한다 |
+    | 69, 첫 바퀴 | `pending.approve()` | `Err(.. approvals: 1)`. 71번 줄이 `pending`에 다시 넣는다 |
+    | 69, 둘째 바퀴 | `pending.approve()` | `1 + 1 >= 2`가 참. `Ok(Post)`. `break` |
+    | 74~75 | 출력 | `rounds 2`, `[salad and soup]` |
+
+    세 가지를 봐 둘 만합니다.
+
+    **`approve`가 `self`를 소비하므로 실패한 쪽이 글을 돌려줘야 합니다.** 반환 타입이 `Result<Post, ()>`였다면 승인이 모자랐을 때 글이 `approve` 안에서 버려지고, 호출한 쪽에는 `pending`도 남아 있지 않습니다(옮겨졌습니다). `Err` 안에 `PendingReviewPost`를 담아 돌려주는 것은 "실패했지만 글은 여기 있다"는 뜻입니다. 표준 라이브러리에도 같은 모양이 있습니다. `String::from_utf8`은 실패하면 에러 안에 원래의 bytes를 넣어 돌려줍니다.
+
+    **반려하면 승인 횟수가 사라집니다.** `DraftPost`에는 `approvals` field가 없어서 담아 둘 곳이 없습니다. 앞 단원의 trait object 버전에서는 "반려 뒤에 횟수가 어떻게 되는가"를 `impl`을 열어 확인해야 했습니다. 여기서는 struct 정의만 봐도 알 수 있습니다. **각 상태가 가질 수 있는 데이터가 타입에 적혀 있습니다.**
+
+    **호출한 쪽이 두 결과를 모두 다뤄야 합니다.** trait object 버전에서 승인이 모자란 `approve()`는 조용히 리뷰 대기에 머물렀고, 호출한 쪽은 게시됐는지 알 수 없었습니다. 여기서는 `Result`를 `match`로 열어야 `Post`를 얻습니다. `pending.approve();`처럼 결과를 버리면 `unused_must_use` 경고가 나오고, 그 줄에서 `pending`은 옮겨져 글 자체가 사라집니다.
+
+    대가는 `main`의 길이입니다. trait object 버전에서 `post.approve(); post.approve();` 두 줄이던 것이 여기서는 `loop`와 `match`가 됐습니다. 상태 전이가 `Post` 안에 숨지 않고 쓰는 쪽 코드에 드러나기 때문입니다. Book은 이것을 "더 이상 object-oriented state pattern을 그대로 따르지 않는다"고 적습니다. 그 드러남이 부담인지 장점인지는 호출하는 코드가 흐름을 알아야 하는지에 달려 있습니다.
+  en: |-
+    ```text
+    approvals 1
+    rounds 2
+    [salad and soup]
+    ```
+
+    Follow which type the value moves into.
+
+    | Line | Call | Result |
+    |---|---|---|
+    | 52 | `draft.request_review()` | `PendingReviewPost { "salad", approvals: 0 }` |
+    | 53 | `pending.approve()` | `0 + 1 >= 2` is false. `Err(PendingReviewPost { "salad", approvals: 1 })` |
+    | 58 | `Err(pending) => pending` | the post that was handed back is received as `pending` again |
+    | 60 | printed | `approvals 1` |
+    | 62 | `pending.reject()` | `DraftPost { "salad" }`. There is no field to hold the approval count |
+    | 63 | `add_text(" and soup")` | `DraftPost { "salad and soup" }` |
+    | 65 | `draft.request_review()` | starts again from `approvals: 0` |
+    | 69, first pass | `pending.approve()` | `Err(.. approvals: 1)`. Line 71 puts it back into `pending` |
+    | 69, second pass | `pending.approve()` | `1 + 1 >= 2` is true. `Ok(Post)`. `break` |
+    | 74-75 | printed | `rounds 2`, `[salad and soup]` |
+
+    Three things are worth noting.
+
+    **`approve` consumes `self`, so the failing side has to hand the post back.** Had the return type been `Result<Post, ()>`, a post short of approvals would be thrown away inside `approve`, and the caller would not have `pending` left either (it was moved). Returning the `PendingReviewPost` inside the `Err` means "it failed, but here is the post". The standard library has the same shape: when `String::from_utf8` fails, it returns the original bytes inside the error.
+
+    **Rejection loses the approval count.** `DraftPost` has no `approvals` field, so there is nowhere to keep it. In the trait object version of the previous lesson, "what becomes of the count after a rejection?" had to be checked by opening the `impl`s. Here the struct definitions alone tell you. **The data each state can have is written in its type.**
+
+    **The caller has to deal with both outcomes.** In the trait object version an `approve()` short of approvals silently stayed pending, and the caller could not tell whether the post was published. Here a `Post` is obtained only by opening the `Result` with a `match`. Throwing the result away, as in `pending.approve();`, gives an `unused_must_use` warning, and on that line `pending` is moved, so the post itself is gone.
+
+    The price is the length of `main`. What was two lines in the trait object version, `post.approve(); post.approve();`, is a `loop` and a `match` here, because the transitions are not hidden inside `Post` but show in the calling code. The Book writes that this "doesn't quite follow the object-oriented state pattern anymore". Whether that exposure is a burden or an advantage depends on whether the calling code needs to know the flow.

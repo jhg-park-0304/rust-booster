@@ -1,0 +1,220 @@
+id: disp-fix-two-types-from-one-fn
+kind: fix
+title:
+  ko: 한 함수가 두 타입 가운데 하나를 돌려주기
+  en: One function returning one of two types
+prompt:
+  ko: |-
+    `parse`는 단어가 `"-"`이면 `Divider`를, 아니면 그 단어를 label로 가진 `Button`을 돌려주려 합니다. 반환 타입을 `impl Draw`로 적었는데 컴파일되지 않습니다. 컴파일되고 아래 출력이 나오게 고치세요.
+
+    - `Draw` trait과 두 구현, `main`은 바꾸지 않습니다.
+    - 새 타입(struct나 enum)을 만들지 않습니다.
+  en: |-
+    `parse` wants to return a `Divider` when the word is `"-"`, and otherwise a `Button` with the word as its label. The return type is written as `impl Draw`, and it does not compile. Fix it so that it compiles and prints the output below.
+
+    - Do not change the `Draw` trait, the two implementations or `main`.
+    - Do not make a new type (a struct or an enum).
+code: |
+  trait Draw {
+      fn draw(&self) -> String;
+  }
+
+  struct Button {
+      label: String,
+  }
+
+  struct Divider;
+
+  impl Draw for Button {
+      fn draw(&self) -> String {
+          format!("[{}]", self.label)
+      }
+  }
+
+  impl Draw for Divider {
+      fn draw(&self) -> String {
+          String::from("----")
+      }
+  }
+
+  fn parse(word: &str) -> impl Draw {
+      if word == "-" {
+          Divider
+      } else {
+          Button { label: word.to_string() }
+      }
+  }
+
+  fn main() {
+      for word in ["save", "-", "quit"] {
+          let widget = parse(word);
+          println!("{}", widget.draw());
+      }
+  }
+starter:
+  error: E0308
+expect:
+  stdout: |
+    [save]
+    ----
+    [quit]
+solution: |
+  trait Draw {
+      fn draw(&self) -> String;
+  }
+
+  struct Button {
+      label: String,
+  }
+
+  struct Divider;
+
+  impl Draw for Button {
+      fn draw(&self) -> String {
+          format!("[{}]", self.label)
+      }
+  }
+
+  impl Draw for Divider {
+      fn draw(&self) -> String {
+          String::from("----")
+      }
+  }
+
+  fn parse(word: &str) -> Box<dyn Draw> {
+      if word == "-" {
+          Box::new(Divider)
+      } else {
+          Box::new(Button { label: word.to_string() })
+      }
+  }
+
+  fn main() {
+      for word in ["save", "-", "quit"] {
+          let widget = parse(word);
+          println!("{}", widget.draw());
+      }
+  }
+require:
+  - pattern: 'dyn\s+Draw'
+    message:
+      ko: "실행 중에 정해지는 두 타입 가운데 하나를 돌려주려면 반환 타입이 trait object여야 합니다."
+      en: "To return one of two types decided at run time, the return type has to be a trait object."
+  - pattern: 'let widget = parse\(word\);'
+    message:
+      ko: "`main`은 바꾸지 않습니다."
+      en: "Do not change `main`."
+forbid:
+  - pattern: '\benum\b'
+    message:
+      ko: "enum으로 감싸는 것도 실제로는 좋은 답이지만, 이 문제에서는 새 타입 없이 고칩니다."
+      en: "Wrapping in an enum is a good answer in practice too, but this problem is to be fixed without a new type."
+explain:
+  ko: |-
+    처음 코드는 27번 줄에서 `E0308`입니다.
+
+    ```text
+    error[E0308]: `if` and `else` have incompatible types
+      --> src/main.rs:27:9
+       |
+    24 | /     if word == "-" {
+    25 | |         Divider
+       | |         ------- expected because of this
+    26 | |     } else {
+    27 | |         Button { label: word.to_string() }
+       | |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Divider`, found `Button`
+    28 | |     }
+       | |_____- `if` and `else` have incompatible types
+       |
+    help: you could change the return type to be a boxed trait object
+       |
+    23 - fn parse(word: &str) -> impl Draw {
+    23 + fn parse(word: &str) -> Box<dyn Draw> {
+       |
+    help: if you change the return type to expect trait objects, box the returned expressions
+       |
+    25 ~         Box::new(Divider)
+    26 |     } else {
+    27 ~         Box::new(Button { label: word.to_string() })
+       |
+    ```
+
+    `-> impl Draw`는 "`Draw`를 구현한 타입을 돌려주는데, 그 이름은 적지 않겠다"는 뜻입니다. 이름을 감출 뿐이고 **타입은 하나로 정해져 있어야 합니다.** 호출한 쪽이 `widget`을 stack에 놓으려면 크기를 알아야 하고, `widget.draw()`가 어느 함수인지도 컴파일할 때 정해지기 때문입니다. 이 함수는 `word`의 값에 따라 `Divider`와 `Button` 두 타입을 돌려주려 하므로 맞지 않습니다.
+
+    rustc의 제안대로 고칩니다.
+
+    ```rust
+    fn parse(word: &str) -> Box<dyn Draw> {
+        if word == "-" {
+            Box::new(Divider)
+        } else {
+            Box::new(Button { label: word.to_string() })
+        }
+    }
+    ```
+
+    반환 타입이 `Box<dyn Draw>`로 적혀 있으므로 두 갈래의 `Box<Divider>`와 `Box<Button>`이 각각 `Box<dyn Draw>`로 바뀝니다. 이제 두 갈래의 타입이 같습니다. `main`은 그대로 컴파일됩니다. `widget`의 타입이 `Box<dyn Draw>`가 되었을 뿐이고 `widget.draw()`는 같은 모양입니다.
+
+    | 반환 타입 | 돌려줄 수 있는 것 | 비용 |
+    |---|---|---|
+    | `impl Draw` | 한 가지 타입. 이름만 감춘다 | 없다. static dispatch |
+    | `Box<dyn Draw>` | `Draw`를 구현한 어떤 타입이든, 호출마다 달라도 된다 | 호출마다 heap 할당 하나, dynamic dispatch |
+    | `enum Widget { Divider(Divider), Button(Button) }` | enum에 적은 타입들 | 할당 없음. 종류가 늘면 enum을 고친다 |
+
+    셋째도 실제 코드에서는 좋은 답입니다. 돌려줄 종류가 둘이나 셋으로 정해져 있다면 enum이 heap 할당 없이 같은 일을 합니다. `Box<dyn Draw>`는 종류가 열려 있을 때, 곧 나중에 다른 사람이 새 타입을 더할 수 있어야 할 때 고릅니다.
+
+    리뷰에서는 반대 경우를 더 자주 봅니다. `-> Box<dyn Draw>`인데 함수의 모든 갈래가 같은 타입을 돌려주는 코드입니다. 그때는 `-> impl Draw`로 바꾸면 `Box`와 dynamic dispatch가 사라집니다.
+  en: |-
+    The starting code fails with `E0308` on line 27.
+
+    ```text
+    error[E0308]: `if` and `else` have incompatible types
+      --> src/main.rs:27:9
+       |
+    24 | /     if word == "-" {
+    25 | |         Divider
+       | |         ------- expected because of this
+    26 | |     } else {
+    27 | |         Button { label: word.to_string() }
+       | |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Divider`, found `Button`
+    28 | |     }
+       | |_____- `if` and `else` have incompatible types
+       |
+    help: you could change the return type to be a boxed trait object
+       |
+    23 - fn parse(word: &str) -> impl Draw {
+    23 + fn parse(word: &str) -> Box<dyn Draw> {
+       |
+    help: if you change the return type to expect trait objects, box the returned expressions
+       |
+    25 ~         Box::new(Divider)
+    26 |     } else {
+    27 ~         Box::new(Button { label: word.to_string() })
+       |
+    ```
+
+    `-> impl Draw` means "this returns a type that implements `Draw`, and its name will not be written". It only hides the name, and **the type still has to be one.** The caller needs the size to put `widget` on its stack, and which function `widget.draw()` is gets fixed at compile time as well. This function wants to return two types, `Divider` and `Button`, depending on the value of `word`, so it does not fit.
+
+    Fix it as rustc suggests.
+
+    ```rust
+    fn parse(word: &str) -> Box<dyn Draw> {
+        if word == "-" {
+            Box::new(Divider)
+        } else {
+            Box::new(Button { label: word.to_string() })
+        }
+    }
+    ```
+
+    With the return type written as `Box<dyn Draw>`, the `Box<Divider>` and `Box<Button>` of the two branches each become a `Box<dyn Draw>`. Now the two branches have the same type. `main` compiles as it is. The type of `widget` has become `Box<dyn Draw>`, and `widget.draw()` looks the same.
+
+    | Return type | What it can return | Cost |
+    |---|---|---|
+    | `impl Draw` | one type. Only the name is hidden | none. Static dispatch |
+    | `Box<dyn Draw>` | any type that implements `Draw`, different per call if need be | one heap allocation per call, dynamic dispatch |
+    | `enum Widget { Divider(Divider), Button(Button) }` | the types written in the enum | no allocation. The enum changes when a kind is added |
+
+    The third is a good answer in real code too. When the kinds to return are a fixed two or three, an enum does the same job with no heap allocation. `Box<dyn Draw>` is the choice when the kinds are open, that is, when someone else must be able to add a new type later.
+
+    In review the opposite case comes up more often: code with `-> Box<dyn Draw>` where every branch of the function returns the same type. Then changing it to `-> impl Draw` makes the `Box` and the dynamic dispatch go away.

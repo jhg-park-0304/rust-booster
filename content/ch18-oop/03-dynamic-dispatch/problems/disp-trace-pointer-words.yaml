@@ -1,0 +1,138 @@
+id: disp-trace-pointer-words
+kind: trace
+title:
+  ko: pointer가 몇 칸인가
+  en: How many words a pointer takes
+prompt:
+  ko: |-
+    `size_of::<T>()`는 타입 `T`의 값이 차지하는 byte 수를 돌려줍니다. `word`는 주소 하나의 크기입니다(64-bit 컴퓨터에서 8). 각 줄은 그 타입이 **주소 몇 개만큼의 크기인지**를 출력합니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    `size_of::<T>()` returns the number of bytes a value of type `T` takes. `word` is the size of one address (8 on a 64-bit computer). Each line prints **how many addresses' worth** that type takes. Write this program's output.
+code: |
+  use std::mem::size_of;
+
+  trait Draw {
+      fn draw(&self) -> String;
+  }
+
+  struct Button {
+      label: String,
+  }
+
+  impl Draw for Button {
+      fn draw(&self) -> String {
+          format!("[{}]", self.label)
+      }
+  }
+
+  fn main() {
+      let word = size_of::<usize>();
+
+      println!("{}", size_of::<&Button>() / word);
+      println!("{}", size_of::<&dyn Draw>() / word);
+      println!("{}", size_of::<Box<Button>>() / word);
+      println!("{}", size_of::<Box<dyn Draw>>() / word);
+      println!("{}", size_of::<Vec<Box<dyn Draw>>>() / word);
+
+      let ok: Box<dyn Draw> = Box::new(Button { label: String::from("OK") });
+      println!("{}", ok.draw());
+  }
+expect:
+  stdout: |
+    1
+    2
+    1
+    2
+    3
+    [OK]
+explain:
+  ko: |-
+    ```text
+    1
+    2
+    1
+    2
+    3
+    [OK]
+    ```
+
+    | 타입 | 칸 | 들어 있는 것 |
+    |---|---|---|
+    | `&Button` | 1 | 값의 주소 |
+    | `&dyn Draw` | 2 | 값의 주소, **vtable의 주소** |
+    | `Box<Button>` | 1 | 값의 주소 |
+    | `Box<dyn Draw>` | 2 | 값의 주소, vtable의 주소 |
+    | `Vec<Box<dyn Draw>>` | 3 | buffer의 주소, 용량, 길이. 원소가 무엇이든 같다 |
+
+    `&Button`은 가리키는 값의 타입을 컴파일러가 알고 있으므로 주소 하나면 됩니다. `draw`를 부를 때 어느 함수로 갈지는 컴파일할 때 정해집니다.
+
+    `&dyn Draw`는 가리키는 값의 타입이 지워져 있습니다. 주소만으로는 `draw`가 어디 있는지 알 수 없으므로, **pointer가 표를 하나 더 들고 다닙니다.** 그 표가 vtable입니다.
+
+    ```text
+    ok: Box<dyn Draw>
+    ┌──────────┬──────────┐
+    │ data     │ vtable   │
+    └────┬─────┴────┬─────┘
+         │          └──> Button의 Draw 표: [drop, size, align, draw]
+         └──> Button { label: "OK" }   (heap)
+    ```
+
+    27번 줄의 `ok.draw()`는 이렇게 실행됩니다. vtable에서 `draw` 칸의 주소를 읽고, data 주소를 `&self`로 넘겨 그 함수를 부릅니다. `Button`의 `draw`가 불려 `[OK]`가 나옵니다. 이것이 dynamic dispatch입니다.
+
+    표에는 `draw` 말고도 값의 크기와 정렬, 그리고 `drop`이 들어 있습니다. `Box<dyn Draw>`가 scope를 벗어날 때 안에 든 것이 `Button`인지 몰라도 맞는 `Drop`을 부르고 맞는 크기만큼 메모리를 돌려줄 수 있는 이유입니다.
+
+    vtable은 값마다 있는 것이 아니라 **(타입, trait) 쌍마다 하나**입니다. `Button`이 백 개 있어도 `Button`의 `Draw` 표는 하나이고, 백 개의 pointer가 같은 표를 가리킵니다. 값 자신(`Button`)의 크기는 달라지지 않습니다. 두 칸이 되는 것은 pointer입니다.
+
+    4.3에서 본 `&str`과 `&[T]`도 두 칸짜리 pointer였습니다. 그쪽은 둘째 칸이 길이이고, `&dyn Trait`은 둘째 칸이 vtable입니다. 셋 모두 "크기를 모르는 타입을 가리키려면 정보가 하나 더 필요하다"는 같은 구조입니다.
+
+    비용을 정리하면 이렇습니다.
+
+    | | `&Button` | `&dyn Draw` |
+    |---|---|---|
+    | pointer 크기 | 1칸 | 2칸 |
+    | `draw` 호출 | 정해진 함수로 바로 간다. inline될 수 있다 | 표에서 주소를 읽고 간다. inline되지 않는다 |
+  en: |-
+    ```text
+    1
+    2
+    1
+    2
+    3
+    [OK]
+    ```
+
+    | Type | Words | What is in it |
+    |---|---|---|
+    | `&Button` | 1 | the address of the value |
+    | `&dyn Draw` | 2 | the address of the value, **the address of a vtable** |
+    | `Box<Button>` | 1 | the address of the value |
+    | `Box<dyn Draw>` | 2 | the address of the value, the address of a vtable |
+    | `Vec<Box<dyn Draw>>` | 3 | the address of the buffer, the capacity, the length. The same whatever the elements are |
+
+    With a `&Button` the compiler knows the type of the value pointed at, so one address is enough. Which function a call to `draw` goes to is fixed at compile time.
+
+    With a `&dyn Draw` the type of the value pointed at has been erased. The address alone does not say where `draw` is, so **the pointer carries one more thing, a table.** That table is the vtable.
+
+    ```text
+    ok: Box<dyn Draw>
+    ┌──────────┬──────────┐
+    │ data     │ vtable   │
+    └────┬─────┴────┬─────┘
+         │          └──> the Draw table of Button: [drop, size, align, draw]
+         └──> Button { label: "OK" }   (heap)
+    ```
+
+    `ok.draw()` on line 27 runs like this. The address in the `draw` slot is read from the vtable, and that function is called with the data address as `&self`. `Button`'s `draw` runs and prints `[OK]`. This is dynamic dispatch.
+
+    Besides `draw`, the table holds the size and alignment of the value, and `drop`. That is how a `Box<dyn Draw>` going out of scope can call the right `Drop` and give back the right amount of memory without knowing that what is inside is a `Button`.
+
+    A vtable does not exist per value. There is **one per (type, trait) pair.** With a hundred `Button`s there is still one `Draw` table for `Button`, and a hundred pointers point at the same table. The size of the value itself (`Button`) does not change. What becomes two words is the pointer.
+
+    The `&str` and `&[T]` of 4.3 were two-word pointers as well. There the second word is a length, and for `&dyn Trait` the second word is a vtable. All three have the same structure: "pointing at a type of unknown size takes one more piece of information".
+
+    To sum up the cost:
+
+    | | `&Button` | `&dyn Draw` |
+    |---|---|---|
+    | pointer size | 1 word | 2 words |
+    | a call to `draw` | goes straight to a known function. Can be inlined | reads an address from the table and goes there. Not inlined |

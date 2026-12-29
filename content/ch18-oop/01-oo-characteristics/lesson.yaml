@@ -1,0 +1,16 @@
+id: ch18-oo-characteristics
+title:
+  ko: 캡슐화, 상속, 다형성을 Rust로 읽기
+  en: Reading encapsulation, inheritance and polymorphism in Rust
+book:
+  section: "18.1"
+  url: https://doc.rust-lang.org/book/ch18-01-what-is-oo.html
+probes:
+  - oo-probe-private-field
+problems:
+  - oo-trace-stale-average
+  - oo-compile-private-field-literal
+  - oo-trace-default-methods
+  - oo-compile-default-method-field
+  - oo-compile-contains-is-not-is-a
+  - oo-fix-remove-keeps-average

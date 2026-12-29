@@ -1,0 +1,155 @@
+id: ty-compile-match-misses-new-state
+kind: compile
+title:
+  ko: Archived를 더한 직후
+  en: Right after adding Archived
+prompt:
+  ko: |-
+    상태 enum에 `Archived`를 막 더했습니다(5번 줄). `label`에는 새 상태를 적어 넣었고, 나머지 method는 아직 손대지 않았습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `Archived` has just been added to the state enum (line 5). The new state was written into `label`, and the other methods have not been touched yet. Does this code compile? If not, pick the line rustc points at.
+code: |
+  enum State {
+      Draft,
+      PendingReview,
+      Published,
+      Archived,
+  }
+
+  struct Post {
+      state: State,
+      content: String,
+  }
+
+  impl Post {
+      fn content(&self) -> &str {
+          match self.state {
+              State::Published => &self.content,
+              State::Draft | State::PendingReview => "",
+          }
+      }
+
+      fn label(&self) -> &'static str {
+          match self.state {
+              State::Draft => "draft",
+              State::PendingReview => "pending",
+              State::Published => "published",
+              State::Archived => "archived",
+          }
+      }
+
+      fn can_edit(&self) -> bool {
+          match self.state {
+              State::Published => false,
+              _ => true,
+          }
+      }
+  }
+
+  fn main() {
+      let posts = [
+          Post { state: State::Draft, content: String::from("a") },
+          Post { state: State::PendingReview, content: String::from("b") },
+          Post { state: State::Published, content: String::from("c") },
+          Post { state: State::Archived, content: String::from("d") },
+      ];
+
+      for post in &posts {
+          println!("{} [{}] edit:{}", post.label(), post.content(), post.can_edit());
+      }
+  }
+expect:
+  compiles: false
+  error: E0004
+  line: 15
+explain:
+  ko: |-
+    컴파일되지 않습니다. 15번 줄에서 `E0004`입니다.
+
+    ```text
+    error[E0004]: non-exhaustive patterns: `State::Archived` not covered
+      --> src/main.rs:15:15
+       |
+    15 |         match self.state {
+       |               ^^^^^^^^^^ pattern `State::Archived` not covered
+       |
+    note: `State` defined here
+      --> src/main.rs:1:6
+       |
+     1 | enum State {
+       |      ^^^^^
+    ...
+     5 |     Archived,
+       |     -------- not covered
+       = note: the matched value is of type `State`
+    ```
+
+    이 파일에는 `State`에 대한 `match`가 셋 있고, 새 variant를 만난 결과가 셋 다 다릅니다.
+
+    | method | arm | `Archived`를 더한 뒤 |
+    |---|---|---|
+    | `content` (15번 줄) | 세 variant를 이름으로 적었다 | **에러.** `Archived`를 다루는 arm이 없다 |
+    | `label` (22번 줄) | 네 variant를 모두 적었다 | 통과 |
+    | `can_edit` (31번 줄) | `_ => true` | 통과. `Archived`는 `_`로 간다 |
+
+    에러는 하나뿐이고, 그 하나가 가리키는 곳은 "보관된 글의 내용을 보여 줄 것인가"라는, 사람이 정해야 하는 질문입니다. 컴파일러는 답을 모릅니다. rustc의 help는 `State::Archived => todo!()`를 넣으라고 제안하는데, 그대로 받아들이면 컴파일은 되고 보관된 글을 읽는 순간 panic합니다. 답을 정해 arm을 적어야 합니다.
+
+    ```rust
+    State::Draft | State::PendingReview | State::Archived => "",
+    ```
+
+    이것이 Book이 enum의 단점으로 든 "확인하는 곳마다 `match`가 필요하다"의 다른 면입니다. 상태를 하나 더하면 고칠 곳이 여러 곳이지만, **고칠 곳의 목록을 컴파일러가 만들어 줍니다.** trait object 버전에서는 새 상태 struct에 `impl State` 하나를 쓰면 끝나고 다른 곳은 건드리지 않습니다. 대신 trait에 default method가 있으면(`content`가 `""`를 돌려주는 것처럼) 새 상태가 그 default를 조용히 물려받습니다.
+
+    | 상태를 더했을 때 | 고칠 곳 | 빠뜨리면 |
+    |---|---|---|
+    | enum, variant를 모두 적은 `match` | 모든 `match` | `E0004` |
+    | enum, `_`가 있는 `match` | 없다 | 조용히 `_`의 답을 받는다 |
+    | trait object, 필수 method | 새 `impl` 하나 | `E0046` |
+    | trait object, default method | 없다 | 조용히 default의 답을 받는다 |
+
+    그래서 이 코드에서 정말 위험한 줄은 에러가 난 15번 줄이 아니라 **통과한 33번 줄**입니다. 15번 줄을 고치고 나면 프로그램의 마지막 줄은 `archived [] edit:true`입니다. 컴파일러가 알려 준 곳만 고쳐서는 변경이 끝나지 않습니다. `_`와 default method는 따로 찾아봐야 합니다.
+  en: |-
+    It does not compile: `E0004` on line 15.
+
+    ```text
+    error[E0004]: non-exhaustive patterns: `State::Archived` not covered
+      --> src/main.rs:15:15
+       |
+    15 |         match self.state {
+       |               ^^^^^^^^^^ pattern `State::Archived` not covered
+       |
+    note: `State` defined here
+      --> src/main.rs:1:6
+       |
+     1 | enum State {
+       |      ^^^^^
+    ...
+     5 |     Archived,
+       |     -------- not covered
+       = note: the matched value is of type `State`
+    ```
+
+    This file has three `match`es on `State`, and each meets the new variant with a different result.
+
+    | Method | Arms | After `Archived` is added |
+    |---|---|---|
+    | `content` (line 15) | three variants written by name | **error.** No arm handles `Archived` |
+    | `label` (line 22) | all four variants written | passes |
+    | `can_edit` (line 31) | `_ => true` | passes. `Archived` goes to the `_` |
+
+    There is only one error, and what it points at is a question a person has to decide: "should the content of an archived post be shown?" The compiler does not know the answer. rustc's help suggests adding `State::Archived => todo!()`, and taking that as it is makes the code compile and then panic the moment an archived post is read. Decide the answer and write the arm.
+
+    ```rust
+    State::Draft | State::PendingReview | State::Archived => "",
+    ```
+
+    This is the other side of what the Book gives as the disadvantage of an enum, "every place that checks the value needs a `match`". Adding one state means several places to change, but **the compiler makes the list of those places for you.** In the trait object version you write one `impl State` for the new state struct and touch nothing else. In exchange, when the trait has a default method (like `content` returning `""`), the new state silently inherits that default.
+
+    | When a state is added | Places to change | If one is missed |
+    |---|---|---|
+    | enum, `match` naming every variant | every `match` | `E0004` |
+    | enum, `match` with a `_` | none | silently gets the answer of the `_` |
+    | trait object, required method | one new `impl` | `E0046` |
+    | trait object, default method | none | silently gets the answer of the default |
+
+    So the really dangerous line in this code is not line 15, which errors, but **line 33, which passes**. Once line 15 is fixed, the last line the program prints is `archived [] edit:true`. Fixing only what the compiler points at does not finish the change. `_` arms and default methods have to be searched for separately.

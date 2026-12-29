@@ -1,0 +1,14 @@
+id: ch18-review-lab
+title:
+  ko: 리뷰 실습
+  en: Review lab
+kind: lab
+book:
+  section: "18"
+  url: https://doc.rust-lang.org/book/ch18-00-oop.html
+problems:
+  - olab-compare-report-exporters
+  - olab-compare-ticket-status
+  - olab-review-checkout-cart
+  - olab-design-cached-total
+  - olab-design-signed-transfer

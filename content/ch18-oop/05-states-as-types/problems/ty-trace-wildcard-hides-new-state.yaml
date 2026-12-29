@@ -1,0 +1,170 @@
+id: ty-trace-wildcard-hides-new-state
+kind: trace
+title:
+  ko: 나중에 더한 상태와 _ arm
+  en: A state added later and the _ arm
+prompt:
+  ko: |-
+    상태를 enum으로 둔 `Post`입니다. 처음에는 상태가 셋이었고, 나중에 `Archived`(보관됨)와 `archive` method가 더해졌습니다. 요구사항은 "보관된 글은 내용을 보여 주지 않고, 고칠 수도 없다"입니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    A `Post` whose state is an enum. At first there were three states, and later `Archived` and the `archive` method were added. The requirement is "an archived post does not show its content and cannot be edited". Write this program's output.
+code: |
+  enum State {
+      Draft,
+      PendingReview,
+      Published,
+      Archived,
+  }
+
+  struct Post {
+      state: State,
+      content: String,
+  }
+
+  impl Post {
+      fn content(&self) -> &str {
+          match self.state {
+              State::Published => &self.content,
+              State::Draft | State::PendingReview | State::Archived => "",
+          }
+      }
+
+      fn can_edit(&self) -> bool {
+          match self.state {
+              State::Published => false,
+              _ => true,
+          }
+      }
+
+      fn archive(&mut self) {
+          if let State::Published = self.state {
+              self.state = State::Archived;
+          }
+      }
+  }
+
+  fn main() {
+      let mut posts = vec![
+          Post { state: State::Draft, content: String::from("a") },
+          Post { state: State::PendingReview, content: String::from("b") },
+          Post { state: State::Published, content: String::from("c") },
+          Post { state: State::Published, content: String::from("d") },
+      ];
+      posts[0].archive();
+      posts[3].archive();
+
+      for post in &posts {
+          println!("[{}] edit:{}", post.content(), post.can_edit());
+      }
+  }
+expect:
+  stdout: |
+    [] edit:true
+    [] edit:true
+    [c] edit:false
+    [] edit:true
+explain:
+  ko: |-
+    ```text
+    [] edit:true
+    [] edit:true
+    [c] edit:false
+    [] edit:true
+    ```
+
+    먼저 `archive` 두 번이 무엇을 바꾸는지 봅니다. `archive`는 게시된 글만 보관합니다(29번 줄의 `if let`).
+
+    | 호출 | 호출 전 | 호출 후 |
+    |---|---|---|
+    | `posts[0].archive()` | `Draft` | `Draft`. 조건에 맞지 않는다 |
+    | `posts[3].archive()` | `Published` | `Archived` |
+
+    그 다음 글마다 두 method를 따라갑니다.
+
+    | 글 | 상태 | `content()` | `can_edit()` |
+    |---|---|---|---|
+    | 0 | `Draft` | `""` | `_`에 걸려 `true` |
+    | 1 | `PendingReview` | `""` | `_`에 걸려 `true` |
+    | 2 | `Published` | `"c"` | `false` |
+    | 3 | `Archived` | `""` | `_`에 걸려 **`true`** |
+
+    마지막 줄이 요구사항과 다릅니다. 보관된 글은 고칠 수 없어야 하는데 `edit:true`가 나옵니다. 프로그램은 경고 하나 없이 컴파일됩니다.
+
+    두 `match`의 차이가 그 이유입니다.
+
+    | method | arm을 쓴 방법 | `Archived`를 더했을 때 |
+    |---|---|---|
+    | `content` | variant를 모두 적었다 | `E0004`로 컴파일이 멈춘다. 누군가 17번 줄에 `Archived`를 적어 넣으며 답을 정했다 |
+    | `can_edit` | `_ => true` | 그대로 컴파일된다. 아무도 답을 정하지 않았다 |
+
+    `_`를 쓴 사람은 "게시된 글이 아니면 고칠 수 있다"고 적은 것이고, 상태가 셋일 때는 맞았습니다. `_`는 "지금 있는 나머지"가 아니라 **"앞으로 생길 것까지 포함한 나머지"** 입니다.
+
+    enum으로 상태를 표현할 때 컴파일러가 해 주는 일은 "상태를 더하면 다뤄야 할 곳을 전부 알려 준다"입니다. `_`는 그 기능을 그 `match`에서 끕니다. 29번 줄의 `if let`도 마찬가지로 나머지 상태를 묻지 않지만, 여기서는 "게시된 글만 보관한다"가 의도한 규칙입니다. 같은 모양이라도 하나는 의도이고 하나는 사고이므로, 리뷰어는 줄마다 "새 상태가 여기서 어떻게 되는가"를 따져 봐야 합니다.
+
+    도구에 대해 알아 둘 것이 둘 있습니다.
+
+    - clippy는 기본 설정에서 이 `match`를 `!matches!(self.state, State::Published)`로 바꾸라고 권합니다. 짧아지지만 구멍은 그대로이고, `_`가 눈에 보이지 않게 됩니다.
+    - `clippy::wildcard_enum_match_arm`은 enum에 대한 `_` arm을 찾아 주는 lint입니다("wildcard match will also match any future added variants"). 기본으로는 꺼져 있어서 직접 켜야 합니다.
+
+    고친 코드는 이렇습니다.
+
+    ```rust
+    fn can_edit(&self) -> bool {
+        match self.state {
+            State::Draft | State::PendingReview => true,
+            State::Published | State::Archived => false,
+        }
+    }
+    ```
+  en: |-
+    ```text
+    [] edit:true
+    [] edit:true
+    [c] edit:false
+    [] edit:true
+    ```
+
+    First see what the two `archive` calls change. `archive` archives only a published post (the `if let` on line 29).
+
+    | Call | Before | After |
+    |---|---|---|
+    | `posts[0].archive()` | `Draft` | `Draft`. The condition does not match |
+    | `posts[3].archive()` | `Published` | `Archived` |
+
+    Then follow the two methods for each post.
+
+    | Post | State | `content()` | `can_edit()` |
+    |---|---|---|---|
+    | 0 | `Draft` | `""` | caught by `_`, `true` |
+    | 1 | `PendingReview` | `""` | caught by `_`, `true` |
+    | 2 | `Published` | `"c"` | `false` |
+    | 3 | `Archived` | `""` | caught by `_`, **`true`** |
+
+    The last line differs from the requirement. An archived post must not be editable, yet it prints `edit:true`. The program compiles without a single warning.
+
+    The difference between the two `match`es is the reason.
+
+    | Method | How the arms are written | When `Archived` was added |
+    |---|---|---|
+    | `content` | every variant is named | the compile stopped with `E0004`. Someone wrote `Archived` into line 17 and so decided the answer |
+    | `can_edit` | `_ => true` | compiled as before. Nobody decided the answer |
+
+    Whoever wrote the `_` wrote "a post that is not published can be edited", and with three states that was right. A `_` is not "the rest that exists now" but **"the rest, including whatever is added later"**.
+
+    What the compiler does for you when a state is an enum is "add a state and it shows you every place that has to deal with it". A `_` turns that off for that `match`. The `if let` on line 29 likewise does not ask about the other states, but there "only a published post is archived" is the intended rule. The shape is the same, yet one is intent and the other an accident, so a reviewer has to work out line by line "what does a new state do here?"
+
+    Two things worth knowing about the tools.
+
+    - With its default settings clippy recommends rewriting this `match` as `!matches!(self.state, State::Published)`. That is shorter, but the hole is still there, and the `_` is no longer visible.
+    - `clippy::wildcard_enum_match_arm` is the lint that finds `_` arms on enums ("wildcard match will also match any future added variants"). It is off by default and has to be turned on.
+
+    The fixed code:
+
+    ```rust
+    fn can_edit(&self) -> bool {
+        match self.state {
+            State::Draft | State::PendingReview => true,
+            State::Published | State::Archived => false,
+        }
+    }
+    ```

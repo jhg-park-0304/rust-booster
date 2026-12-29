@@ -1,0 +1,16 @@
+id: ch18-trait-objects
+title:
+  ko: trait object로 서로 다른 타입 담기
+  en: Holding different types with trait objects
+book:
+  section: "18.2"
+  url: https://doc.rust-lang.org/book/ch18-02-trait-objects.html
+probes:
+  - dyn-probe-mixed-vec
+problems:
+  - dyn-trace-nested-panels
+  - dyn-compile-generic-screen
+  - dyn-compile-string-not-draw
+  - dyn-compile-concrete-method
+  - dyn-trace-borrowed-shapes
+  - dyn-fix-mixed-sinks

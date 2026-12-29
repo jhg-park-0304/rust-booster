@@ -1,0 +1,15 @@
+id: ch18
+number: 18
+title:
+  ko: 객체 지향 프로그래밍 기능
+  en: "Object-Oriented Programming Features"
+summary:
+  ko: 다른 언어의 class와 상속으로 하던 일을 Rust가 무엇으로 하는지 읽는다. private field가 지켜 주는 것, default method가 공유하는 것과 못 하는 것, `Box<dyn Trait>`이 담을 수 있는 것과 부를 수 있는 method, dynamic dispatch의 비용과 dyn compatibility를 예측하고, 상태를 trait object, enum, 타입 가운데 무엇으로 표현할지 판단한다.
+  en: Read how Rust does what other languages do with classes and inheritance. Predict what a private field protects, what a default method can and cannot share, what a `Box<dyn Trait>` can hold and which methods can be called on it, the cost of dynamic dispatch and dyn compatibility, and judge whether a state should be a trait object, an enum or a type.
+lessons:
+  - 01-oo-characteristics
+  - 02-trait-objects
+  - 03-dynamic-dispatch
+  - 04-state-pattern
+  - 05-states-as-types
+  - 06-review-lab

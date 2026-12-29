@@ -1,0 +1,125 @@
+id: dyn-compile-string-not-draw
+kind: compile
+title:
+  ko: Draw가 아닌 것을 Screen에 넣기
+  en: Putting something that is not a Draw into a Screen
+prompt:
+  ko: |-
+    `Screen`은 `Vec<Box<dyn Draw>>`를 갖습니다. `main`은 `Button` 하나와 `String` 하나를 넣으려 합니다. `String`에는 `Draw` 구현이 없습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    A `Screen` holds a `Vec<Box<dyn Draw>>`. `main` tries to put in one `Button` and one `String`. There is no `Draw` implementation for `String`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  trait Draw {
+      fn draw(&self) -> String;
+  }
+
+  struct Button {
+      label: String,
+  }
+
+  impl Draw for Button {
+      fn draw(&self) -> String {
+          format!("[{}]", self.label)
+      }
+  }
+
+  struct Screen {
+      components: Vec<Box<dyn Draw>>,
+  }
+
+  impl Screen {
+      fn run(&self) {
+          for component in &self.components {
+              println!("{}", component.draw());
+          }
+      }
+  }
+
+  fn main() {
+      let screen = Screen {
+          components: vec![
+              Box::new(Button { label: String::from("OK") }),
+              Box::new(String::from("Hi")),
+          ],
+      };
+      screen.run();
+  }
+expect:
+  compiles: false
+  error: E0277
+  line: 31
+explain:
+  ko: |-
+    컴파일되지 않습니다. 31번 줄에서 `E0277`입니다.
+
+    ```text
+    error[E0277]: the trait bound `String: Draw` is not satisfied
+      --> src/main.rs:31:13
+       |
+    31 |             Box::new(String::from("Hi")),
+       |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Draw` is not implemented for `String`
+       |
+    help: the trait `Draw` is implemented for `Button`
+      --> src/main.rs:9:1
+       |
+     9 | impl Draw for Button {
+       | ^^^^^^^^^^^^^^^^^^^^
+       = note: required for the cast from `Box<String>` to `Box<dyn Draw>`
+    ```
+
+    마지막 note가 일어난 일을 그대로 말합니다. `components`의 타입이 `Vec<Box<dyn Draw>>`로 정해져 있으므로 rustc는 `Box<String>`을 `Box<dyn Draw>`로 바꾸려 했고, 그러려면 `String`이 `Draw`를 구현해야 합니다.
+
+    **검사는 값을 넣는 자리에서 일어납니다.** 22번 줄의 `component.draw()`는 아무 문제가 없습니다. `Box<dyn Draw>`에 든 값은 어떤 것이든 `draw`를 갖고 있다는 것이 이미 보증되어 있기 때문입니다. 그 보증을 만드는 곳이 31번 줄 같은 변환 지점입니다.
+
+    | | 문제가 드러나는 때 | 드러나는 곳 |
+    |---|---|---|
+    | duck typing (Python) | 실행 중. 그 원소의 `draw`를 부르는 순간 | method를 부르는 줄 |
+    | trait object (Rust) | 컴파일할 때 | 값을 trait object로 바꾸는 줄 |
+
+    그래서 trait object를 쓰는 Rust 코드에는 "이 값에 그 method가 있는가"를 실행 중에 확인하는 코드가 없습니다. `run`은 원소가 `Button`인지 묻지 않고, `draw`가 없을 경우를 대비하지도 않습니다.
+
+    `String`을 화면에 그리고 싶다면 방법은 둘입니다.
+
+    | 방법 | 코드 |
+    |---|---|
+    | `String`에 `Draw`를 구현한다 | `impl Draw for String { fn draw(&self) -> String { self.clone() } }` |
+    | `Draw`를 구현하는 타입으로 감싼다 | `struct Label { text: String }`과 `impl Draw for Label` |
+
+    첫째는 `Draw`가 이 crate의 trait이라서 가능합니다. 다른 crate의 trait을 다른 crate의 타입에 구현할 수는 없습니다(10.2의 orphan rule). 그런 경우에는 둘째처럼 감싸는 타입을 만듭니다.
+  en: |-
+    It does not compile: `E0277` on line 31.
+
+    ```text
+    error[E0277]: the trait bound `String: Draw` is not satisfied
+      --> src/main.rs:31:13
+       |
+    31 |             Box::new(String::from("Hi")),
+       |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Draw` is not implemented for `String`
+       |
+    help: the trait `Draw` is implemented for `Button`
+      --> src/main.rs:9:1
+       |
+     9 | impl Draw for Button {
+       | ^^^^^^^^^^^^^^^^^^^^
+       = note: required for the cast from `Box<String>` to `Box<dyn Draw>`
+    ```
+
+    The last note says exactly what happened. The type of `components` is fixed as `Vec<Box<dyn Draw>>`, so rustc tried to turn the `Box<String>` into a `Box<dyn Draw>`, and for that `String` has to implement `Draw`.
+
+    **The check happens where the value is put in.** `component.draw()` on line 22 has no problem at all, because whatever value is in a `Box<dyn Draw>` is already guaranteed to have `draw`. The place where that guarantee is made is a conversion point like line 31.
+
+    | | When the problem shows | Where it shows |
+    |---|---|---|
+    | duck typing (Python) | at run time, the moment that element's `draw` is called | the line calling the method |
+    | trait objects (Rust) | at compile time | the line turning the value into a trait object |
+
+    That is why Rust code using trait objects has no code that checks at run time "does this value have that method?" `run` does not ask whether an element is a `Button`, nor does it prepare for `draw` being absent.
+
+    To draw a `String` on the screen there are two ways.
+
+    | Way | Code |
+    |---|---|
+    | implement `Draw` for `String` | `impl Draw for String { fn draw(&self) -> String { self.clone() } }` |
+    | wrap it in a type that implements `Draw` | `struct Label { text: String }` and `impl Draw for Label` |
+
+    The first is possible because `Draw` is a trait of this crate. A trait from another crate cannot be implemented for a type from another crate (the orphan rule of 10.2). In that case make a wrapping type as in the second.

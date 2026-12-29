@@ -1,0 +1,179 @@
+id: state-trace-post-lifecycle
+kind: trace
+title:
+  ko: 초안에서 게시까지
+  en: From draft to published
+prompt:
+  ko: |-
+    Book의 blog post입니다. `Post`는 `Draft`로 시작하고, `content()`는 지금의 상태에 물어서 답합니다. `main`은 method를 순서가 맞지 않게도 부릅니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    This is the Book's blog post. A `Post` starts as a `Draft`, and `content()` answers by asking the current state. `main` also calls methods out of order. Write this program's output.
+code: |
+  struct Post {
+      state: Option<Box<dyn State>>,
+      content: String,
+  }
+
+  impl Post {
+      fn new() -> Post {
+          Post { state: Some(Box::new(Draft)), content: String::new() }
+      }
+
+      fn add_text(&mut self, text: &str) {
+          self.content.push_str(text);
+      }
+
+      fn content(&self) -> &str {
+          self.state.as_ref().unwrap().content(self)
+      }
+
+      fn request_review(&mut self) {
+          if let Some(state) = self.state.take() {
+              self.state = Some(state.request_review());
+          }
+      }
+
+      fn approve(&mut self) {
+          if let Some(state) = self.state.take() {
+              self.state = Some(state.approve());
+          }
+      }
+  }
+
+  trait State {
+      fn request_review(self: Box<Self>) -> Box<dyn State>;
+      fn approve(self: Box<Self>) -> Box<dyn State>;
+
+      fn content<'a>(&self, _post: &'a Post) -> &'a str {
+          ""
+      }
+  }
+
+  struct Draft;
+  struct PendingReview;
+  struct Published;
+
+  impl State for Draft {
+      fn request_review(self: Box<Self>) -> Box<dyn State> {
+          Box::new(PendingReview)
+      }
+
+      fn approve(self: Box<Self>) -> Box<dyn State> {
+          self
+      }
+  }
+
+  impl State for PendingReview {
+      fn request_review(self: Box<Self>) -> Box<dyn State> {
+          self
+      }
+
+      fn approve(self: Box<Self>) -> Box<dyn State> {
+          Box::new(Published)
+      }
+  }
+
+  impl State for Published {
+      fn request_review(self: Box<Self>) -> Box<dyn State> {
+          self
+      }
+
+      fn approve(self: Box<Self>) -> Box<dyn State> {
+          self
+      }
+
+      fn content<'a>(&self, post: &'a Post) -> &'a str {
+          &post.content
+      }
+  }
+
+  fn main() {
+      let mut post = Post::new();
+      post.add_text("salad");
+      post.approve();
+      println!("1 [{}]", post.content());
+
+      post.request_review();
+      post.request_review();
+      println!("2 [{}]", post.content());
+
+      post.approve();
+      println!("3 [{}]", post.content());
+
+      post.request_review();
+      post.add_text(" again");
+      println!("4 [{}]", post.content());
+  }
+expect:
+  stdout: |
+    1 []
+    2 []
+    3 [salad]
+    4 [salad again]
+explain:
+  ko: |-
+    ```text
+    1 []
+    2 []
+    3 [salad]
+    4 [salad again]
+    ```
+
+    | 호출 | 호출 전 상태 | 불리는 구현 | 호출 후 상태 | `content` field |
+    |---|---|---|---|---|
+    | `add_text("salad")` | `Draft` | 상태와 무관 | `Draft` | `salad` |
+    | `approve()` | `Draft` | `Draft`의 `approve`. `self`를 돌려준다 | `Draft` | |
+    | `content()` | `Draft` | default. `""` | | 출력 `1 []` |
+    | `request_review()` | `Draft` | `Box::new(PendingReview)` | `PendingReview` | |
+    | `request_review()` | `PendingReview` | `self`를 돌려준다 | `PendingReview` | |
+    | `content()` | `PendingReview` | default. `""` | | 출력 `2 []` |
+    | `approve()` | `PendingReview` | `Box::new(Published)` | `Published` | |
+    | `content()` | `Published` | `&post.content` | | 출력 `3 [salad]` |
+    | `request_review()` | `Published` | `self`를 돌려준다 | `Published` | |
+    | `add_text(" again")` | `Published` | 상태와 무관 | `Published` | `salad again` |
+    | `content()` | `Published` | `&post.content` | | 출력 `4 [salad again]` |
+
+    **첫째 줄.** 글은 이미 `content` field에 들어 있습니다. 비어 보이는 것은 `Draft`가 `content`를 덮어쓰지 않아 default 구현이 `""`를 돌려주기 때문입니다. 그 앞의 `approve()`는 초안에서는 아무 일도 하지 않습니다. 리뷰를 건너뛰고 게시되지 않습니다.
+
+    **둘째 줄.** 리뷰를 두 번 요청해도 한 번과 같습니다.
+
+    **셋째 줄.** `PendingReview`에서 `approve`가 불려야 `Published`가 됩니다. 이때부터 `content()`가 글을 돌려줍니다.
+
+    **넷째 줄.** 게시된 뒤의 `add_text`가 글을 바꿉니다. `add_text`는 상태에 묻지 않고 언제나 붙이기 때문입니다. Book의 설계가 그렇습니다. "게시된 글은 고칠 수 없다"가 요구사항이라면 이 코드에는 그것을 막는 곳이 없습니다. `add_text`도 상태에 넘기도록 바꿔야 합니다.
+
+    `Post`의 method 어디에도 `if`나 `match`로 상태를 확인하는 코드가 없습니다. `post.approve()`라는 같은 호출이 처음에는 아무 일도 하지 않고 나중에는 게시를 합니다. 무엇을 할지는 `self.state`에 든 값의 타입이 정하고, 그 타입은 실행 중에 바뀝니다. 18.2의 dynamic dispatch가 여기서 쓰입니다.
+
+    리뷰에서 이런 코드를 읽을 때는 위 표처럼 상태를 따라가며 적어 보는 것이 가장 확실합니다. 잘못된 순서의 호출이 에러 없이 무시된다는 것, 그리고 `add_text`처럼 상태를 거치지 않는 method가 있다는 것은 `impl`들을 하나씩 읽어서는 잘 보이지 않습니다.
+  en: |-
+    ```text
+    1 []
+    2 []
+    3 [salad]
+    4 [salad again]
+    ```
+
+    | Call | State before | Implementation called | State after | `content` field |
+    |---|---|---|---|---|
+    | `add_text("salad")` | `Draft` | independent of state | `Draft` | `salad` |
+    | `approve()` | `Draft` | `Draft`'s `approve`. Returns `self` | `Draft` | |
+    | `content()` | `Draft` | the default. `""` | | prints `1 []` |
+    | `request_review()` | `Draft` | `Box::new(PendingReview)` | `PendingReview` | |
+    | `request_review()` | `PendingReview` | returns `self` | `PendingReview` | |
+    | `content()` | `PendingReview` | the default. `""` | | prints `2 []` |
+    | `approve()` | `PendingReview` | `Box::new(Published)` | `Published` | |
+    | `content()` | `Published` | `&post.content` | | prints `3 [salad]` |
+    | `request_review()` | `Published` | returns `self` | `Published` | |
+    | `add_text(" again")` | `Published` | independent of state | `Published` | `salad again` |
+    | `content()` | `Published` | `&post.content` | | prints `4 [salad again]` |
+
+    **First line.** The text is already in the `content` field. It looks empty because `Draft` does not override `content`, so the default implementation returns `""`. The `approve()` before it does nothing on a draft. The post is not published by skipping review.
+
+    **Second line.** Requesting review twice is the same as once.
+
+    **Third line.** The post becomes `Published` only when `approve` is called on a `PendingReview`. From then on `content()` returns the text.
+
+    **Fourth line.** The `add_text` after publishing changes the text, because `add_text` does not ask the state and always appends. The Book's design is like that. If "a published post cannot be edited" were a requirement, nothing in this code would stop it. `add_text` would have to be changed to go through the state as well.
+
+    Nowhere in the methods of `Post` is there code that checks the state with `if` or `match`. The same call `post.approve()` does nothing at first and publishes later. What it does is decided by the type of the value in `self.state`, and that type changes at run time. This is where the dynamic dispatch of 18.2 is put to use.
+
+    When reading code like this in review, following the state and writing it down as in the table above is the surest way. That calls in the wrong order are ignored with no error, and that there is a method like `add_text` that does not go through the state, are hard to see by reading the `impl`s one at a time.

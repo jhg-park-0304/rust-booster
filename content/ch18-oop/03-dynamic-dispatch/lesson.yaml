@@ -1,0 +1,16 @@
+id: ch18-dynamic-dispatch
+title:
+  ko: dynamic dispatch와 dyn이 될 수 있는 trait
+  en: Dynamic dispatch and which traits can be dyn
+book:
+  section: "18.2"
+  url: https://doc.rust-lang.org/book/ch18-02-trait-objects.html#performing-dynamic-dispatch
+probes:
+  - disp-probe-dyn-by-value
+problems:
+  - disp-trace-pointer-words
+  - disp-trace-picked-at-run-time
+  - disp-compile-returns-self
+  - disp-compile-sized-opt-out
+  - disp-compile-box-dyn-is-not-draw
+  - disp-fix-two-types-from-one-fn

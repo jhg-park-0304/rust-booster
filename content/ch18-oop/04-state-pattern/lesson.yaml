@@ -1,0 +1,16 @@
+id: ch18-state-pattern
+title:
+  ko: state pattern을 trait object로 구현하기
+  en: Implementing the state pattern with trait objects
+book:
+  section: "18.3"
+  url: https://doc.rust-lang.org/book/ch18-03-oo-design-patterns.html
+probes:
+  - state-probe-move-out-of-self
+problems:
+  - state-trace-post-lifecycle
+  - state-trace-two-approvals
+  - state-compile-content-lifetime
+  - state-cli-state-left-empty
+  - state-compile-default-returns-self
+  - state-fix-add-reject
