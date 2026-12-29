@@ -33,13 +33,14 @@ function Table({ children }: ComponentProps<'table'>) {
 }
 
 const components = { pre: Pre, a: Anchor, table: Table };
-const plugins = [remarkGfm];
+// `singleTilde: false`: Korean text writes ranges as "1~9", and two of them in a line are not a strikethrough.
+const remarkPlugins: ComponentProps<typeof ReactMarkdown>['remarkPlugins'] = [[remarkGfm, { singleTilde: false }]];
 
 /** Renders Markdown. Raw HTML in the source is not rendered, only shown as text. */
 export const Markdown = memo(function Markdown({ children, className }: { children: string; className?: string }) {
   return (
     <div className={`md${className ? ` ${className}` : ''}`}>
-      <ReactMarkdown remarkPlugins={plugins} components={components}>
+      <ReactMarkdown remarkPlugins={remarkPlugins} components={components}>
         {children}
       </ReactMarkdown>
     </div>
