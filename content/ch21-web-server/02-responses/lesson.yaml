@@ -1,0 +1,15 @@
+id: ch21-responses
+title:
+  ko: 응답 쓰기와 요청 구분하기
+  en: Writing responses and telling requests apart
+book:
+  section: "21.1"
+  url: https://doc.rust-lang.org/book/ch21-01-single-threaded.html#writing-a-response
+probes:
+  - resp-probe-one-response
+problems:
+  - resp-trace-length-in-chars
+  - resp-trace-whole-line-routing
+  - resp-compile-match-a-string
+  - resp-cli-missing-error-page
+  - resp-fix-files-outside-pages

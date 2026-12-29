@@ -1,0 +1,118 @@
+id: stop-trace-jobs-in-the-queue
+kind: trace
+title:
+  ko: channel을 닫은 뒤에 남은 일
+  en: Jobs left after the channel is closed
+prompt:
+  ko: |-
+    `Drop`이 channel을 닫고 나서 worker를 기다립니다. `main`은 200ms짜리 일 두 개를 넣자마자 끝나므로, channel이 닫힐 때 일은 하나도 끝나지 않았습니다. 이 프로그램은 무엇을 출력할까요?
+  en: |-
+    `Drop` closes the channel and then waits for the worker. `main` ends right after putting in two jobs of 200 ms each, so not one job has finished when the channel is closed. What does this program print?
+code: |
+  use std::sync::mpsc;
+  use std::thread::{self, JoinHandle};
+  use std::time::Duration;
+
+  type Job = Box<dyn FnOnce() + Send + 'static>;
+
+  struct ThreadPool {
+      workers: Vec<JoinHandle<()>>,
+      sender: Option<mpsc::Sender<Job>>,
+  }
+
+  impl ThreadPool {
+      /// A pool of one worker.
+      fn new() -> ThreadPool {
+          let (sender, receiver) = mpsc::channel::<Job>();
+          let worker = thread::spawn(move || {
+              for job in receiver {
+                  job();
+              }
+              println!("worker stopped");
+          });
+          ThreadPool { workers: vec![worker], sender: Some(sender) }
+      }
+
+      fn execute(&self, f: impl FnOnce() + Send + 'static) {
+          self.sender.as_ref().unwrap().send(Box::new(f)).unwrap();
+      }
+  }
+
+  impl Drop for ThreadPool {
+      fn drop(&mut self) {
+          drop(self.sender.take());
+          println!("channel closed");
+          for worker in self.workers.drain(..) {
+              worker.join().unwrap();
+          }
+          println!("all workers joined");
+      }
+  }
+
+  fn main() {
+      let pool = ThreadPool::new();
+      for id in 1..=2 {
+          pool.execute(move || {
+              thread::sleep(Duration::from_millis(200));
+              println!("request {id} answered");
+          });
+      }
+      println!("main ends");
+  }
+expect:
+  stdout: |
+    main ends
+    channel closed
+    request 1 answered
+    request 2 answered
+    worker stopped
+    all workers joined
+explain:
+  ko: |-
+    channel을 닫는다는 것은 **"더 보내지 않는다"이지 "버린다"가 아닙니다.** 이미 들어 있는 일은 그대로 있고, 받는 쪽은 그것을 모두 꺼낸 다음에야 끝을 봅니다.
+
+    | worker가 하는 일 | channel의 상태 |
+    |---|---|
+    | 요청 1을 한다 | 닫혔다. 요청 2가 들어 있다 |
+    | `next()`가 요청 2를 준다 | 닫혔고 비었다 |
+    | `next()`가 `None`을 준다. `for` loop가 끝난다 | |
+    | `worker stopped`, thread가 끝난다 | |
+    | main의 35번 줄 `join()`이 돌아온다 | |
+
+    그래서 `Drop` 하나로 "받은 일은 모두 끝내고, 새 일은 받지 않고, 다 끝나면 돌아온다"가 됩니다. 이것이 graceful shutdown입니다.
+
+    `loop`와 `recv()`로 쓴 worker도 같습니다. `recv()`는 channel이 닫혔더라도 남은 것이 있으면 `Ok`를 주고, 닫히고 비었을 때만 `Err`를 줍니다. 그 `Err`에서 `break`하면 됩니다. `recv().unwrap()`으로 두면 정상 종료를 할 때마다 worker가 panic합니다.
+
+    대가도 있습니다. **끝나는 데 걸리는 시간을 남은 일이 정합니다.** queue에 200ms짜리 일이 1,000개 있으면 이 pool은 200초 동안 끝나지 않습니다. 배포 도구는 보통 몇십 초를 기다린 뒤 강제로 끝냅니다. 그때는 어떤 일이 버려질지 고를 수도 없습니다.
+
+    | 원하는 것 | 방법 |
+    |---|---|
+    | 받은 일은 모두 끝낸다 | 이 코드 |
+    | 하던 일만 끝내고 queue는 버린다 | `AtomicBool`을 하나 두고, worker가 일을 꺼낼 때마다 확인한다 |
+    | 10초까지만 기다린다 | 끝났다는 신호를 channel로 받으며 `recv_timeout`으로 기다린다. `join`에는 시간 제한이 없다 |
+
+    무엇이 맞는지는 일의 종류가 정합니다. 결제라면 버릴 수 없고, 미리 만드는 썸네일이라면 버려도 됩니다.
+  en: |-
+    Closing a channel means **"no more will be sent", not "throw away".** The jobs already in it stay there, and the receiving side sees the end only after taking them all out.
+
+    | What the worker does | State of the channel |
+    |---|---|
+    | does request 1 | closed. Request 2 is in it |
+    | `next()` gives request 2 | closed and empty |
+    | `next()` gives `None`. The `for` loop ends | |
+    | `worker stopped`, the thread ends | |
+    | the `join()` on line 35 in main returns | |
+
+    So a single `Drop` gives "finish all the work taken in, take no new work, and return when it is done". This is graceful shutdown.
+
+    A worker written with `loop` and `recv()` is the same. Even on a closed channel `recv()` gives `Ok` while something is left, and gives `Err` only when it is closed and empty. `break` on that `Err`. Left as `recv().unwrap()`, the workers panic at every normal shutdown.
+
+    It has a price. **The work left decides how long ending takes.** With 1,000 jobs of 200 ms in the queue, this pool does not end for 200 seconds. Deployment tools usually wait some tens of seconds and then end the process by force. Then there is no choosing which work is thrown away.
+
+    | What is wanted | How |
+    |---|---|
+    | Finish all the work taken in | this code |
+    | Finish only what is under way and throw away the queue | keep an `AtomicBool` and check it each time a worker takes a job |
+    | Wait for 10 seconds at most | receive "finished" signals on a channel and wait with `recv_timeout`. `join` has no time limit |
+
+    Which is right depends on the kind of work. A payment cannot be thrown away, and a thumbnail made in advance can.

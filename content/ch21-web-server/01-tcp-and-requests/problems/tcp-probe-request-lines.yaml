@@ -1,0 +1,72 @@
+id: tcp-probe-request-lines
+kind: trace
+title:
+  ko: 브라우저가 보낸 바이트에서 읽는 줄
+  en: The lines read from what a browser sent
+prompt:
+  ko: |-
+    `sent`는 브라우저가 보내는 HTTP 요청을 바이트로 적은 것입니다. `\r\n`은 HTTP의 줄바꿈입니다. 이 프로그램은 무엇을 출력할까요?
+  en: |-
+    `sent` is an HTTP request as a browser sends it, written as bytes. `\r\n` is the line break of HTTP. What does this program print?
+notes:
+  ko: |-
+    - `BufReader::new(x)`는 읽을 수 있는 것을 감싸서 줄 단위로 읽게 해 줍니다. `lines()`는 줄마다 `Result<String, _>`를 줍니다.
+    - `take_while(조건)`은 조건이 처음으로 거짓이 되는 곳에서 멈춥니다.
+  en: |-
+    - `BufReader::new(x)` wraps something readable so it can be read line by line. `lines()` gives a `Result<String, _>` per line.
+    - `take_while(condition)` stops where the condition is false for the first time.
+code: |
+  use std::io::{BufRead, BufReader};
+
+  fn main() {
+      // What a browser sends, as bytes. A real server reads the same bytes from a TcpStream.
+      let sent: &[u8] = b"POST /notes HTTP/1.1\r\nHost: localhost\r\nContent-Length: 9\r\n\r\nbuy\r\nmilk";
+
+      let request: Vec<String> = BufReader::new(sent)
+          .lines()
+          .map(|line| line.unwrap())
+          .take_while(|line| !line.is_empty())
+          .collect();
+
+      println!("{} lines", request.len());
+      println!("first: {}", request[0]);
+      println!("last: {:?}", request[request.len() - 1]);
+  }
+expect:
+  stdout: |
+    3 lines
+    first: POST /notes HTTP/1.1
+    last: "Content-Length: 9"
+explain:
+  ko: |-
+    HTTP 요청은 글자로 된 약속입니다. 줄로 나누면 이렇게 생겼습니다.
+
+    | 줄 | 내용 | 이름 |
+    |---|---|---|
+    | 1 | `POST /notes HTTP/1.1` | request line: method, 경로, 버전 |
+    | 2 | `Host: localhost` | header |
+    | 3 | `Content-Length: 9` | header |
+    | 4 | (빈 줄) | header가 끝났다는 표시 |
+    | 5, 6 | `buy`, `milk` | body |
+
+    `take_while(|line| !line.is_empty())`는 4번째 줄에서 멈춥니다. 빈 줄과 그 뒤의 body는 `request`에 들어가지 않으므로 3줄입니다.
+
+    `last`가 `"Content-Length: 9"`로 나오고 끝에 `\r`이 없는 것도 볼 점입니다. `lines()`는 `\n`뿐 아니라 `\r\n`도 줄바꿈으로 보고 둘 다 떼어 냅니다. 그래서 4번째 줄도 `"\r"`이 아니라 `""`이고, `is_empty()`가 참이 됩니다.
+
+    **body는 버려진 것이 아니라 아직 읽지 않은 것입니다.** 이 프로그램은 header까지만 읽고 멈췄습니다. body까지 필요하면 빈 줄 다음에 `Content-Length`가 말한 만큼, 여기서는 9바이트(`buy\r\nmilk`)를 더 읽습니다. 연결은 계속 열려 있을 수 있으므로 "끝까지 읽기"로는 body의 끝을 알 수 없습니다. 길이를 header에 적어 보내는 이유가 이것입니다.
+  en: |-
+    An HTTP request is an agreement made of text. Split into lines it looks like this.
+
+    | Line | Content | Name |
+    |---|---|---|
+    | 1 | `POST /notes HTTP/1.1` | request line: method, path, version |
+    | 2 | `Host: localhost` | header |
+    | 3 | `Content-Length: 9` | header |
+    | 4 | (empty line) | the mark that the headers have ended |
+    | 5, 6 | `buy`, `milk` | body |
+
+    `take_while(|line| !line.is_empty())` stops at line 4. The empty line and the body after it do not go into `request`, so there are 3 lines.
+
+    That `last` comes out as `"Content-Length: 9"` with no `\r` at the end is worth noticing too. `lines()` takes both `\n` and `\r\n` as a line break and strips either. That is why line 4 is `""` and not `"\r"`, and `is_empty()` is true.
+
+    **The body has not been thrown away; it has not been read yet.** This program read as far as the headers and stopped. If the body is needed, read as much more after the empty line as `Content-Length` says, here 9 bytes (`buy\r\nmilk`). The connection may stay open, so "read to the end" cannot tell where the body ends. That is why the length is sent in a header.

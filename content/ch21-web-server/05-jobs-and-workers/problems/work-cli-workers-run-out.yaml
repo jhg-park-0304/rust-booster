@@ -1,0 +1,124 @@
+id: work-cli-workers-run-out
+kind: cli
+title:
+  ko: 숫자가 아닌 주문 두 개
+  en: Two orders that are not numbers
+prompt:
+  ko: |-
+    worker가 두 명인 pool에 요청 다섯 개가 100ms 간격으로 옵니다. 그중 `/x`와 `/y`는 숫자로 바꿀 수 없습니다. 인자 없이 실행했을 때의 결과를 예측하세요.
+  en: |-
+    Five requests come 100 ms apart to a pool of two workers. Two of them, `/x` and `/y`, cannot be turned into numbers. Predict the results of running it with no arguments.
+code: |
+  use std::sync::{Arc, Mutex, mpsc};
+  use std::thread;
+  use std::time::Duration;
+
+  type Job = Box<dyn FnOnce() + Send + 'static>;
+
+  struct ThreadPool {
+      sender: mpsc::Sender<Job>,
+  }
+
+  impl ThreadPool {
+      fn new(size: usize) -> ThreadPool {
+          let (sender, receiver) = mpsc::channel::<Job>();
+          let receiver = Arc::new(Mutex::new(receiver));
+          for _ in 0..size {
+              let receiver = Arc::clone(&receiver);
+              thread::spawn(move || {
+                  loop {
+                      let message = receiver.lock().unwrap().recv();
+                      let Ok(job) = message else { break };
+                      job();
+                  }
+              });
+          }
+          ThreadPool { sender }
+      }
+
+      fn execute(&self, f: impl FnOnce() + Send + 'static) {
+          self.sender.send(Box::new(f)).unwrap();
+      }
+  }
+
+  fn main() {
+      let pool = ThreadPool::new(2);
+
+      for path in ["/7", "/x", "/8", "/y", "/9"] {
+          pool.execute(move || {
+              let id: u32 = path[1..].parse().unwrap();
+              println!("order {id}");
+          });
+          thread::sleep(Duration::from_millis(100)); // the next request comes a little later
+      }
+      println!("server is up");
+  }
+run:
+  args: []
+expect:
+  stdout: |
+    order 7
+    order 8
+  stderr: panic
+  exit: 101
+explain:
+  ko: |-
+    | 남기는 것 | 값 |
+    |---|---|
+    | stdout | `order 7`, `order 8` |
+    | stderr | worker 둘과 `main`의 panic 메시지 |
+    | exit code | 101 |
+
+    | 요청 | 일어나는 일 | 살아 있는 worker |
+    |---|---|---|
+    | `/7` | `order 7` | 2 |
+    | `/x` | 38번 줄에서 panic. **그 worker의 thread가 끝난다** | 1 |
+    | `/8` | 남은 worker가 처리한다. `order 8` | 1 |
+    | `/y` | panic. 마지막 worker도 끝난다 | 0 |
+    | `/9` | 29번 줄의 `send`가 `Err`, `unwrap()`이 panic | |
+
+    요청마다 새 thread를 만드는 구조에서는 panic이 그 요청만 끝냈습니다. pool의 thread는 **다시 쓰는 것**이라서, 한 번의 panic이 앞으로 그 worker가 할 모든 일을 가져갑니다. 21번 줄의 `job()`에서 시작된 panic이 `loop`를 지나 closure 밖으로 나갑니다.
+
+    증상도 까다롭습니다. `/x`가 온 뒤에도 server는 멀쩡해 보입니다. 응답이 조금 느려졌을 뿐입니다. worker가 네 명이면 이상한 요청이 네 번 올 때까지 아무도 모릅니다.
+
+    마지막 worker가 끝나면 `Arc<Mutex<Receiver<Job>>>`의 소유자가 모두 사라져 `Receiver`가 drop됩니다. 그래서 `send`가 `Err`를 돌려줍니다.
+
+    ```text
+    called `Result::unwrap()` on an `Err` value: SendError { .. }
+    ```
+
+    만약 pool이 `receiver`의 `Arc`를 field로 하나 더 갖고 있었다면 어떻게 될까요? `Receiver`가 살아 있으므로 `send`는 계속 성공합니다. `/9`는 아무도 꺼내지 않을 queue에 들어가고, 프로그램은 `server is up`까지 출력합니다. 아무 에러 없이 일이 사라지므로 지금보다 더 나쁩니다.
+
+    lock은 poison되지 않습니다. 19번 줄의 guard는 `let` 문의 끝에서 이미 사라졌고, panic은 lock을 쥐지 않은 채 일어났습니다.
+
+    Book은 `send(job).unwrap()`에 대해 "pool이 있는 한 worker는 계속 도니 실패하지 않는다"고 설명합니다. 일이 panic하지 않는다는 조건에서 맞는 말입니다. 어떤 일이든 받는 pool은 그 조건을 스스로 지킬 수 없습니다.
+  en: |-
+    | What it leaves | Value |
+    |---|---|
+    | stdout | `order 7`, `order 8` |
+    | stderr | the panic messages of two workers and of `main` |
+    | exit code | 101 |
+
+    | Request | What happens | Workers alive |
+    |---|---|---|
+    | `/7` | `order 7` | 2 |
+    | `/x` | panic on line 38. **The thread of that worker ends** | 1 |
+    | `/8` | handled by the worker that is left. `order 8` | 1 |
+    | `/y` | panic. The last worker ends too | 0 |
+    | `/9` | the `send` on line 29 is an `Err`, and the `unwrap()` panics | |
+
+    In the structure that makes a new thread per request, a panic ended only that request. The threads of a pool are **used again,** so one panic takes with it all the work that worker would have done from then on. The panic that starts at `job()` on line 21 passes through the `loop` and out of the closure.
+
+    The symptom is a hard one too. After `/x` has come, the server still looks fine. It only answers a little more slowly. With four workers, nobody knows until an odd request has come four times.
+
+    When the last worker ends, every owner of the `Arc<Mutex<Receiver<Job>>>` is gone and the `Receiver` is dropped. That is why `send` returns an `Err`.
+
+    ```text
+    called `Result::unwrap()` on an `Err` value: SendError { .. }
+    ```
+
+    What if the pool had kept one more `Arc` of `receiver` in a field? The `Receiver` would be alive, so `send` would go on succeeding. `/9` would go into a queue that nobody takes from, and the program would print as far as `server is up`. Work disappears with no error at all, which is worse than now.
+
+    The lock is not poisoned. The guard on line 19 had already gone at the end of the `let` statement, and the panic happened with no lock held.
+
+    About `send(job).unwrap()`, the Book explains that it does not fail, since the workers keep running as long as the pool exists. That is right on the condition that no job panics. A pool that accepts any job cannot see to that condition by itself.

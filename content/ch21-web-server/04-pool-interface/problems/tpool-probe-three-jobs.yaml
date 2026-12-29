@@ -1,0 +1,80 @@
+id: tpool-probe-three-jobs
+kind: trace
+title:
+  ko: execute에 넘긴 일 세 개
+  en: Three jobs given to execute
+prompt:
+  ko: |-
+    직접 만들기 시작한 `ThreadPool`입니다. `main`은 일 세 개를 `execute`에 넘깁니다. 이 코드는 경고 없이 컴파일됩니다. 무엇을 출력할까요?
+  en: |-
+    This is a `ThreadPool` in its beginnings. `main` gives three jobs to `execute`. The code compiles with no warning. What does it print?
+notes:
+  ko: |-
+    - `Box<dyn FnOnce() + Send + 'static>`은 "인자 없이 한 번 부를 수 있고, thread로 보낼 수 있는 closure" 하나를 담는 상자입니다. closure마다 타입이 달라도 한 `Vec`에 담을 수 있습니다.
+  en: |-
+    - `Box<dyn FnOnce() + Send + 'static>` is a box holding one closure that "can be called once with no arguments and can be sent to a thread". Closures of different types can go into one `Vec` this way.
+code: |
+  struct ThreadPool {
+      size: usize,
+      queue: Vec<Box<dyn FnOnce() + Send + 'static>>,
+  }
+
+  impl ThreadPool {
+      fn new(size: usize) -> ThreadPool {
+          ThreadPool { size, queue: Vec::new() }
+      }
+
+      fn execute<F>(&mut self, f: F)
+      where
+          F: FnOnce() + Send + 'static,
+      {
+          self.queue.push(Box::new(f));
+      }
+  }
+
+  fn main() {
+      let mut pool = ThreadPool::new(4);
+
+      for id in 1..=3 {
+          pool.execute(move || println!("request {id} handled"));
+      }
+      println!("{} workers, {} jobs", pool.size, pool.queue.len());
+  }
+expect:
+  stdout: |
+    4 workers, 3 jobs
+explain:
+  ko: |-
+    일은 하나도 실행되지 않습니다. `request 1 handled`는 어디에도 나오지 않습니다.
+
+    `execute`가 하는 일은 closure를 `Vec`에 **담는 것뿐**입니다. closure를 만드는 것과 부르는 것은 다른 일이고, 부르려면 누군가 `job()`이라고 써야 합니다. 이 코드에는 그런 줄이 없습니다. `main`이 끝나면 세 closure는 불리지 않은 채 drop됩니다. `4 workers`도 숫자일 뿐이고, thread는 하나도 만들어지지 않았습니다.
+
+    그런데 겉으로 보이는 것은 모두 완성된 pool과 같습니다.
+
+    | 보이는 것 | 말해 주는 것 |
+    |---|---|
+    | `execute`의 이름과 signature | 완성된 pool과 같다 |
+    | `F: FnOnce() + Send + 'static` | 다른 thread에서 부를 **수 있다**. 부른다는 뜻이 아니다 |
+    | 컴파일된다, 경고도 없다 | 타입이 맞는다 |
+    | **일이 실행되는가** | 본문을 읽어야 안다 |
+
+    Book은 이 단계를 일부러 거칩니다. 먼저 부르는 쪽의 코드를 원하는 모양으로 쓰고, 컴파일러의 에러를 하나씩 따라가며 타입과 method를 채웁니다. 컴파일되는 순간 끝난 것처럼 느껴지지만, 그때 확인된 것은 **모양**입니다. Book도 이 자리에서 "컴파일되면 동작한다"는 말이 항상 맞지는 않는다고 적습니다.
+
+    AI가 만든 코드에서도 같은 일이 있습니다. 이름과 타입이 그럴듯하고 컴파일되는데 본문이 비어 있거나, 받은 것을 담아만 둡니다. 이런 결함은 "일이 실제로 실행되었다"를 확인하는 테스트 하나로 드러납니다.
+  en: |-
+    Not one of the jobs is run. `request 1 handled` appears nowhere.
+
+    All `execute` does is **put** the closure into a `Vec`. Making a closure and calling it are two different things, and to call it someone has to write `job()`. No line of this code does. When `main` ends, the three closures are dropped without having been called. The `4 workers` is a mere number as well; not one thread was made.
+
+    And yet everything visible from outside is the same as in a finished pool.
+
+    | What is visible | What it tells |
+    |---|---|
+    | The name and signature of `execute` | the same as in a finished pool |
+    | `F: FnOnce() + Send + 'static` | it **can** be called on another thread. Not that it is called |
+    | It compiles, with no warning | the types are right |
+    | **Whether the jobs run** | known only by reading the body |
+
+    The Book goes through this stage on purpose. It first writes the calling code in the shape it wants, and then follows the compiler's errors one by one, filling in types and methods. The moment it compiles it feels finished, but what has been checked then is the **shape.** At this very point the Book notes that "if it compiles, it works" is not always true.
+
+    The same thing happens in code made by an AI. The names and types look right and it compiles, while the body is empty or only stores what it was given. A single test checking that "the job really ran" brings this defect out.

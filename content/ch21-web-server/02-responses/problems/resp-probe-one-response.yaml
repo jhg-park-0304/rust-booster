@@ -1,0 +1,61 @@
+id: resp-probe-one-response
+kind: trace
+title:
+  ko: 응답 하나의 모양
+  en: The shape of one response
+prompt:
+  ko: |-
+    `respond`는 HTTP 응답 하나를 글자로 만듭니다. `{response:?}`는 줄바꿈을 `\r\n`처럼 눈에 보이게 출력합니다. 이 프로그램은 무엇을 출력할까요?
+  en: |-
+    `respond` builds one HTTP response as text. `{response:?}` prints line breaks visibly, as `\r\n`. What does this program print?
+notes:
+  ko: |-
+    - `안`과 `녕`은 UTF-8에서 각각 3바이트입니다.
+  en: |-
+    - `안` and `녕` are Korean letters, 3 bytes each in UTF-8.
+code: |
+  fn respond(status_line: &str, contents: &str) -> String {
+      let length = contents.len();
+      format!("{status_line}\r\nContent-Length: {length}\r\n\r\n{contents}")
+  }
+
+  fn main() {
+      let response = respond("HTTP/1.1 200 OK", "안녕!");
+      println!("{response:?}");
+      println!("{} lines", response.lines().count());
+  }
+expect:
+  stdout: |
+    "HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\n안녕!"
+    4 lines
+explain:
+  ko: |-
+    응답도 요청과 같은 모양입니다.
+
+    | 줄 | 내용 | 이름 |
+    |---|---|---|
+    | 1 | `HTTP/1.1 200 OK` | status line: 버전, 숫자, 짧은 설명 |
+    | 2 | `Content-Length: 7` | header |
+    | 3 | (빈 줄) | header가 끝났다 |
+    | 4 | `안녕!` | body |
+
+    `\r\n\r\n`은 "줄바꿈 두 번"이 아니라 **"header 줄의 끝"과 "빈 줄"입니다.** 하나만 쓰면 body의 첫 줄이 header로 읽힙니다.
+
+    `Content-Length`는 눈에 보이는 글자 수 3이 아니라 7입니다. `str::len()`은 **바이트 수**를 돌려주고(8장), `안`과 `녕`이 3바이트씩, `!`가 1바이트입니다. HTTP가 요구하는 것도 바이트 수입니다. TCP가 나르는 것이 바이트이고, 받는 쪽은 글자로 바꾸기 전에 어디까지 읽을지 정해야 하기 때문입니다. 이번에는 Rust의 `len()`이 마침 필요한 것과 같습니다.
+
+    `lines().count()`는 4입니다. 빈 줄도 한 줄로 셉니다.
+  en: |-
+    A response has the same shape as a request.
+
+    | Line | Content | Name |
+    |---|---|---|
+    | 1 | `HTTP/1.1 200 OK` | status line: version, number, short description |
+    | 2 | `Content-Length: 7` | header |
+    | 3 | (empty line) | the headers have ended |
+    | 4 | `안녕!` | body |
+
+    `\r\n\r\n` is not "two line breaks" so much as **"the end of a header line" and "an empty line".** Write only one, and the first line of the body is read as a header.
+
+    `Content-Length` is 7, not the 3 characters seen. `str::len()` returns the **number of bytes** (chapter 8): 3 each for `안` and `녕`, 1 for `!`. The number of bytes is what HTTP asks for, too. What TCP carries is bytes, and the receiving side has to decide how far to read before it turns them into characters. This time Rust's `len()` happens to be exactly what is needed.
+
+    `lines().count()` is 4. The empty line counts as a line.

@@ -1,0 +1,188 @@
+id: work-fix-survive-a-panic
+kind: fix
+title:
+  ko: 일이 panic해도 남는 worker
+  en: Workers that survive a panicking job
+prompt:
+  ko: |-
+    앞 문제의 pool입니다. 일이 panic하면 그 worker가 사라지고, 두 번이면 pool이 비어 버립니다. **pool을 고쳐서** 일이 panic해도 worker가 다음 일을 계속 받게 하세요. 숫자가 아닌 요청 둘을 뺀 세 주문이 모두 처리되고, server가 끝까지 떠 있어야 합니다.
+
+    `main`은 그대로 둡니다. pool은 어떤 일이 들어올지 모른다고 생각하세요.
+  en: |-
+    This is the pool of the problem before. When a job panics its worker is gone, and after two the pool is empty. **Fix the pool** so that a worker goes on taking jobs even when a job panics. All three orders apart from the two requests that are not numbers have to be handled, and the server has to stay up to the end.
+
+    Leave `main` as it is. Assume that the pool cannot know what jobs will come in.
+notes:
+  ko: |-
+    - `std::panic::catch_unwind(f)`는 closure `f`를 실행합니다. 정상으로 끝나면 `Ok(값)`, panic하면 `Err(..)`를 돌려주고, panic은 거기서 멈춥니다. panic 메시지는 그대로 stderr에 나옵니다.
+    - `Box<dyn FnOnce() + Send>`를 넘기려면 `std::panic::AssertUnwindSafe(job)`으로 감쌉니다. "panic 도중에 반쯤 바뀐 값이 남을 수 있음을 안다"는 표시이고, `unsafe`가 아닙니다.
+  en: |-
+    - `std::panic::catch_unwind(f)` runs the closure `f`. It returns `Ok(value)` if it ends normally and `Err(..)` if it panics, and the panic stops there. The panic message still goes to stderr.
+    - To pass a `Box<dyn FnOnce() + Send>`, wrap it as `std::panic::AssertUnwindSafe(job)`. It is a mark saying "I know that a value may be left half changed by a panic", and it is not `unsafe`.
+code: |
+  use std::sync::{Arc, Mutex, mpsc};
+  use std::thread;
+  use std::time::Duration;
+
+  type Job = Box<dyn FnOnce() + Send + 'static>;
+
+  struct ThreadPool {
+      sender: mpsc::Sender<Job>,
+  }
+
+  impl ThreadPool {
+      fn new(size: usize) -> ThreadPool {
+          let (sender, receiver) = mpsc::channel::<Job>();
+          let receiver = Arc::new(Mutex::new(receiver));
+          for _ in 0..size {
+              let receiver = Arc::clone(&receiver);
+              thread::spawn(move || {
+                  loop {
+                      let message = receiver.lock().unwrap().recv();
+                      let Ok(job) = message else { break };
+                      job();
+                  }
+              });
+          }
+          ThreadPool { sender }
+      }
+
+      fn execute(&self, f: impl FnOnce() + Send + 'static) {
+          self.sender.send(Box::new(f)).unwrap();
+      }
+  }
+
+  fn main() {
+      let pool = ThreadPool::new(2);
+
+      for path in ["/7", "/x", "/8", "/y", "/9"] {
+          pool.execute(move || {
+              let id: u32 = path[1..].parse().unwrap();
+              println!("order {id}");
+          });
+          thread::sleep(Duration::from_millis(100)); // the next request comes a little later
+      }
+      println!("server is up");
+  }
+starter: {}
+runs:
+  - args: []
+    expect:
+      stdout: |
+        order 7
+        order 8
+        order 9
+        server is up
+      exit: 0
+solution: |
+  use std::panic::{self, AssertUnwindSafe};
+  use std::sync::{Arc, Mutex, mpsc};
+  use std::thread;
+  use std::time::Duration;
+
+  type Job = Box<dyn FnOnce() + Send + 'static>;
+
+  struct ThreadPool {
+      sender: mpsc::Sender<Job>,
+  }
+
+  impl ThreadPool {
+      fn new(size: usize) -> ThreadPool {
+          let (sender, receiver) = mpsc::channel::<Job>();
+          let receiver = Arc::new(Mutex::new(receiver));
+          for _ in 0..size {
+              let receiver = Arc::clone(&receiver);
+              thread::spawn(move || {
+                  loop {
+                      let message = receiver.lock().unwrap().recv();
+                      let Ok(job) = message else { break };
+                      if panic::catch_unwind(AssertUnwindSafe(job)).is_err() {
+                          eprintln!("a job panicked");
+                      }
+                  }
+              });
+          }
+          ThreadPool { sender }
+      }
+
+      fn execute(&self, f: impl FnOnce() + Send + 'static) {
+          self.sender.send(Box::new(f)).unwrap();
+      }
+  }
+
+  fn main() {
+      let pool = ThreadPool::new(2);
+
+      for path in ["/7", "/x", "/8", "/y", "/9"] {
+          pool.execute(move || {
+              let id: u32 = path[1..].parse().unwrap();
+              println!("order {id}");
+          });
+          thread::sleep(Duration::from_millis(100)); // the next request comes a little later
+      }
+      println!("server is up");
+  }
+require:
+  - pattern: 'path\[1\.\.\]\.parse\(\)\.unwrap\(\)'
+    message:
+      ko: "`main`의 일은 그대로 둡니다. 어떤 일이 panic해도 버티게 pool을 고치세요."
+      en: "Leave the job in `main` as it is. Fix the pool so that it stands any job panicking."
+  - pattern: 'ThreadPool::new\(2\)'
+    message:
+      ko: "pool의 크기는 2로 둡니다."
+      en: "Leave the size of the pool at 2."
+explain:
+  ko: |-
+    일을 부르는 한 줄이 바뀝니다.
+
+    ```rust
+    if panic::catch_unwind(AssertUnwindSafe(job)).is_err() {
+        eprintln!("a job panicked");
+    }
+    ```
+
+    `catch_unwind`는 panic이 stack을 거슬러 올라가는 것을 그 자리에서 멈춥니다. worker의 `loop`는 `Err`를 받고 다음 일로 갑니다.
+
+    **평소에는 쓰지 않는 도구입니다.** Rust에서 실패는 `Result`로 다루고, `catch_unwind`는 `try`/`except`의 대신이 아닙니다. 쓸 자리는 "남의 코드를 대신 불러 주는" 경계입니다. thread pool, 웹 프레임워크, test runner가 그렇습니다. test 하나가 panic해도 `cargo test`가 계속 도는 것도 같은 원리입니다.
+
+    다른 방법과 비교하면 이렇습니다.
+
+    | 방법 | 평가 |
+    |---|---|
+    | `catch_unwind`로 감싼다 | 이 문제의 답. thread를 그대로 다시 쓴다 |
+    | worker가 죽으면 새 worker를 만든다 | 된다. 죽은 것을 알아차리는 장치가 필요하다 |
+    | 일마다 `thread::spawn(job).join()` | 된다. 일마다 thread를 만들므로 pool의 이점이 준다 |
+    | 일을 넣는 쪽이 panic하지 않게 쓴다 | **당연히 해야 한다.** 다만 pool이 기댈 수는 없다 |
+
+    마지막 줄은 다른 답들과 함께 가는 것입니다. `/x`에는 `400 BAD REQUEST`를 돌려주는 것이 맞고, 그 코드는 `main`의 일 안에 있어야 합니다. pool이 panic을 잡는다고 해서 방문자가 답을 받지는 않습니다.
+
+    `Err`를 조용히 버리지 않고 `eprintln!`으로 남긴 것도 의도한 것입니다. panic 메시지는 이미 stderr에 나오지만, 실무에서는 여기서 요청의 정보와 함께 기록하고 횟수를 셉니다.
+
+    한계도 있습니다. `Cargo.toml`에 `panic = "abort"`가 있으면 잡을 panic이 없습니다. 프로그램이 바로 끝납니다. 그리고 panic한 일이 어떤 `Mutex`의 guard를 쥐고 있었다면 그 `Mutex`는 여전히 poison됩니다.
+  en: |-
+    The one line that calls the job changes.
+
+    ```rust
+    if panic::catch_unwind(AssertUnwindSafe(job)).is_err() {
+        eprintln!("a job panicked");
+    }
+    ```
+
+    `catch_unwind` stops the panic, on its way up the stack, right there. The worker's `loop` receives an `Err` and goes on to the next job.
+
+    **It is not an everyday tool.** In Rust, failures are treated with `Result`, and `catch_unwind` is no substitute for `try`/`except`. Its place is at the border where "someone else's code is called on their behalf": a thread pool, a web framework, a test runner. That `cargo test` goes on when one test panics rests on the same principle.
+
+    It compares with the other ways like this.
+
+    | Way | Assessment |
+    |---|---|
+    | Wrap it in `catch_unwind` | The answer to this problem. The thread itself is used again |
+    | Make a new worker when one dies | Works. It needs something that notices the death |
+    | `thread::spawn(job).join()` per job | Works. It makes a thread per job, so the pool gains less |
+    | Whoever puts in the job writes it so as not to panic | **Of course it should be done.** But the pool cannot rely on it |
+
+    The last row goes together with the others. The right thing for `/x` is to answer `400 BAD REQUEST`, and that code belongs in the job in `main`. A pool that catches the panic does not give the visitor an answer.
+
+    That the `Err` is not dropped in silence but noted with `eprintln!` is deliberate as well. The panic message already goes to stderr, but in practice this is where it is logged together with the details of the request, and counted.
+
+    There are limits. With `panic = "abort"` in `Cargo.toml` there is no panic to catch; the program ends at once. And if the job that panicked was holding the guard of some `Mutex`, that `Mutex` is still poisoned.

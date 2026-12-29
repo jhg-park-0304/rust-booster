@@ -1,0 +1,16 @@
+id: ch21-jobs-and-workers
+title:
+  ko: channel로 worker에게 일 보내기
+  en: Sending jobs to workers through a channel
+book:
+  section: "21.2"
+  url: https://doc.rust-lang.org/book/ch21-02-multithreaded.html#sending-requests-to-threads-via-channels
+probes:
+  - work-probe-one-receiver
+problems:
+  - work-compile-arc-receiver
+  - work-compile-job-without-send
+  - work-trace-who-takes-the-next
+  - work-trace-two-worker-loops
+  - work-cli-workers-run-out
+  - work-fix-survive-a-panic

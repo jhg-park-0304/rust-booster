@@ -1,0 +1,159 @@
+id: slow-fix-health-check
+kind: fix
+title:
+  ko: 보고서에 막힌 health check
+  en: A health check held up by a report
+prompt:
+  ko: |-
+    감시 도구가 `/health`를 불러 server가 살아 있는지 확인합니다. 그런데 누군가 `/report`를 요청하면 그것이 끝날 때까지 `/health`에 답이 없고, 감시 도구는 server가 죽었다고 판단해 다시 시작시킵니다.
+
+    `serve`를 고쳐서 `/health`가 `/report`를 기다리지 않게 하세요. 먼저 끝난 답이 먼저 나와야 합니다. 요청이 둘뿐이므로 지금은 요청마다 thread를 만들어도 됩니다. `handle_request`와 `main`은 그대로 둡니다.
+  en: |-
+    A monitoring tool calls `/health` to see whether the server is alive. But when someone requests `/report`, there is no answer to `/health` until that has finished, and the tool decides the server is dead and restarts it.
+
+    Fix `serve` so that `/health` does not wait for `/report`. The answer that is ready first has to come out first. There are only two requests, so for now a thread per request is fine. Leave `handle_request` and `main` as they are.
+code: |
+  use std::sync::mpsc::{self, Receiver, Sender};
+  use std::thread;
+  use std::time::Duration;
+
+  fn handle_request(path: &str, answers: &Sender<String>) {
+      if path == "/report" {
+          thread::sleep(Duration::from_millis(400)); // a slow query
+      }
+      answers.send(format!("{path} answered")).unwrap();
+  }
+
+  fn serve(requests: &[&'static str], answers: Sender<String>) {
+      for &path in requests {
+          handle_request(path, &answers);
+      }
+  }
+
+  fn main() {
+      let (answers, log): (Sender<String>, Receiver<String>) = mpsc::channel();
+      serve(&["/report", "/health"], answers);
+      for line in log {
+          println!("{line}");
+      }
+  }
+starter: {}
+runs:
+  - args: []
+    expect:
+      stdout: |
+        /health answered
+        /report answered
+      stderr: ""
+      exit: 0
+solution: |
+  use std::sync::mpsc::{self, Receiver, Sender};
+  use std::thread;
+  use std::time::Duration;
+
+  fn handle_request(path: &str, answers: &Sender<String>) {
+      if path == "/report" {
+          thread::sleep(Duration::from_millis(400)); // a slow query
+      }
+      answers.send(format!("{path} answered")).unwrap();
+  }
+
+  fn serve(requests: &[&'static str], answers: Sender<String>) {
+      for &path in requests {
+          let answers = answers.clone();
+          thread::spawn(move || handle_request(path, &answers));
+      }
+  }
+
+  fn main() {
+      let (answers, log): (Sender<String>, Receiver<String>) = mpsc::channel();
+      serve(&["/report", "/health"], answers);
+      for line in log {
+          println!("{line}");
+      }
+  }
+require:
+  - pattern: 'serve\(&\["/report", "/health"\], answers\);'
+    message:
+      ko: "`main`에서 요청이 오는 순서는 그대로 둡니다."
+      en: "Leave the order in which the requests come in `main` as it is."
+  - pattern: 'from_millis\(400\)'
+    message:
+      ko: "`/report`에 걸리는 시간은 그대로 둡니다."
+      en: "Leave the time `/report` takes as it is."
+forbid:
+  - pattern: '\.rev\(\)|\bsort|== "/health"'
+    message:
+      ko: "순서를 바꾸거나 `/health`를 따로 처리하지 말고, 요청들이 서로를 기다리지 않게 하세요."
+      en: "Do not reorder the requests or treat `/health` specially. Make the requests not wait for each other."
+explain:
+  ko: |-
+    ```rust
+    fn serve(requests: &[&'static str], answers: Sender<String>) {
+        for &path in requests {
+            let answers = answers.clone();
+            thread::spawn(move || handle_request(path, &answers));
+        }
+    }
+    ```
+
+    한 줄씩 왜 필요한지 봅니다.
+
+    | 코드 | 없으면 |
+    |---|---|
+    | `thread::spawn` | 앞 요청이 끝나야 다음으로 간다 |
+    | `answers.clone()`을 `spawn` 앞에 | 첫 회전에서 `answers`가 옮겨져 `E0382` |
+    | `move` | `path`와 `answers`를 빌리게 되어 `E0373` |
+
+    `path`를 thread로 보낼 수 있는 것은 타입이 `&'static str`이기 때문입니다. signature의 `requests: &[&'static str]`에서 slice 자체는 빌린 것이지만, 13번 줄의 `&path` pattern이 안의 `&'static str`을 복사해 꺼냅니다. `&[String]`이었다면 `path.clone()`이 필요합니다.
+
+    프로그램이 끝나는 것도 확인할 부분입니다. `main`은 `for line in log`로 channel이 닫힐 때까지 받습니다. 원본 `answers`는 `serve`의 끝에서, clone은 각 thread의 끝에서 drop됩니다. 그래서 `join` 없이도 두 답이 모두 나온 뒤에 끝납니다. `serve`가 `&Sender`를 받았다면 원본이 `main`에 남아서 끝나지 않습니다.
+
+    `thread::scope`를 쓰면 어떨까요?
+
+    ```rust
+    thread::scope(|s| {
+        for &path in requests {
+            s.spawn(|| handle_request(path, &answers));
+        }
+    });
+    ```
+
+    이것도 통과합니다. 빌려 쓸 수 있어 clone이 없어집니다. 다만 `serve`가 모든 요청이 끝날 때까지 돌아오지 않습니다. 끝나지 않는 `incoming()` loop에서는 scope가 끝나는 때가 없으므로 server의 바깥 구조로는 잘 맞지 않습니다.
+
+    이 수정은 **요청이 몇 개든 thread를 만든다**는 새 문제를 들여옵니다. 다음 단원부터 그 수를 정하는 thread pool을 만듭니다.
+  en: |-
+    ```rust
+    fn serve(requests: &[&'static str], answers: Sender<String>) {
+        for &path in requests {
+            let answers = answers.clone();
+            thread::spawn(move || handle_request(path, &answers));
+        }
+    }
+    ```
+
+    See why each piece is needed.
+
+    | Code | Without it |
+    |---|---|
+    | `thread::spawn` | it moves on only when the request before has ended |
+    | `answers.clone()` before the `spawn` | `answers` is moved on the first turn, `E0382` |
+    | `move` | `path` and `answers` get borrowed, `E0373` |
+
+    `path` can be sent to a thread because its type is `&'static str`. In the signature's `requests: &[&'static str]` the slice itself is borrowed, but the `&path` pattern on line 13 copies out the `&'static str` inside. Had it been a `&[String]`, a `path.clone()` would be needed.
+
+    That the program ends is worth checking as well. `main` receives with `for line in log` until the channel closes. The original `answers` is dropped at the end of `serve`, and the clones at the end of each thread. So without any `join`, it ends after both answers have come out. Had `serve` taken a `&Sender`, the original would stay in `main` and it would never end.
+
+    What about `thread::scope`?
+
+    ```rust
+    thread::scope(|s| {
+        for &path in requests {
+            s.spawn(|| handle_request(path, &answers));
+        }
+    });
+    ```
+
+    This passes too. It can borrow, so the clone goes away. But `serve` does not return until every request has ended. In an `incoming()` loop that never ends, there is no time at which the scope ends, so it does not suit the outer structure of a server.
+
+    This fix brings in a new problem: **it makes a thread however many requests there are.** From the next lesson on we build a thread pool, which sets that number.

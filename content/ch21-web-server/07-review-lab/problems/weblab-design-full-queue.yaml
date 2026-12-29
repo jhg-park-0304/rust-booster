@@ -1,0 +1,181 @@
+id: weblab-design-full-queue
+kind: design
+title:
+  ko: 일이 처리보다 빨리 들어올 때
+  en: When work comes in faster than it is done
+prompt:
+  ko: |-
+    이미지를 줄여 주는 server입니다. `main`이 연결을 받아 pool의 `execute(stream)`에 넘기고, worker 8개가 요청 하나를 약 200ms 동안 처리합니다. 하는 일이 한 가지뿐이라 queue에는 closure 대신 `TcpStream`이 그대로 들어갑니다. 요구사항은 다음과 같습니다.
+
+    - 평소에는 초당 20건이 온다. 행사 때는 몇 분 동안 **초당 200건**이 온다. worker 8개는 초당 약 40건을 처리한다.
+    - 방문자의 브라우저는 5초 동안 답이 없으면 포기하고 떠난다.
+    - server의 메모리는 1GB다. 기다리는 연결 하나가 이미 도착한 이미지까지 약 1MB를 쥔다.
+    - 처리할 수 없는 요청에는 **바로** 503("지금은 바쁩니다")으로 답해야 한다. 앞단의 load balancer가 그것을 보고 다른 server로 보낸다.
+    - 어떤 경우에도 server가 죽으면 안 된다.
+
+    `execute`가 일을 넣는 방법으로 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    This is a server that shrinks images. `main` accepts connections and hands them to the pool's `execute(stream)`, and 8 workers handle one request each in about 200 ms. There is only one kind of work, so the queue holds the `TcpStream` itself instead of a closure. The requirements are:
+
+    - Normally 20 requests come per second. During an event, **200 per second** come for several minutes. The 8 workers handle about 40 per second.
+    - A visitor's browser gives up and leaves after 5 seconds with no answer.
+    - The server has 1 GB of memory. One waiting connection holds about 1 MB, including the image that has already arrived.
+    - A request that cannot be handled has to be answered **at once** with a 503 ("busy now"). The load balancer in front sees it and sends the request to another server.
+    - The server must never go down, whatever happens.
+
+    Pick the right way for `execute` to put a job in, and say why.
+options:
+  - id: A
+    title:
+      ko: "`mpsc::channel()`에 넣는다"
+      en: "Put it in an `mpsc::channel()`"
+    code: |
+      let (sender, receiver) = mpsc::channel::<TcpStream>();
+
+      // execute
+      sender.send(stream).unwrap();
+  - id: B
+    title:
+      ko: "`mpsc::sync_channel(40)`에 `send`로 넣는다"
+      en: "Put it in an `mpsc::sync_channel(40)` with `send`"
+    code: |
+      let (sender, receiver) = mpsc::sync_channel::<TcpStream>(40);
+
+      // execute: waits while 40 are queued
+      sender.send(stream).unwrap();
+  - id: C
+    title:
+      ko: "`mpsc::sync_channel(40)`에 `try_send`로 넣고, 가득 찼으면 거절한다"
+      en: "Put it in an `mpsc::sync_channel(40)` with `try_send`, and refuse when full"
+    code: |
+      let (sender, receiver) = mpsc::sync_channel::<TcpStream>(40);
+
+      // execute: comes back at once, with the stream, while 40 are queued
+      if let Err(TrySendError::Full(stream)) = sender.try_send(stream) {
+          answer_busy(stream);       // writes a short 503
+      }
+  - id: D
+    title:
+      ko: "worker가 모두 바쁘면 thread를 새로 만든다"
+      en: "Make a new thread when all the workers are busy"
+    code: |
+      // execute
+      if busy.load(Ordering::SeqCst) == workers.len() {
+          thread::spawn(move || handle(stream));
+      } else {
+          sender.send(stream).unwrap();
+      }
+best: C
+rubric:
+  - id: overload-has-to-go-somewhere
+    point:
+      ko: |-
+        초당 200건이 오고 40건을 처리하면 초당 160건이 남는다. 어떤 queue도 이 차이를 없애지 못하고, 어디에 쌓이는지만 정한다. 몇 분 동안 이어지므로 "기다리면 줄어든다"는 기대는 맞지 않다. 남는 것을 거절하는 길이 있어야 한다.
+      en: |-
+        With 200 coming per second and 40 handled, 160 are left over every second. No queue removes that difference; it only decides where it piles up. It goes on for minutes, so the hope that "it will shrink if we wait" does not hold. There has to be a way to refuse what is left over.
+  - id: c-refuses-at-once
+    point:
+      ko: |-
+        C의 `try_send`는 가득 찼을 때 기다리지 않고 바로 `Err(Full(stream))`를 돌려준다. 넣으려던 `stream`이 되돌아오므로 그 자리에서 503을 보낼 수 있고, load balancer가 다른 server로 돌린다. 받는 loop도 멈추지 않는다. 요구사항의 "바로 503"을 만족하는 것은 C뿐이다.
+      en: |-
+        The `try_send` of C does not wait when full but returns `Err(Full(stream))` at once. The `stream` comes back with it, so the 503 can be sent on the spot, and the load balancer turns to another server. The accepting loop does not stop either. C is the only one that meets the "503 at once" of the requirements.
+  - id: limit-comes-from-the-patience
+    point:
+      ko: |-
+        한도 40은 요구사항에서 나온다. 초당 40건을 처리하므로 40번째로 기다리는 요청은 약 1초 뒤에 처리된다. 방문자가 기다려 주는 5초보다 충분히 짧고, 메모리는 약 40MB다. 기다리는 요청이 200건을 넘으면 처리할 때 방문자가 이미 떠났으므로 그 일은 버려진다.
+      en: |-
+        The limit of 40 comes from the requirements. At 40 handled per second, the request waiting 40th is handled about 1 second later. That is well under the 5 seconds a visitor waits, and the memory is about 40 MB. With more than 200 waiting, the visitor has left by the time a request is handled, and that work is wasted.
+  - id: a-grows-without-limit
+    point:
+      ko: |-
+        A의 queue에는 한도가 없다. 초당 160건, 약 160MB씩 쌓여서 몇 초 만에 1GB를 넘고 프로세스가 죽는다. 죽기 전에도 5초를 넘긴 요청만 처리하게 되어, worker는 모두 바쁜데 답을 받는 방문자는 없다. `send`는 언제나 성공하므로 넘치고 있다는 신호가 코드에 나타나지 않는다.
+      en: |-
+        The queue of A has no limit. It piles up 160 requests a second, about 160 MB, and goes over 1 GB within seconds, and the process dies. Even before that it ends up handling only requests past their 5 seconds, so all the workers are busy and no visitor gets an answer. `send` always succeeds, so nothing in the code signals that it is overflowing.
+  - id: b-blocks-the-accept-loop
+    point:
+      ko: |-
+        B는 메모리를 지킨다. 하지만 가득 차면 `send`가 기다리고, 그것을 부르는 것은 연결을 받는 `main`이다. 새 연결은 받아 주는 사람이 없어 운영체제의 대기열에서 답 없이 기다린다. 503도 보낼 수 없다. 연결을 받는 thread가 아니라 파일을 읽어 넣는 일처럼 **느려져도 되는** 생산자라면 맞는 선택이다.
+      en: |-
+        B protects the memory. But when full, `send` waits, and the one calling it is `main`, which accepts connections. New connections have nobody to accept them and wait in the operating system's queue with no answer. A 503 cannot be sent either. It is the right choice for a producer that **may slow down,** such as one that reads files and puts them in, rather than the thread that accepts connections.
+  - id: d-removes-the-limit-of-the-pool
+    point:
+      ko: |-
+        D는 pool을 둔 이유를 없앤다. 넘치는 만큼 thread가 생기므로 초당 160개씩 늘고, CPU 작업은 thread가 늘어도 빨라지지 않아 서로를 늦춘다. 메모리도 A와 같이 는다. `thread::spawn`은 thread를 만들지 못하면 panic하므로, 연결을 받는 `main`이 죽을 수 있다.
+      en: |-
+        D takes away the reason for having a pool. A thread is made for every request over, so 160 more appear each second, and CPU work does not get faster with more threads; they slow each other down. The memory grows as in A. `thread::spawn` panics when it cannot make a thread, so `main`, which accepts connections, can go down.
+  - id: where-the-503-is-written
+    core: false
+    point:
+      ko: |-
+        거절도 일이다. 503을 쓰는 것은 `main`이 직접 하게 되므로 짧아야 한다. 정해진 짧은 응답 하나를 쓰고, 받지 않는 상대에게 막히지 않도록 `set_write_timeout`을 둔다. queue에 `Box<dyn FnOnce()>`를 넣는 pool이었다면 되돌아오는 것은 `stream`을 삼킨 closure여서 503을 쓸 수 없다. 그때는 closure를 만들기 전에 자리가 있는지 확인하거나, 거절할 때 부를 것을 함께 넘겨야 한다.
+      en: |-
+        Refusing is work too. `main` writes the 503 itself, so it has to be short: write one fixed, short response, and set a `set_write_timeout` so as not to be held up by someone who does not receive. Had the pool's queue held a `Box<dyn FnOnce()>`, what comes back would be a closure that has swallowed the `stream`, and no 503 could be written. Then room has to be checked before making the closure, or something to call on refusal has to be handed over with it.
+explain:
+  ko: |-
+    **C가 맞습니다.**
+
+    먼저 숫자를 봅니다.
+
+    | | 초당 |
+    |---|---|
+    | 들어온다 | 200건 |
+    | 처리한다(8개, 200ms씩) | 40건 |
+    | 남는다 | **160건** |
+
+    이 160건이 어디로 가는지가 네 선택지의 차이입니다.
+
+    | 선택지 | 160건이 가는 곳 | 10초 뒤 |
+    |---|---|---|
+    | A | 메모리 | 1,600건, 약 1.6GB. 1GB를 이미 넘었다 |
+    | B | 운영체제의 연결 대기열 | `main`이 멈춰 있고, 새 방문자는 답을 받지 못한다 |
+    | **C** | **다른 server** | queue는 40건 이하. 남는 요청은 바로 503을 받는다 |
+    | D | 새 thread | thread 약 1,600개가 CPU 하나하나를 나눠 쓴다 |
+
+    **queue는 짧은 요동을 흡수하는 도구이지 부족한 처리량을 채우는 도구가 아닙니다.** 1초 동안 몰렸다가 잠잠해지는 것은 queue가 펴 줍니다. 몇 분 동안 다섯 배가 들어오면 어떤 길이의 queue도 결국 찹니다. 그때 무슨 일이 일어날지 **미리 정한 코드**가 C이고, 정하지 않아서 메모리가 정하게 둔 코드가 A입니다.
+
+    긴 queue는 도움이 되지도 않습니다. 방문자는 5초를 기다리고 worker는 초당 40건을 처리하므로, 200번째 뒤에 선 요청은 처리될 때 이미 받을 사람이 없습니다. worker는 200ms를 들여 아무도 보지 않을 이미지를 줄입니다. **한도는 "메모리가 얼마나 있는가"보다 "얼마나 기다려 줄 것인가"에서 먼저 정해집니다.**
+
+    `sync_channel`의 두 함수는 이렇게 다릅니다.
+
+    | 함수 | 가득 찼을 때 | 맞는 생산자 |
+    |---|---|---|
+    | `send` | 자리가 날 때까지 기다린다 | 느려져도 되는 쪽. 파일을 읽는 loop, 앞 단계의 worker |
+    | `try_send` | 바로 `Err(TrySendError::Full(stream))` | 멈추면 안 되는 쪽. 연결을 받는 loop, UI |
+
+    B가 틀린 도구인 것이 아니라, 부르는 자리가 연결을 받는 `main`이라서 맞지 않습니다. 생산자를 늦추는 것을 backpressure라고 하는데, 방문자는 우리가 늦출 수 있는 생산자가 아닙니다.
+
+    리뷰에서 `mpsc::channel()`을 보면 묻습니다. **받는 쪽이 보내는 쪽보다 느리면 어떻게 되는가.** "그럴 일이 없다"가 답이라면 그 이유를 주석으로 남길 만합니다.
+  en: |-
+    **C is right.**
+
+    Look at the numbers first.
+
+    | | Per second |
+    |---|---|
+    | Come in | 200 |
+    | Handled (8 workers, 200 ms each) | 40 |
+    | Left over | **160** |
+
+    Where these 160 go is the difference between the four options.
+
+    | Option | Where the 160 go | After 10 seconds |
+    |---|---|---|
+    | A | memory | 1,600 requests, about 1.6 GB. Already over 1 GB |
+    | B | the operating system's queue of connections | `main` is stopped, and new visitors get no answer |
+    | **C** | **another server** | at most 40 in the queue. The rest get a 503 at once |
+    | D | new threads | about 1,600 threads share the CPUs |
+
+    **A queue is a tool for absorbing short swings, not one that makes up for missing throughput.** A rush of one second that calms down again is smoothed out by a queue. With five times too much coming in for minutes, a queue of any length fills up in the end. C is the code that **decided in advance** what happens then, and A is the code that did not decide and left it to the memory.
+
+    A long queue does not help either. A visitor waits 5 seconds and the workers handle 40 per second, so a request standing behind the 200th has nobody to receive it by the time it is handled. A worker spends 200 ms shrinking an image nobody will see. **The limit is decided first by "how long will they wait", before "how much memory is there".**
+
+    The two functions of a `sync_channel` differ like this.
+
+    | Function | When full | The producer it is right for |
+    |---|---|---|
+    | `send` | waits until there is room | one that may slow down. A loop reading files, a worker of an earlier stage |
+    | `try_send` | `Err(TrySendError::Full(stream))` at once | one that must not stop. A loop accepting connections, a UI |
+
+    B is not a wrong tool. It does not fit because the place that calls it is `main`, which accepts connections. Slowing the producer down is called backpressure, and visitors are not a producer we can slow down.
+
+    On seeing `mpsc::channel()` in a review, ask **what happens if the receiving side is slower than the sending side.** If the answer is "that cannot happen", the reason is worth leaving in a comment.

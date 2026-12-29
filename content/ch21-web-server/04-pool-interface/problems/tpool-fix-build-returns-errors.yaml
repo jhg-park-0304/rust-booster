@@ -1,0 +1,212 @@
+id: tpool-fix-build-returns-errors
+kind: fix
+test: true
+title:
+  ko: Result를 돌려준다고 해 놓고 panic하는 build
+  en: A build that promises a Result and panics
+prompt:
+  ko: |-
+    pool의 크기를 설정 파일에서 읽기로 해서, `new` 대신 `Result`를 돌려주는 `build`를 만들었습니다. 그런데 본문은 아직 `assert!`로 검사합니다. 테스트 셋 중 둘이 실패합니다.
+
+    `build`를 고쳐서 잘못된 크기를 `PoolCreationError`로 돌려주게 하세요. 테스트와 `PoolCreationError`는 그대로 둡니다.
+  en: |-
+    The size of the pool is now read from a settings file, so in place of `new` there is a `build` that returns a `Result`. But its body still checks with `assert!`. Two of the three tests fail.
+
+    Fix `build` so that it returns a bad size as a `PoolCreationError`. Leave the tests and `PoolCreationError` as they are.
+code: |
+  use std::thread::{self, JoinHandle};
+
+  #[derive(Debug, PartialEq)]
+  pub enum PoolCreationError {
+      ZeroThreads,
+      TooManyThreads { asked: usize, limit: usize },
+  }
+
+  pub const LIMIT: usize = 64;
+
+  pub struct ThreadPool {
+      threads: Vec<JoinHandle<()>>,
+  }
+
+  impl ThreadPool {
+      pub fn build(size: usize) -> Result<ThreadPool, PoolCreationError> {
+          assert!(size > 0);
+          assert!(size <= LIMIT);
+
+          let mut threads = Vec::with_capacity(size);
+          for _ in 0..size {
+              threads.push(thread::spawn(|| {}));
+          }
+          Ok(ThreadPool { threads })
+      }
+
+      pub fn size(&self) -> usize {
+          self.threads.len()
+      }
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      #[test]
+      fn builds_the_size_asked_for() {
+          assert_eq!(ThreadPool::build(1).map(|pool| pool.size()), Ok(1));
+          assert_eq!(ThreadPool::build(LIMIT).map(|pool| pool.size()), Ok(LIMIT));
+      }
+
+      #[test]
+      fn zero_is_an_error() {
+          let result = ThreadPool::build(0).map(|pool| pool.size());
+          assert_eq!(result, Err(PoolCreationError::ZeroThreads));
+      }
+
+      #[test]
+      fn too_many_is_an_error() {
+          let result = ThreadPool::build(5000).map(|pool| pool.size());
+          assert_eq!(result, Err(PoolCreationError::TooManyThreads { asked: 5000, limit: LIMIT }));
+      }
+  }
+starter:
+  fails:
+    - tests::zero_is_an_error
+    - tests::too_many_is_an_error
+solution: |
+  use std::thread::{self, JoinHandle};
+
+  #[derive(Debug, PartialEq)]
+  pub enum PoolCreationError {
+      ZeroThreads,
+      TooManyThreads { asked: usize, limit: usize },
+  }
+
+  pub const LIMIT: usize = 64;
+
+  pub struct ThreadPool {
+      threads: Vec<JoinHandle<()>>,
+  }
+
+  impl ThreadPool {
+      pub fn build(size: usize) -> Result<ThreadPool, PoolCreationError> {
+          if size == 0 {
+              return Err(PoolCreationError::ZeroThreads);
+          }
+          if size > LIMIT {
+              return Err(PoolCreationError::TooManyThreads { asked: size, limit: LIMIT });
+          }
+
+          let mut threads = Vec::with_capacity(size);
+          for _ in 0..size {
+              threads.push(thread::spawn(|| {}));
+          }
+          Ok(ThreadPool { threads })
+      }
+
+      pub fn size(&self) -> usize {
+          self.threads.len()
+      }
+  }
+
+  #[cfg(test)]
+  mod tests {
+      use super::*;
+
+      #[test]
+      fn builds_the_size_asked_for() {
+          assert_eq!(ThreadPool::build(1).map(|pool| pool.size()), Ok(1));
+          assert_eq!(ThreadPool::build(LIMIT).map(|pool| pool.size()), Ok(LIMIT));
+      }
+
+      #[test]
+      fn zero_is_an_error() {
+          let result = ThreadPool::build(0).map(|pool| pool.size());
+          assert_eq!(result, Err(PoolCreationError::ZeroThreads));
+      }
+
+      #[test]
+      fn too_many_is_an_error() {
+          let result = ThreadPool::build(5000).map(|pool| pool.size());
+          assert_eq!(result, Err(PoolCreationError::TooManyThreads { asked: 5000, limit: LIMIT }));
+      }
+  }
+require:
+  - pattern: 'ZeroThreads\)\);[\s\S]*build\(5000\)[\s\S]*asked: 5000, limit: LIMIT'
+    message:
+      ko: "테스트의 `assert_eq!`는 바꾸지 마세요."
+      en: "Leave the `assert_eq!` lines of the tests as they are."
+forbid:
+  - pattern: 'assert!\(size|panic!|catch_unwind'
+    message:
+      ko: "`build` 안에서는 panic하지 않습니다. 잘못된 크기는 `Err`로 돌려주세요."
+      en: "`build` does not panic. Return a bad size as an `Err`."
+explain:
+  ko: |-
+    ```rust
+    if size == 0 {
+        return Err(PoolCreationError::ZeroThreads);
+    }
+    if size > LIMIT {
+        return Err(PoolCreationError::TooManyThreads { asked: size, limit: LIMIT });
+    }
+    ```
+
+    원래 코드의 문제는 **signature와 본문이 다른 말을 한다**는 것입니다. `Result<ThreadPool, PoolCreationError>`는 "실패하면 값으로 알려 준다"고 약속하고, 부르는 쪽은 그것을 믿고 `match`를 씁니다. 그런데 실제로는 `Err`가 나올 길이 하나도 없고, 실패는 panic으로 나갑니다. 부르는 쪽이 쓴 에러 처리는 절대 실행되지 않습니다.
+
+    컴파일러는 이 어긋남을 알려 주지 않습니다. `PoolCreationError`의 variant를 아무도 만들지 않는데도 경고가 없습니다. `pub`이라서 crate 밖에서 만들 수도 있기 때문입니다.
+
+    `new`와 `build`를 고르는 기준은 9장과 12장에서 본 것과 같습니다.
+
+    | | `new` + `assert!` | `build` + `Result` |
+    |---|---|---|
+    | 크기를 정하는 쪽 | 부르는 코드에 적힌 상수 | 설정 파일, 환경 변수, 사용자 |
+    | 잘못된 크기의 뜻 | 코드의 버그 | 있을 수 있는 입력 |
+    | 부르는 쪽이 할 수 있는 일 | 없다. 코드를 고친다 | 기본값으로 바꾼다, 메시지를 보여 주고 끝낸다 |
+
+    `TooManyThreads { asked, limit }`가 숫자를 갖고 있는 것도 볼 점입니다. `Err("too many")`만으로는 부르는 쪽이 "5000개를 요청했지만 최대 64개입니다"라는 메시지를 만들 수 없습니다.
+
+    `match size`로 써도 됩니다.
+
+    ```rust
+    match size {
+        0 => return Err(PoolCreationError::ZeroThreads),
+        1..=LIMIT => {}
+        _ => return Err(PoolCreationError::TooManyThreads { asked: size, limit: LIMIT }),
+    }
+    ```
+
+    남은 실패가 하나 있습니다. 22번 줄의 `thread::spawn`은 운영체제가 thread를 만들지 못하면 panic합니다. "어떤 경우에도 `Err`로"가 요구사항이라면 `thread::Builder::new().spawn(..)`을 써야 합니다. 이것은 `io::Result<JoinHandle<_>>`를 돌려줍니다.
+  en: |-
+    ```rust
+    if size == 0 {
+        return Err(PoolCreationError::ZeroThreads);
+    }
+    if size > LIMIT {
+        return Err(PoolCreationError::TooManyThreads { asked: size, limit: LIMIT });
+    }
+    ```
+
+    The trouble with the original code is **that the signature and the body say different things.** `Result<ThreadPool, PoolCreationError>` promises "on failure I tell you with a value", and callers trust it and write a `match`. But in fact there is no path on which an `Err` comes out, and failures leave as panics. The error handling the caller wrote is never run.
+
+    The compiler does not report this mismatch. Nobody makes a variant of `PoolCreationError`, and still there is no warning, because it is `pub` and could be made outside the crate.
+
+    The way to choose between `new` and `build` is the one seen in chapters 9 and 12.
+
+    | | `new` + `assert!` | `build` + `Result` |
+    |---|---|---|
+    | Who decides the size | a constant written in the calling code | a settings file, an environment variable, a user |
+    | What a bad size means | a bug in the code | an input that can happen |
+    | What the caller can do | nothing. Fix the code | fall back to a default, or show a message and end |
+
+    That `TooManyThreads { asked, limit }` carries the numbers is worth noticing too. With only `Err("too many")` the caller could not build the message "5000 were asked for, but the most is 64".
+
+    A `match size` does it as well.
+
+    ```rust
+    match size {
+        0 => return Err(PoolCreationError::ZeroThreads),
+        1..=LIMIT => {}
+        _ => return Err(PoolCreationError::TooManyThreads { asked: size, limit: LIMIT }),
+    }
+    ```
+
+    One failure is left. The `thread::spawn` on line 22 panics if the operating system cannot make a thread. If the requirement is "an `Err` whatever happens", use `thread::Builder::new().spawn(..)`, which returns an `io::Result<JoinHandle<_>>`.

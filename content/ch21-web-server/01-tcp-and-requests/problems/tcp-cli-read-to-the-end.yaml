@@ -1,0 +1,119 @@
+id: tcp-cli-read-to-the-end
+kind: cli
+title:
+  ko: 요청을 끝까지 읽기
+  en: Reading the request to the end
+prompt:
+  ko: |-
+    server는 요청을 `read_to_string`으로 읽은 다음 응답합니다. `browser` thread는 실제 브라우저처럼 요청을 보내고, 연결을 열어 둔 채 응답을 기다립니다. 이 프로그램은 **경고 없이 컴파일됩니다.** 인자 없이 실행했을 때의 결과를 예측하세요.
+
+    프로그램이 끝나지 않는다고 예측한다면 "끝나지 않는다"를 고르고, stdout과 stderr에는 멈추기 전까지 나오는 내용을 적으세요.
+  en: |-
+    The server reads the request with `read_to_string` and then answers. The `browser` thread does what a real browser does: it sends a request, keeps the connection open and waits for the answer. This program **compiles with no warning.** Predict the results of running it with no arguments.
+
+    If you predict that the program never ends, choose "It never ends", and give for stdout and stderr what comes out before it gets stuck.
+code: |
+  use std::io::{Read, Write};
+  use std::net::{TcpListener, TcpStream};
+  use std::thread;
+
+  fn handle_connection(mut stream: TcpStream) {
+      println!("server: reading");
+      let mut request = String::new();
+      stream.read_to_string(&mut request).unwrap();
+      println!("server: {} bytes", request.len());
+
+      stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").unwrap();
+  }
+
+  fn main() {
+      let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+      let address = listener.local_addr().unwrap();
+
+      // A browser: send a request, keep the connection open, wait for the answer.
+      let browser = thread::spawn(move || {
+          let mut stream = TcpStream::connect(address).unwrap();
+          stream.write_all(b"GET / HTTP/1.1\r\n\r\n").unwrap();
+          let mut response = String::new();
+          stream.read_to_string(&mut response).unwrap();
+          println!("browser: {}", response.trim());
+      });
+
+      let (stream, _) = listener.accept().unwrap();
+      handle_connection(stream);
+      browser.join().unwrap();
+  }
+run:
+  args: []
+expect:
+  stdout: |
+    server: reading
+  stderr: none
+  ends: false
+explain:
+  ko: |-
+    | 남기는 것 | 값 |
+    |---|---|
+    | stdout | `server: reading` |
+    | stderr | 없음 |
+    | 끝나는가 | **끝나지 않는다** |
+
+    두 쪽이 서로를 기다립니다.
+
+    | 누구 | 멈춰 있는 줄 | 기다리는 것 |
+    |---|---|---|
+    | server | 8번 줄 `read_to_string` | 상대가 보내기를 **끝내는 것** |
+    | browser | 23번 줄 `read_to_string` | server가 응답을 보내고 연결을 닫는 것 |
+
+    요청 18바이트는 이미 다 도착했습니다. 그런데 `read_to_string`은 "지금까지 온 것"이 아니라 **끝까지** 읽습니다. 파일에는 끝이 있지만, 연결의 끝은 상대가 닫아야 생깁니다. 브라우저는 응답을 받으려고 연결을 열어 두므로 끝은 오지 않습니다.
+
+    `fs::read_to_string`으로 파일을 읽던 습관이 그대로 옮겨 온 버그입니다. 타입으로는 구분되지 않습니다. 둘 다 `Read`이고, 둘 다 컴파일됩니다.
+
+    고치려면 **요청이 스스로 말하는 끝**까지만 읽습니다. header는 빈 줄에서 끝납니다.
+
+    ```rust
+    let request: Vec<String> = BufReader::new(&stream)
+        .lines()
+        .map(|line| line.unwrap())
+        .take_while(|line| !line.is_empty())
+        .collect();
+    ```
+
+    같은 이유로 `lines()`만 쓰고 `take_while`을 빠뜨려도 멈춥니다. 빈 줄 다음 줄을 영원히 기다립니다.
+
+    23번 줄의 browser는 같은 method를 쓰는데도 정상 동작에서는 문제가 없습니다. server의 `handle_connection`이 끝나면 `stream`이 drop되어 연결이 닫히고, 그때 끝이 생기기 때문입니다. **`TcpStream`의 drop이 "더 보낼 것이 없다"는 신호입니다.**
+
+    리뷰에서 소켓을 읽는 코드를 보면 "이 읽기는 무엇이 와야 끝나는가"를 묻습니다. `read_to_string`, `read_to_end`, 멈추는 조건이 없는 `lines()`는 모두 "상대가 닫아야"입니다. 상대가 악의로 아무것도 보내지 않는 경우까지 막으려면 `stream.set_read_timeout(Some(...))`도 필요합니다.
+  en: |-
+    | What it leaves | Value |
+    |---|---|
+    | stdout | `server: reading` |
+    | stderr | nothing |
+    | Does it end | **It never ends** |
+
+    The two sides wait for each other.
+
+    | Who | Line it is stuck on | What it waits for |
+    |---|---|---|
+    | server | line 8, `read_to_string` | the other side to **finish** sending |
+    | browser | line 23, `read_to_string` | the server to send the answer and close the connection |
+
+    All 18 bytes of the request have arrived. But `read_to_string` does not read "what has come so far"; it reads **to the end.** A file has an end, while the end of a connection comes about only when the other side closes it. A browser keeps the connection open to receive the answer, so the end never comes.
+
+    It is a bug carried over from the habit of reading files with `fs::read_to_string`. The types do not tell the two apart. Both are `Read`, and both compile.
+
+    The fix is to read only up to **the end the request itself states.** Headers end at the empty line.
+
+    ```rust
+    let request: Vec<String> = BufReader::new(&stream)
+        .lines()
+        .map(|line| line.unwrap())
+        .take_while(|line| !line.is_empty())
+        .collect();
+    ```
+
+    For the same reason, using `lines()` and leaving out the `take_while` gets stuck too. It waits forever for the line after the empty one.
+
+    The browser on line 23 uses the same method and yet has no problem when things work. When the server's `handle_connection` ends, `stream` is dropped, which closes the connection, and that makes the end. **The drop of a `TcpStream` is the signal "nothing more to send".**
+
+    On seeing code that reads a socket in a review, ask "what has to arrive for this read to finish?" For `read_to_string`, `read_to_end` and a `lines()` with no stopping condition, the answer is "the other side has to close". To guard against someone who sends nothing on purpose, `stream.set_read_timeout(Some(...))` is needed as well.

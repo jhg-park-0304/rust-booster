@@ -1,0 +1,14 @@
+id: ch21-review-lab
+title:
+  ko: 리뷰 실습
+  en: Review lab
+kind: lab
+book:
+  section: "21"
+  url: https://doc.rust-lang.org/book/ch21-00-final-project-a-web-server.html
+problems:
+  - weblab-compare-reading-a-request
+  - weblab-compare-shutdown
+  - weblab-review-file-server
+  - weblab-design-full-queue
+  - weblab-design-many-idle-connections

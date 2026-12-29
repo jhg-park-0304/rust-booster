@@ -1,0 +1,98 @@
+id: tpool-compile-fn-bound
+kind: compile
+title:
+  ko: execute가 Fn을 요구할 때
+  en: When execute asks for Fn
+prompt:
+  ko: |-
+    `execute`의 조건이 `FnOnce()`가 아니라 `Fn()`입니다. 나머지는 Book의 코드와 같습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    The bound of `execute` is `Fn()`, not `FnOnce()`. The rest is as in the Book. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::net::{TcpListener, TcpStream};
+  use std::thread;
+
+  struct ThreadPool;
+
+  impl ThreadPool {
+      fn execute<F>(&self, f: F)
+      where
+          F: Fn() + Send + 'static,
+      {
+          thread::spawn(f);
+      }
+  }
+
+  fn handle_connection(stream: TcpStream) {
+      println!("from {}", stream.peer_addr().unwrap());
+  }
+
+  fn main() {
+      let listener = TcpListener::bind("127.0.0.1:7878").unwrap();
+      let pool = ThreadPool;
+
+      for stream in listener.incoming() {
+          let stream = stream.unwrap();
+
+          pool.execute(move || {
+              handle_connection(stream);
+          });
+      }
+  }
+expect:
+  compiles: false
+  error: E0507
+  line: 27
+explain:
+  ko: |-
+    컴파일되지 않습니다. 27번 줄에서 `E0507`입니다.
+
+    ```text
+    error[E0507]: cannot move out of `stream`, a captured variable in an `Fn` closure
+    ```
+
+    `Fn`은 "**몇 번이든** 부를 수 있다"는 약속입니다. 이 closure는 부를 때마다 `stream`을 `handle_connection`에 넘겨야 하는데, `stream`은 하나뿐이고 한 번 넘기면 없습니다. 두 번째로 부를 수 없으므로 `Fn`이 될 수 없습니다.
+
+    | 조건 | 뜻 | 이 closure |
+    |---|---|---|
+    | `Fn` | 여러 번, 동시에도 부를 수 있다 | 안 된다 |
+    | `FnMut` | 여러 번 부를 수 있다 | 안 된다 |
+    | `FnOnce` | 한 번은 부를 수 있다 | 된다 |
+
+    에러가 난 줄은 27번이지만 고칠 곳은 9번입니다. rustc도 `help`에서 9번 줄의 `Fn()`을 가리키며 `FnOnce`라면 한 번 소비할 수 있다고 알려 줍니다.
+
+    ```rust
+    F: FnOnce() + Send + 'static,
+    ```
+
+    **조건은 받는 쪽이 실제로 쓰는 만큼만 요구합니다.** pool은 일 하나를 한 번 실행합니다. `FnOnce`면 충분하고, 그보다 강한 조건은 부르는 쪽이 할 수 있는 일을 줄이기만 합니다. `FnOnce`는 셋 중 가장 많은 closure를 받습니다. `Fn`과 `FnMut`인 closure도 모두 `FnOnce`이기 때문입니다.
+
+    `thread::spawn`도 같은 이유로 `FnOnce`를 요구합니다. 새 API의 조건이 막막할 때 **비슷한 일을 하는 표준 라이브러리 함수의 signature를 보는 것**이 Book이 여기서 쓰는 방법입니다.
+
+    `handle_connection(&stream)`처럼 빌려주기만 했다면 이 closure는 `Fn`이 되어 컴파일됩니다. 그러면 문제가 숨습니다. 나중에 누군가 값을 소비하는 일을 넘기려 할 때 처음 드러납니다.
+  en: |-
+    It does not compile. `E0507` on line 27.
+
+    ```text
+    error[E0507]: cannot move out of `stream`, a captured variable in an `Fn` closure
+    ```
+
+    `Fn` is a promise that it can be called **any number of times.** This closure has to give `stream` to `handle_connection` each time it is called, but there is only one `stream`, and once given it is gone. It cannot be called a second time, so it cannot be an `Fn`.
+
+    | Bound | Meaning | This closure |
+    |---|---|---|
+    | `Fn` | can be called many times, even at the same time | no |
+    | `FnMut` | can be called many times | no |
+    | `FnOnce` | can be called once | yes |
+
+    The error is on line 27, but the place to fix is line 9. In its `help`, rustc too points at the `Fn()` of line 9 and says that an `FnOnce` may consume the value once.
+
+    ```rust
+    F: FnOnce() + Send + 'static,
+    ```
+
+    **A bound asks only for as much as the receiver really uses.** The pool runs one job once. `FnOnce` is enough, and a stronger bound only takes away what callers can do. `FnOnce` accepts the most closures of the three, because every closure that is `Fn` or `FnMut` is `FnOnce` as well.
+
+    `thread::spawn` asks for `FnOnce` for the same reason. When the bounds of a new API are not obvious, **look at the signature of a standard library function that does a similar thing.** That is the way the Book takes here.
+
+    Had the closure only lent it, as in `handle_connection(&stream)`, it would be an `Fn` and compile. Then the problem hides. It shows for the first time when someone later wants to pass in a job that consumes a value.

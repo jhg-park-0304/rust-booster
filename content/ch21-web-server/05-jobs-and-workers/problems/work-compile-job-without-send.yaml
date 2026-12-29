@@ -1,0 +1,92 @@
+id: work-compile-job-without-send
+kind: compile
+title:
+  ko: Send를 적지 않은 Job
+  en: A Job with no Send written
+prompt:
+  ko: |-
+    worker가 하나라서 `Receiver`를 그대로 넘깁니다. `Job`은 `Box<dyn FnOnce()>`입니다. 실제로 보내는 closure는 숫자 `id` 하나만 갖고 있습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    There is one worker, so the `Receiver` is handed over as it is. `Job` is `Box<dyn FnOnce()>`. The closures that are really sent hold nothing but a number, `id`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::sync::mpsc;
+  use std::thread;
+
+  type Job = Box<dyn FnOnce()>;
+
+  fn main() {
+      let (sender, receiver) = mpsc::channel::<Job>();
+
+      let worker = thread::spawn(move || {
+          for job in receiver {
+              job();
+          }
+      });
+
+      for id in 1..=2 {
+          sender.send(Box::new(move || println!("request {id}"))).unwrap();
+      }
+      drop(sender);
+      worker.join().unwrap();
+  }
+expect:
+  compiles: false
+  error: E0277
+  line: 9
+explain:
+  ko: |-
+    컴파일되지 않습니다. 9번 줄에서 `E0277`입니다.
+
+    ```text
+    error[E0277]: `(dyn FnOnce() + 'static)` cannot be sent between threads safely
+    ```
+
+    16번 줄의 closure는 `i32` 하나만 갖고 있으니 thread로 보내도 안전합니다. 그런데 `Box<dyn FnOnce()>`에 담는 순간 **그 사실이 타입에서 지워집니다.** `dyn FnOnce()`가 말하는 것은 "인자 없이 한 번 부를 수 있다"뿐입니다. 안에 `Rc`를 가진 closure도 같은 타입이 될 수 있으므로, 컴파일러는 보내도 된다고 말할 수 없습니다.
+
+    | 타입 | 남아 있는 정보 |
+    |---|---|
+    | closure 자신의 타입 | 전부. `Send`인지는 컴파일러가 field를 보고 안다 |
+    | `Box<dyn FnOnce()>` | 부를 수 있다 |
+    | `Box<dyn FnOnce() + Send>` | 부를 수 있고, 보낼 수 있다 |
+
+    필요한 성질은 `dyn` 옆에 직접 적습니다.
+
+    ```rust
+    type Job = Box<dyn FnOnce() + Send + 'static>;
+    ```
+
+    그러면 검사하는 자리가 옮겨집니다. 9번 줄은 통과하고, 대신 16번 줄에서 `Box`에 담을 때마다 그 closure가 `Send`인지 확인합니다. 보낼 수 없는 것을 넣으려는 **바로 그 줄**에서 에러가 나므로 읽기도 쉽습니다.
+
+    에러가 난 줄이 `Job`의 정의(4번)도, 보내는 곳(16번)도 아닌 9번이라는 점을 기억해 두면 좋습니다. 길을 따라가면 이렇습니다.
+
+    `spawn`은 closure가 `Send`이기를 요구한다 → closure가 `receiver`를 가졌다 → `Receiver<Job>`은 `Job`이 `Send`여야 `Send`이다 → `Job`은 아니다.
+
+    `+ 'static`은 `Box<dyn ...>`를 type alias에 쓸 때 원래 붙는 기본값이라 적지 않아도 같습니다. Book처럼 적어 두면 읽는 사람이 규칙을 떠올리지 않아도 됩니다.
+  en: |-
+    It does not compile. `E0277` on line 9.
+
+    ```text
+    error[E0277]: `(dyn FnOnce() + 'static)` cannot be sent between threads safely
+    ```
+
+    The closure on line 16 holds nothing but an `i32`, so sending it to a thread is safe. But the moment it goes into a `Box<dyn FnOnce()>`, **that fact is erased from the type.** All that `dyn FnOnce()` says is "it can be called once with no arguments". A closure with an `Rc` inside could have the same type, so the compiler cannot say it may be sent.
+
+    | Type | Information that remains |
+    |---|---|
+    | The closure's own type | everything. The compiler knows from its fields whether it is `Send` |
+    | `Box<dyn FnOnce()>` | it can be called |
+    | `Box<dyn FnOnce() + Send>` | it can be called, and it can be sent |
+
+    Whatever property is needed is written next to the `dyn`.
+
+    ```rust
+    type Job = Box<dyn FnOnce() + Send + 'static>;
+    ```
+
+    The place of the check then moves. Line 9 passes, and instead each closure is checked for `Send` on line 16, when it goes into the `Box`. The error comes on **the very line** that tries to put in something that cannot be sent, which is also easier to read.
+
+    It is worth remembering that the error was on line 9, which is neither the definition of `Job` (line 4) nor the place of sending (line 16). The way there is this.
+
+    `spawn` asks for the closure to be `Send` → the closure has `receiver` → `Receiver<Job>` is `Send` only if `Job` is → `Job` is not.
+
+    The `+ 'static` is the default for a `Box<dyn ...>` in a type alias, so leaving it out means the same. Written out as in the Book, it spares the reader from recalling the rule.

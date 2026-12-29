@@ -1,0 +1,88 @@
+id: work-probe-one-receiver
+kind: compile
+title:
+  ko: Receiver 하나를 worker 네 명에게
+  en: One Receiver for four workers
+prompt:
+  ko: |-
+    일을 channel로 보내고, worker 네 명이 그 channel에서 일을 꺼내 가게 하려고 합니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    Jobs are sent down a channel, and four workers are meant to take jobs out of it. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::sync::mpsc::{self, Receiver};
+  use std::thread::{self, JoinHandle};
+
+  type Job = Box<dyn FnOnce() + Send + 'static>;
+
+  fn worker(id: usize, receiver: Receiver<Job>) -> JoinHandle<()> {
+      thread::spawn(move || {
+          for job in receiver {
+              println!("worker {id} got a job");
+              job();
+          }
+      })
+  }
+
+  fn main() {
+      let (sender, receiver) = mpsc::channel::<Job>();
+      let mut workers = Vec::new();
+
+      for id in 0..4 {
+          workers.push(worker(id, receiver));
+      }
+
+      sender.send(Box::new(|| println!("request handled"))).unwrap();
+      drop(sender);
+      for thread in workers {
+          thread.join().unwrap();
+      }
+  }
+expect:
+  compiles: false
+  error: E0382
+  line: 20
+explain:
+  ko: |-
+    컴파일되지 않습니다. 20번 줄에서 `E0382`입니다.
+
+    ```text
+    error[E0382]: use of moved value: `receiver`
+    ```
+
+    `worker`는 `receiver`를 값으로 받습니다. 첫 회전에서 worker 0이 가져가면 두 번째 회전에는 줄 것이 없습니다.
+
+    `Sender`라면 `clone()`으로 풀 수 있습니다. `Receiver`에는 `clone()`이 **없습니다.** `std::sync::mpsc`의 이름이 이미 그렇게 말합니다. multiple producer, **single consumer**입니다.
+
+    | | `Sender<T>` | `Receiver<T>` |
+    |---|---|---|
+    | 여러 개로 늘리기 | `clone()` | 할 수 없다 |
+    | 개수 | 얼마든지 | 하나 |
+
+    여기서 무엇을 원하는지 분명히 해 두면 다음 단계가 보입니다. 일 하나를 네 명에게 **모두** 보내려는 것이 아닙니다. 줄 하나를 네 명이 **나눠서** 꺼내고, 일 하나는 한 명만 하는 것입니다. 그러니 필요한 것은 복사본이 아니라 `Receiver` 하나를 함께 쓰는 방법입니다.
+
+    - 함께 소유한다: `Arc`
+    - 한 번에 한 명만 꺼낸다: `Mutex`
+
+    합치면 `Arc<Mutex<Receiver<Job>>>`입니다.
+  en: |-
+    It does not compile. `E0382` on line 20.
+
+    ```text
+    error[E0382]: use of moved value: `receiver`
+    ```
+
+    `worker` takes `receiver` by value. Once worker 0 has taken it on the first turn, there is nothing to give on the second.
+
+    With a `Sender`, `clone()` would solve it. A `Receiver` has **no** `clone()`. The name `std::sync::mpsc` already says so: multiple producer, **single consumer.**
+
+    | | `Sender<T>` | `Receiver<T>` |
+    |---|---|---|
+    | Making more of it | `clone()` | cannot be done |
+    | How many | any number | one |
+
+    Be clear about what is wanted here, and the next step shows itself. The aim is not to send one job to **all** four. Four workers **share** taking from one queue, and one job is done by one worker only. So what is needed is not copies but a way to use one `Receiver` together.
+
+    - Own it together: `Arc`
+    - Only one takes at a time: `Mutex`
+
+    Put together, that is `Arc<Mutex<Receiver<Job>>>`.

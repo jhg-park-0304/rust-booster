@@ -1,0 +1,97 @@
+id: work-compile-arc-receiver
+kind: compile
+title:
+  ko: Receiver를 Arc로만 나누기
+  en: Sharing the Receiver with an Arc alone
+prompt:
+  ko: |-
+    이번에는 `Receiver`를 `Arc`로 감싸 worker마다 `Arc::clone`을 줍니다. `recv()`는 `&self`만 있으면 부를 수 있습니다. 바꿀 일이 없어 보이므로 `Mutex`는 쓰지 않았습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    This time the `Receiver` is wrapped in an `Arc`, and each worker gets an `Arc::clone`. `recv()` can be called with just a `&self`. Nothing seems to need changing, so there is no `Mutex`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::sync::Arc;
+  use std::sync::mpsc::{self, Receiver};
+  use std::thread::{self, JoinHandle};
+
+  type Job = Box<dyn FnOnce() + Send + 'static>;
+
+  fn worker(id: usize, receiver: Arc<Receiver<Job>>) -> JoinHandle<()> {
+      thread::spawn(move || {
+          while let Ok(job) = receiver.recv() {
+              println!("worker {id} got a job");
+              job();
+          }
+      })
+  }
+
+  fn main() {
+      let (sender, receiver) = mpsc::channel::<Job>();
+      let receiver = Arc::new(receiver);
+
+      let workers: Vec<_> = (0..4).map(|id| worker(id, Arc::clone(&receiver))).collect();
+
+      sender.send(Box::new(|| println!("request handled"))).unwrap();
+      drop(sender);
+      for thread in workers {
+          thread.join().unwrap();
+      }
+  }
+expect:
+  compiles: false
+  error: E0277
+  line: 8
+explain:
+  ko: |-
+    컴파일되지 않습니다. 8번 줄에서 `E0277`입니다.
+
+    ```text
+    error[E0277]: `std::sync::mpsc::Receiver<Box<(dyn FnOnce() + Send + 'static)>>` cannot be shared between threads safely
+    ```
+
+    "sent"가 아니라 **"shared"라고** 말합니다. `Receiver`는 `Send`이지만 `Sync`가 아닙니다.
+
+    | | 뜻 | `Receiver<Job>` |
+    |---|---|---|
+    | `Send` | 다른 thread로 **옮겨도** 된다 | 그렇다 |
+    | `Sync` | 여러 thread가 **`&`로 함께** 써도 된다 | 아니다 |
+
+    `Arc<T>`가 `Send`이려면 `T`가 `Send`이면서 `Sync`여야 합니다. `Arc`를 나눠 가진 thread들은 모두 같은 `T`의 `&`를 갖게 되기 때문입니다.
+
+    `recv(&self)`인데 왜 함께 쓰면 안 될까요? 값을 하나 꺼내는 것은 queue를 **바꾸는** 일입니다. `Receiver`는 "받는 쪽은 하나"라는 약속 위에서 만들어졌고, 그래서 `&self`로도 안에서 상태를 바꿉니다. 두 thread가 동시에 그렇게 하면 그 약속이 깨집니다. **`&self`라고 해서 바뀌는 것이 없다는 뜻은 아닙니다.** 함께 불러도 되는지는 `Sync`가 말해 줍니다. `Cell`과 `RefCell`에서 본 것과 같습니다.
+
+    `Mutex`로 감싸면 됩니다.
+
+    ```rust
+    receiver: Arc<Mutex<Receiver<Job>>>
+    ```
+
+    `Mutex<T>`는 `T`가 `Send`이기만 하면 `Sync`입니다. lock을 쥔 한 thread만 안에 닿을 수 있으므로, `T` 자신이 함께 쓰여도 되는 타입일 필요가 없습니다. `Send`이지만 `Sync`가 아닌 `Receiver`에 꼭 맞습니다.
+
+    실무에서는 처음부터 여러 곳에서 받을 수 있는 channel을 쓰기도 합니다. `crossbeam-channel`의 `Receiver`는 `Clone`이고 `Sync`여서 `Arc`도 `Mutex`도 필요 없습니다.
+  en: |-
+    It does not compile. `E0277` on line 8.
+
+    ```text
+    error[E0277]: `std::sync::mpsc::Receiver<Box<(dyn FnOnce() + Send + 'static)>>` cannot be shared between threads safely
+    ```
+
+    It says **"shared",** not "sent". A `Receiver` is `Send` but not `Sync`.
+
+    | | Meaning | `Receiver<Job>` |
+    |---|---|---|
+    | `Send` | may be **moved** to another thread | yes |
+    | `Sync` | several threads may use it **together through `&`** | no |
+
+    For `Arc<T>` to be `Send`, `T` has to be both `Send` and `Sync`, because threads that share an `Arc` all have a `&` to the same `T`.
+
+    It is `recv(&self)`, so why may it not be used together? Taking a value out **changes** the queue. A `Receiver` is built on the promise that "there is one receiving side", and so it changes its state inside even with a `&self`. If two threads did that at once, the promise would be broken. **That it is `&self` does not mean that nothing changes.** Whether it may be called together is what `Sync` tells. It is the same as seen with `Cell` and `RefCell`.
+
+    Wrapping it in a `Mutex` does it.
+
+    ```rust
+    receiver: Arc<Mutex<Receiver<Job>>>
+    ```
+
+    `Mutex<T>` is `Sync` as long as `T` is `Send`. Only the one thread holding the lock can reach inside, so `T` itself need not be a type that may be used together. It is just right for a `Receiver`, which is `Send` but not `Sync`.
+
+    In practice a channel that can be received from in several places is sometimes used from the start. The `Receiver` of `crossbeam-channel` is `Clone` and `Sync`, so neither the `Arc` nor the `Mutex` is needed.

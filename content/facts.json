@@ -5870,6 +5870,60 @@
         "output": "    Finished `release` profile [optimized] target(s) in 0.00s\n     Running unittests src/lib.rs (target/release/deps/booster-<hash>)\n\nrunning 3 tests\ntest tests::adds_small_quantities ... ok\ntest tests::empty_is_zero ... ok\ntest tests::too_much_panics - should panic ... FAILED\n\nfailures:\n\n---- tests::too_much_panics stdout ----\nnote: test did not panic as expected at src/lib.rs:25:8\n\nfailures:\n    tests::too_much_panics\n\ntest result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`"
       }
     },
+    "resp-cli-missing-error-page": {
+      "hash": "3ba1b9f6d2491d42",
+      "facts": {
+        "kind": "cli",
+        "stdout": "/: HTTP/1.1 200 OK",
+        "stderr": "\nthread 'main' panicked at src/main.rs:10:49:\ncalled `Result::unwrap()` on an `Err` value: Os { code: 2, kind: NotFound, message: \"No such file or directory\" }\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
+        "stderrKind": "panic",
+        "exit": 101
+      }
+    },
+    "resp-compile-match-a-string": {
+      "hash": "623e974f78b91025",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 10,
+        "relatedLines": [
+          {
+            "line": 9,
+            "label": "this expression has type `String`"
+          }
+        ],
+        "rendered": "error[E0308]: mismatched types\n  --> main.rs:10:9\n   |\n 9 |     match request_line {\n   |           ------------ this expression has type `String`\n10 |         \"GET / HTTP/1.1\" => \"HTTP/1.1 200 OK\",\n   |         ^^^^^^^^^^^^^^^^ expected `String`, found `&str`"
+      }
+    },
+    "resp-fix-files-outside-pages": {
+      "hash": "7617b0a685ec11b6",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "$ cargo run -- /../secret.txt\n200 OK: password = hunter2\n(exit code 0)\n\n$ cargo run -- /guide/../../secret.txt /index.html\n200 OK: password = hunter2\n200 OK: <h1>Home</h1>\n(exit code 0)"
+      }
+    },
+    "resp-probe-one-response": {
+      "hash": "0cd147c0776c8b87",
+      "facts": {
+        "kind": "trace",
+        "stdout": "\"HTTP/1.1 200 OK\\r\\nContent-Length: 7\\r\\n\\r\\n안녕!\"\n4 lines"
+      }
+    },
+    "resp-trace-length-in-chars": {
+      "hash": "7b636883baf6d75c",
+      "facts": {
+        "kind": "trace",
+        "stdout": "[tea menu]\n[café men]"
+      }
+    },
+    "resp-trace-whole-line-routing": {
+      "hash": "c9f0a9fe46c575a6",
+      "facts": {
+        "kind": "trace",
+        "stdout": "200 OK hello.html\n404 NOT FOUND 404.html\n404 NOT FOUND 404.html\n404 NOT FOUND 404.html\n200 OK about.html"
+      }
+    },
     "result-compile-bare-value": {
       "hash": "8f93c004bb629e1d",
       "facts": {
@@ -6356,6 +6410,46 @@
         "stdout": "[hello] [big world] 3"
       }
     },
+    "slow-cli-one-request-panics": {
+      "hash": "98e1373af96c99cf",
+      "facts": {
+        "kind": "cli",
+        "stdout": "order 7\norder 9\nserver is up",
+        "stderr": "\nthread '<unnamed>' panicked at src/main.rs:5:63:\ncalled `Result::unwrap()` on an `Err` value: ParseIntError { kind: InvalidDigit }\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
+        "stderrKind": "panic",
+        "exit": 0
+      }
+    },
+    "slow-compile-closure-without-move": {
+      "hash": "25f823559bb9b5f4",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "HTTP/1.1 200 OK"
+      }
+    },
+    "slow-fix-health-check": {
+      "hash": "a48ff547670c75b5",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "$ cargo run\n/report answered\n/health answered\n(exit code 0)"
+      }
+    },
+    "slow-probe-one-at-a-time": {
+      "hash": "d467cd325b9e3d2f",
+      "facts": {
+        "kind": "trace",
+        "stdout": "start /sleep\nend /sleep\nstart /\nend /"
+      }
+    },
+    "slow-trace-most-at-once": {
+      "hash": "9883327488475c2b",
+      "facts": {
+        "kind": "trace",
+        "stdout": "at most 50 at once\nunder one second: true"
+      }
+    },
     "spawn-cli-worker-panics": {
       "hash": "230ddc39b043707b",
       "facts": {
@@ -6484,6 +6578,91 @@
       "facts": {
         "kind": "trace",
         "stdout": "draft\npending 0\npending 1\npending 1\npublished\npublished"
+      }
+    },
+    "stop-cli-join-unwrap-in-drop": {
+      "hash": "e59fd43e449ebfee",
+      "facts": {
+        "kind": "cli",
+        "stdout": "order 7\nmain ends",
+        "stderr": "\nthread '<unnamed>' panicked at src/main.rs:42:61:\ncalled `Result::unwrap()` on an `Err` value: ParseIntError { kind: InvalidDigit }\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\nthread 'main' panicked at src/main.rs:33:27:\ncalled `Result::unwrap()` on an `Err` value: Any { .. }",
+        "stderrKind": "panic",
+        "exit": 101
+      }
+    },
+    "stop-cli-join-with-sender-alive": {
+      "hash": "6388b8d7dda42a85",
+      "facts": {
+        "kind": "cli",
+        "stdout": "request answered\nshutting down",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": null
+      }
+    },
+    "stop-compile-join-in-drop": {
+      "hash": "696eef0e2230f00d",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0507",
+        "primaryLine": 16,
+        "relatedLines": [],
+        "rendered": "error[E0507]: cannot move out of `worker.thread` which is behind a mutable reference\n   --> main.rs:16:13\n    |\n 16 |             worker.thread.join().unwrap();\n    |             ^^^^^^^^^^^^^ ------ `worker.thread` moved due to this method call\n    |             |\n    |             move occurs because `worker.thread` has type `JoinHandle<()>`, which does not implement the `Copy` trait\n    |\nnote: `JoinHandle::<T>::join` takes ownership of the receiver `self`, which moves `worker.thread`\n   --> <rust-src>/library/std/src/thread/join_handle.rs:149:17\n    |\n149 |     pub fn join(self) -> Result<T> {\n    |                 ^^^^"
+      }
+    },
+    "stop-fix-close-the-channel": {
+      "hash": "8f6fe76b597f732c",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0507]: cannot move out of `self.sender` which is behind a mutable reference\n  --> main.rs:30:14\n   |\n30 |         drop(self.sender);\n   |              ^^^^^^^^^^^ move occurs because `self.sender` has type `std::sync::mpsc::Sender<Box<dyn FnOnce() + Send>>`, which does not implement the `Copy` trait\n   |\nhelp: consider cloning the value if the performance cost is acceptable\n   |\n30 |         drop(self.sender.clone());\n   |                         ++++++++"
+      }
+    },
+    "stop-probe-main-ends-first": {
+      "hash": "09be62707de32e27",
+      "facts": {
+        "kind": "trace",
+        "stdout": "request 1 answered\nmain ends"
+      }
+    },
+    "stop-tests-when-to-assert": {
+      "hash": "a32a3210b1dcbfd3",
+      "facts": {
+        "kind": "tests",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::right_after_execute",
+            "outcome": "fail",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::after_dropping_the_pool",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::after_a_block",
+            "outcome": "pass",
+            "ignored": false
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::with_an_underscore",
+            "outcome": "fail",
+            "ignored": false
+          }
+        ],
+        "output": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 4 tests\ntest tests::after_a_block ... ok\ntest tests::after_dropping_the_pool ... ok\ntest tests::right_after_execute ... FAILED\ntest tests::with_an_underscore ... FAILED\n\nfailures:\n\n---- tests::right_after_execute stdout ----\n\nthread 'tests::right_after_execute' panicked at src/lib.rs:67:9:\nassertion `left == right` failed\n  left: 0\n right: 10\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n---- tests::with_an_underscore stdout ----\n\nthread 'tests::with_an_underscore' panicked at src/lib.rs:95:9:\nassertion `left == right` failed\n  left: 0\n right: 10\n\n\nfailures:\n    tests::right_after_execute\n    tests::with_an_underscore\n\ntest result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`"
+      }
+    },
+    "stop-trace-jobs-in-the-queue": {
+      "hash": "751965a509645741",
+      "facts": {
+        "kind": "trace",
+        "stdout": "main ends\nchannel closed\nrequest 1 answered\nrequest 2 answered\nworker stopped\nall workers joined"
       }
     },
     "str-compile-for-string": {
@@ -6894,6 +7073,70 @@
         "stdout": "first 1\nsecond 1\nfirst 2\nsecond 2\nfirst 3\nboth done"
       }
     },
+    "tcp-cli-address-in-use": {
+      "hash": "705b11a79be09ce8",
+      "facts": {
+        "kind": "cli",
+        "stdout": "listening",
+        "stderr": "\nthread 'main' panicked at src/main.rs:4:47:\ncalled `Result::unwrap()` on an `Err` value: Os { code: 48, kind: AddrInUse, message: \"Address already in use\" }\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
+        "stderrKind": "panic",
+        "exit": 101
+      }
+    },
+    "tcp-cli-connect-before-accept": {
+      "hash": "21191a086eb825e2",
+      "facts": {
+        "kind": "cli",
+        "stdout": "client: connected\nclient: sent\nserver: accepted\nserver: GET / HTTP/1.1",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": 0
+      }
+    },
+    "tcp-cli-read-to-the-end": {
+      "hash": "a62c1b7765c6dc9f",
+      "facts": {
+        "kind": "cli",
+        "stdout": "server: reading",
+        "stderr": "",
+        "stderrKind": "none",
+        "exit": null
+      }
+    },
+    "tcp-compile-reader-takes-stream": {
+      "hash": "e7abe6658f85806e",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 9,
+        "relatedLines": [
+          {
+            "line": 5,
+            "label": "value moved here"
+          },
+          {
+            "line": 4,
+            "label": "move occurs because `stream` has type `TcpStream`, which does not implement the `Copy` trait"
+          }
+        ],
+        "rendered": "error[E0382]: borrow of moved value: `stream`\n --> main.rs:9:5\n  |\n4 | fn handle_connection(mut stream: TcpStream) {\n  |                      ---------- move occurs because `stream` has type `TcpStream`, which does not implement the `Copy` trait\n5 |     let reader = BufReader::new(stream);\n  |                                 ------ value moved here\n...\n9 |     stream.write_all(b\"HTTP/1.1 200 OK\\r\\n\\r\\n\").unwrap();\n  |     ^^^^^^ value borrowed here after move"
+      }
+    },
+    "tcp-fix-visitor-who-says-nothing": {
+      "hash": "005d91be9d551353",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "$ cargo run\nserved GET / HTTP/1.1\n\nthread 'main' panicked at src/main.rs:6:63:\ncalled `Option::unwrap()` on a `None` value\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\nthread '<unnamed>' panicked at src/main.rs:17:46:\ncalled `Result::unwrap()` on an `Err` value: Os { code: 54, kind: ConnectionReset, message: \"Connection reset by peer\" }\n(exit code 101)"
+      }
+    },
+    "tcp-probe-request-lines": {
+      "hash": "d369b1b67acaa642",
+      "facts": {
+        "kind": "trace",
+        "stdout": "3 lines\nfirst: POST /notes HTTP/1.1\nlast: \"Content-Length: 9\""
+      }
+    },
     "tdd-compile-borrows-contents": {
       "hash": "54be4947edec8bb0",
       "facts": {
@@ -7168,6 +7411,102 @@
       "facts": {
         "kind": "trace",
         "stdout": "10 2\n1"
+      }
+    },
+    "tpool-compile-fn-bound": {
+      "hash": "a3bbcaa236beca00",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0507",
+        "primaryLine": 27,
+        "relatedLines": [
+          {
+            "line": 24,
+            "label": "captured outer variable"
+          },
+          {
+            "line": 26,
+            "label": "captured by this `Fn` closure"
+          },
+          {
+            "line": 24,
+            "label": "move occurs because `stream` has type `TcpStream`, which does not implement the `Copy` trait"
+          }
+        ],
+        "rendered": "error[E0507]: cannot move out of `stream`, a captured variable in an `Fn` closure\n  --> main.rs:27:31\n   |\n24 |         let stream = stream.unwrap();\n   |             ------   --------------- move occurs because `stream` has type `TcpStream`, which does not implement the `Copy` trait\n   |             |\n   |             captured outer variable\n25 |\n26 |         pool.execute(move || {\n   |                      ------- captured by this `Fn` closure\n27 |             handle_connection(stream);\n   |                               ^^^^^^ `stream` is moved here\n   |\nhelp: `Fn` and `FnMut` closures require captured values to be able to be consumed multiple times, but `FnOnce` closures may consume them only once\n  --> main.rs:9:12\n   |\n 9 |         F: Fn() + Send + 'static,\n   |            ^^^^"
+      }
+    },
+    "tpool-compile-missing-static": {
+      "hash": "5461f7319f0aab98",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0310",
+        "primaryLine": 10,
+        "relatedLines": [],
+        "rendered": "error[E0310]: the parameter type `F` may not live long enough\n  --> main.rs:10:22\n   |\n10 |         let worker = thread::spawn(f);\n   |                      ^^^^^^^^^^^^^^^^\n   |                      |\n   |                      the parameter type `F` must be valid for the static lifetime...\n   |                      ...so that the type `F` will meet its required lifetime bounds\n   |\nhelp: consider adding an explicit lifetime bound\n   |\n 8 |         F: FnOnce() + Send + 'static,\n   |                            +++++++++"
+      }
+    },
+    "tpool-fix-build-returns-errors": {
+      "hash": "a98958fcdd8a09dc",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s\n     Running unittests src/lib.rs (target/debug/deps/booster-<hash>)\n\nrunning 3 tests\ntest tests::builds_the_size_asked_for ... ok\ntest tests::too_many_is_an_error ... FAILED\ntest tests::zero_is_an_error ... FAILED\n\nfailures:\n\n---- tests::too_many_is_an_error stdout ----\n\nthread 'tests::too_many_is_an_error' panicked at src/lib.rs:18:9:\nassertion failed: size <= LIMIT\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n---- tests::zero_is_an_error stdout ----\n\nthread 'tests::zero_is_an_error' panicked at src/lib.rs:17:9:\nassertion failed: size > 0\n\n\nfailures:\n    tests::too_many_is_an_error\n    tests::zero_is_an_error\n\ntest result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`",
+        "tests": [
+          {
+            "file": "src/lib.rs",
+            "name": "tests::builds_the_size_asked_for"
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::too_many_is_an_error"
+          },
+          {
+            "file": "src/lib.rs",
+            "name": "tests::zero_is_an_error"
+          }
+        ]
+      }
+    },
+    "tpool-panic-pool-of-zero": {
+      "hash": "bc23aa6ffdaa30db",
+      "facts": {
+        "kind": "panic",
+        "cases": {
+          "four": {
+            "panics": false,
+            "stdout": "4 threads for 3 sites"
+          },
+          "per-site": {
+            "panics": true,
+            "stdout": "",
+            "message": "a pool needs at least one thread"
+          },
+          "minus-two": {
+            "panics": false,
+            "stdout": "4 threads for 3 sites"
+          },
+          "zero-text": {
+            "panics": true,
+            "stdout": "",
+            "message": "a pool needs at least one thread"
+          }
+        }
+      }
+    },
+    "tpool-probe-three-jobs": {
+      "hash": "124ec70128a46a63",
+      "facts": {
+        "kind": "trace",
+        "stdout": "4 workers, 3 jobs"
+      }
+    },
+    "tpool-trace-workers-without-work": {
+      "hash": "6c8588ff313a4e3e",
+      "facts": {
+        "kind": "trace",
+        "stdout": "worker 0 finished: true\nworker 1 finished: true\nworker 2 finished: true"
       }
     },
     "trait-compile-extra-method": {
@@ -8016,6 +8355,109 @@
       "facts": {
         "kind": "trace",
         "stdout": "Some(\"data\")\n1 1\n2\nSome(\"data\")\nNone"
+      }
+    },
+    "weblab-compare-reading-a-request": {
+      "hash": "e205006a1fd49344",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "weblab-compare-shutdown": {
+      "hash": "110ab6c1244ab48e",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "weblab-design-full-queue": {
+      "hash": "10d7b71dca8b066c",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "weblab-design-many-idle-connections": {
+      "hash": "abd0e475bac177fc",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "weblab-review-file-server": {
+      "hash": "1c641bea1a01d08e",
+      "facts": {
+        "kind": "review"
+      }
+    },
+    "work-cli-workers-run-out": {
+      "hash": "a09b58c018123917",
+      "facts": {
+        "kind": "cli",
+        "stdout": "order 7\norder 8",
+        "stderr": "\nthread '<unnamed>' panicked at src/main.rs:38:45:\ncalled `Result::unwrap()` on an `Err` value: ParseIntError { kind: InvalidDigit }\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\nthread '<unnamed>' panicked at src/main.rs:38:45:\ncalled `Result::unwrap()` on an `Err` value: ParseIntError { kind: InvalidDigit }\n\nthread 'main' panicked at src/main.rs:29:39:\ncalled `Result::unwrap()` on an `Err` value: SendError { .. }",
+        "stderrKind": "panic",
+        "exit": 101
+      }
+    },
+    "work-compile-arc-receiver": {
+      "hash": "a2f13044ef16fa0e",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 8,
+        "relatedLines": [],
+        "rendered": "error[E0277]: `std::sync::mpsc::Receiver<Box<(dyn FnOnce() + Send + 'static)>>` cannot be shared between threads safely\n   --> main.rs:8:19\n    |\n  8 |       thread::spawn(move || {\n    |  _____-------------_^\n    | |     |\n    | |     required by a bound introduced by this call\n  9 | |         while let Ok(job) = receiver.recv() {\n 10 | |             println!(\"worker {id} got a job\");\n 11 | |             job();\n 12 | |         }\n 13 | |     })\n    | |_____^ `std::sync::mpsc::Receiver<Box<(dyn FnOnce() + Send + 'static)>>` cannot be shared between threads safely\n    |\n    = help: the trait `Sync` is not implemented for `std::sync::mpsc::Receiver<Box<(dyn FnOnce() + Send + 'static)>>`\n    = note: required for `Arc<std::sync::mpsc::Receiver<Box<(dyn FnOnce() + Send + 'static)>>>` to implement `Send`\nnote: required because it's used within this closure\n   --> main.rs:8:19\n    |\n  8 |     thread::spawn(move || {\n    |                   ^^^^^^^\nnote: required by a bound in `spawn`\n   --> <rust-src>/library/std/src/thread/functions.rs:128:8\n    |\n125 | pub fn spawn<F, T>(f: F) -> JoinHandle<T>\n    |        ----- required by a bound in this function\n...\n128 |     F: Send + 'static,\n    |        ^^^^ required by this bound in `spawn`"
+      }
+    },
+    "work-compile-job-without-send": {
+      "hash": "b095111e6e61c8da",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0277",
+        "primaryLine": 9,
+        "relatedLines": [],
+        "rendered": "error[E0277]: `(dyn FnOnce() + 'static)` cannot be sent between threads safely\n   --> main.rs:9:32\n    |\n  9 |       let worker = thread::spawn(move || {\n    |  __________________-------------_^\n    | |                  |\n    | |                  required by a bound introduced by this call\n 10 | |         for job in receiver {\n 11 | |             job();\n 12 | |         }\n 13 | |     });\n    | |_____^ `(dyn FnOnce() + 'static)` cannot be sent between threads safely\n    |\n    = help: the trait `Send` is not implemented for `(dyn FnOnce() + 'static)`\n    = note: required for `std::ptr::Unique<(dyn FnOnce() + 'static)>` to implement `Send`\nnote: required because it appears within the type `Box<(dyn FnOnce() + 'static)>`\n   --> <rust-src>/library/alloc/src/boxed.rs:234:12\n    |\n234 | pub struct Box<\n    |            ^^^\n    = note: required for `std::sync::mpsc::Receiver<Box<(dyn FnOnce() + 'static)>>` to implement `Send`\nnote: required because it's used within this closure\n   --> main.rs:9:32\n    |\n  9 |     let worker = thread::spawn(move || {\n    |                                ^^^^^^^\nnote: required by a bound in `spawn`\n   --> <rust-src>/library/std/src/thread/functions.rs:128:8\n    |\n125 | pub fn spawn<F, T>(f: F) -> JoinHandle<T>\n    |        ----- required by a bound in this function\n...\n128 |     F: Send + 'static,\n    |        ^^^^ required by this bound in `spawn`\nhelp: use parentheses to call this trait object\n    |\n 13 |     }());\n    |      ++"
+      }
+    },
+    "work-fix-survive-a-panic": {
+      "hash": "e9447028ff9bb146",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "$ cargo run\norder 7\norder 8\n\nthread '<unnamed>' panicked at src/main.rs:38:45:\ncalled `Result::unwrap()` on an `Err` value: ParseIntError { kind: InvalidDigit }\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\nthread '<unnamed>' panicked at src/main.rs:38:45:\ncalled `Result::unwrap()` on an `Err` value: ParseIntError { kind: InvalidDigit }\n\nthread 'main' panicked at src/main.rs:29:39:\ncalled `Result::unwrap()` on an `Err` value: SendError { .. }\n(exit code 101)"
+      }
+    },
+    "work-probe-one-receiver": {
+      "hash": "91d00b7ab6ff6a58",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 20,
+        "relatedLines": [
+          {
+            "line": 19,
+            "label": "inside of this loop"
+          },
+          {
+            "line": 16,
+            "label": "move occurs because `receiver` has type `std::sync::mpsc::Receiver<Box<dyn FnOnce() + Send>>`, which does not implement the `Copy` trait"
+          }
+        ],
+        "rendered": "error[E0382]: use of moved value: `receiver`\n  --> main.rs:20:33\n   |\n16 |     let (sender, receiver) = mpsc::channel::<Job>();\n   |                  -------- move occurs because `receiver` has type `std::sync::mpsc::Receiver<Box<dyn FnOnce() + Send>>`, which does not implement the `Copy` trait\n...\n19 |     for id in 0..4 {\n   |     -------------- inside of this loop\n20 |         workers.push(worker(id, receiver));\n   |                                 ^^^^^^^^ value moved here, in previous iteration of loop\n   |\nnote: consider changing this parameter type in function `worker` to borrow instead if owning the value isn't necessary\n  --> main.rs:6:32\n   |\n 6 | fn worker(id: usize, receiver: Receiver<Job>) -> JoinHandle<()> {\n   |    ------ in this function     ^^^^^^^^^^^^^ this parameter takes ownership of the value"
+      }
+    },
+    "work-trace-two-worker-loops": {
+      "hash": "337697a0b899e192",
+      "facts": {
+        "kind": "trace",
+        "stdout": "a: 1\nb: 3"
+      }
+    },
+    "work-trace-who-takes-the-next": {
+      "hash": "57c157cbb02dd1bc",
+      "facts": {
+        "kind": "trace",
+        "stdout": "/a done\n/b done\n/video done\n/c done"
       }
     },
     "ws-cli-relative-path": {

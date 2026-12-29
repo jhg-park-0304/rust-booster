@@ -1,0 +1,96 @@
+id: slow-compile-closure-without-move
+kind: compile
+title:
+  ko: move 없이 thread로 넘긴 연결
+  en: A connection given to a thread without move
+prompt:
+  ko: |-
+    연결마다 thread를 하나씩 만듭니다. 16번 줄의 closure는 바깥의 `stream`을 쓰는데 `move`가 없습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    One thread is made per connection. The closure on line 16 uses `stream` from outside, and there is no `move`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::io::{Read, Write};
+  use std::net::{TcpListener, TcpStream};
+  use std::thread;
+
+  fn handle_connection(mut stream: TcpStream) {
+      stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").unwrap();
+  }
+
+  fn main() {
+      let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+      let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+
+      for stream in listener.incoming().take(1) {
+          let stream = stream.unwrap();
+
+          thread::spawn(|| {
+              handle_connection(stream);
+          });
+      }
+
+      let mut response = String::new();
+      client.read_to_string(&mut response).unwrap();
+      println!("{}", response.trim());
+  }
+expect:
+  compiles: true
+  stdout: |
+    HTTP/1.1 200 OK
+explain:
+  ko: |-
+    컴파일됩니다. **capture하는 방식은 `move`가 있는지가 아니라, 본문이 그 값을 어떻게 쓰는지로 먼저 정해집니다**(13장).
+
+    | 본문이 하는 일 | `move`가 없을 때의 capture |
+    |---|---|
+    | 읽기만 한다 | `&` |
+    | 바꾼다 | `&mut` |
+    | **값으로 넘긴다** | 소유권을 가져간다 |
+
+    `handle_connection(mut stream: TcpStream)`은 값으로 받습니다. 그래서 17번 줄이 `stream`을 넘기려면 closure가 `stream`을 갖고 있어야 하고, 컴파일러는 `move` 없이도 소유권을 옮깁니다. closure 안에 빌린 것이 없으므로 `spawn`의 `'static` 조건도 만족합니다. Book의 코드도 이 자리에 `move`를 쓰지 않습니다.
+
+    `handle_connection`이 `&TcpStream`을 받도록 바뀌면 이 코드는 깨집니다.
+
+    ```rust
+    fn handle_connection(mut stream: &TcpStream) { /* ... */ }
+
+    thread::spawn(|| {
+        handle_connection(&stream);     // 이제 빌리기만 한다
+    });
+    ```
+
+    ```text
+    error[E0373]: closure may outlive the current function, but it borrows `stream`, which is owned by the current function
+    ```
+
+    한 함수의 signature를 바꿨는데 에러는 그것을 부르는 closure에서 납니다. `thread::spawn`에 주는 closure에 `move`를 습관처럼 붙이는 이유입니다. "이 thread가 가져간다"는 뜻이 본문과 상관없이 첫 줄에 보입니다. 붙이지 않았다고 해서 결함은 아닙니다. 컴파일러가 확인해 주는 부분입니다.
+
+    `for` loop 안에서 매번 새 thread에 넘겨도 되는 것은, 14번 줄이 회전마다 새 `stream`을 만들기 때문입니다. loop **밖의** 값을 넘기려 했다면 두 번째 회전에서 이미 옮겨진 값이 됩니다.
+  en: |-
+    It compiles. **How a value is captured is decided first by how the body uses it, not by whether there is a `move`** (chapter 13).
+
+    | What the body does | Capture when there is no `move` |
+    |---|---|
+    | only reads it | `&` |
+    | changes it | `&mut` |
+    | **passes it by value** | takes ownership |
+
+    `handle_connection(mut stream: TcpStream)` takes it by value. So for line 17 to pass `stream`, the closure has to have `stream`, and the compiler moves the ownership even without `move`. Nothing inside the closure is borrowed, so the `'static` condition of `spawn` is met as well. The Book's code has no `move` in this place either.
+
+    If `handle_connection` changes to take a `&TcpStream`, this code breaks.
+
+    ```rust
+    fn handle_connection(mut stream: &TcpStream) { /* ... */ }
+
+    thread::spawn(|| {
+        handle_connection(&stream);     // now it only borrows
+    });
+    ```
+
+    ```text
+    error[E0373]: closure may outlive the current function, but it borrows `stream`, which is owned by the current function
+    ```
+
+    The signature of one function was changed, and the error comes up in the closure that calls it. This is the reason for the habit of putting `move` on closures given to `thread::spawn`. "This thread takes it" is then visible on the first line, whatever the body does. Not having it is no defect. It is a part the compiler checks for you.
+
+    Handing one to a new thread on every turn of the `for` loop is fine because line 14 makes a new `stream` on each turn. A value from **outside** the loop would already have been moved by the second turn.

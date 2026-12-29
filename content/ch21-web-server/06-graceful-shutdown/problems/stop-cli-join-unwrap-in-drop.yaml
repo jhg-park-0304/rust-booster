@@ -1,0 +1,145 @@
+id: stop-cli-join-unwrap-in-drop
+kind: cli
+title:
+  ko: 이미 panic한 worker를 join하기
+  en: Joining a worker that has panicked
+prompt:
+  ko: |-
+    `Drop`은 channel을 닫고 `worker.join().unwrap()`으로 기다립니다. 이번에는 두 번째 일이 `"x"`를 숫자로 바꾸려 합니다. 인자 없이 실행했을 때의 결과를 예측하세요.
+  en: |-
+    `Drop` closes the channel and waits with `worker.join().unwrap()`. This time the second job tries to turn `"x"` into a number. Predict the results of running it with no arguments.
+code: |
+  use std::sync::mpsc;
+  use std::thread::{self, JoinHandle};
+  use std::time::Duration;
+
+  type Job = Box<dyn FnOnce() + Send + 'static>;
+
+  struct ThreadPool {
+      workers: Vec<JoinHandle<()>>,
+      sender: Option<mpsc::Sender<Job>>,
+  }
+
+  impl ThreadPool {
+      /// A pool of one worker.
+      fn new() -> ThreadPool {
+          let (sender, receiver) = mpsc::channel::<Job>();
+          let worker = thread::spawn(move || {
+              for job in receiver {
+                  job();
+              }
+          });
+          ThreadPool { workers: vec![worker], sender: Some(sender) }
+      }
+
+      fn execute(&self, f: impl FnOnce() + Send + 'static) {
+          self.sender.as_ref().unwrap().send(Box::new(f)).unwrap();
+      }
+  }
+
+  impl Drop for ThreadPool {
+      fn drop(&mut self) {
+          drop(self.sender.take());
+          for worker in self.workers.drain(..) {
+              worker.join().unwrap();
+          }
+          println!("all workers joined");
+      }
+  }
+
+  fn main() {
+      let pool = ThreadPool::new();
+      pool.execute(|| println!("order {}", "7".parse::<u32>().unwrap()));
+      pool.execute(|| println!("order {}", "x".parse::<u32>().unwrap()));
+      thread::sleep(Duration::from_millis(200));
+      println!("main ends");
+      drop(pool);
+      println!("goodbye");
+  }
+run:
+  args: []
+expect:
+  stdout: |
+    order 7
+    main ends
+  stderr: panic
+  exit: 101
+explain:
+  ko: |-
+    | 남기는 것 | 값 |
+    |---|---|
+    | stdout | `order 7`, `main ends` |
+    | stderr | worker의 panic과 `main`의 panic |
+    | exit code | 101 |
+
+    1. 두 번째 일이 42번 줄에서 panic해 worker의 thread가 끝난다. `main`은 아직 모른다
+    2. `main ends`가 출력된다
+    3. 45번 줄의 `drop(pool)`이 `Drop::drop`을 부르고, 33번 줄의 `join()`이 `Err`를 돌려준다
+    4. 그 `Err`에 `unwrap()`을 하므로 `main`도 panic한다. `all workers joined`와 `goodbye`는 나오지 않는다
+
+    `join()`의 `Err`는 "그 thread가 panic으로 끝났다"는 뜻입니다. `unwrap()`은 그 실패를 지금 있는 thread로 **옮겨 옵니다.** 평범한 함수에서는 좋은 선택입니다. 조용히 넘어가지 않으니까요. 하지만 `Drop` 안에서는 두 가지가 걸립니다.
+
+    | 문제 | 내용 |
+    |---|---|
+    | 남은 정리를 건너뛴다 | worker가 넷이고 첫 번째가 실패했다면 나머지 셋은 기다리지 않는다. 그들이 하던 일은 버려진다 |
+    | 이미 panic 중일 수 있다 | `main`이 다른 이유로 panic해서 `pool`이 drop되는 중이라면 **panic 중의 panic**이 되고, 프로그램이 바로 abort된다 |
+
+    둘째 경우의 메시지는 이렇게 끝납니다.
+
+    ```text
+    panic in a destructor during cleanup
+    thread caused non-unwinding panic. aborting.
+    ```
+
+    처음의 원인을 찾는 데 방해가 되고, 다른 값들의 `Drop`도 실행되지 않습니다. Book도 이 코드에 대해 예제로는 괜찮지만 실무 코드에는 권하지 않는다고 적습니다.
+
+    `Drop`에서는 실패를 기록하고 계속 갑니다.
+
+    ```rust
+    for worker in self.workers.drain(..) {
+        if worker.join().is_err() {
+            eprintln!("a worker had panicked");
+        }
+    }
+    ```
+
+    **`Drop`은 실패를 돌려줄 방법이 없는 자리입니다.** signature에 돌려주는 타입이 없습니다. 실패를 부르는 쪽이 알아야 한다면 `fn shutdown(self) -> Result<(), _>`처럼 직접 부르는 method를 두고, `Drop`은 그것을 부르지 않았을 때의 안전망으로 남깁니다. `BufWriter`의 `flush()`도 같은 구조입니다.
+  en: |-
+    | What it leaves | Value |
+    |---|---|
+    | stdout | `order 7`, `main ends` |
+    | stderr | the panic of the worker and the panic of `main` |
+    | exit code | 101 |
+
+    1. The second job panics on line 42 and the worker's thread ends. `main` does not know yet
+    2. `main ends` is printed
+    3. `drop(pool)` on line 45 calls `Drop::drop`, and the `join()` on line 33 returns an `Err`
+    4. That `Err` is `unwrap()`ed, so `main` panics too. `all workers joined` and `goodbye` do not come out
+
+    An `Err` from `join()` means "that thread ended in a panic". `unwrap()` **carries** that failure over to the thread we are in. In an ordinary function that is a good choice, since it does not pass over it in silence. But inside a `Drop` two things get in the way.
+
+    | Problem | What it is |
+    |---|---|
+    | It skips the rest of the cleaning up | With four workers of which the first failed, the other three are not waited for. What they were doing is thrown away |
+    | It may be panicking already | If `main` has panicked for another reason and `pool` is being dropped because of it, this is **a panic during a panic,** and the program aborts at once |
+
+    The message of the second case ends like this.
+
+    ```text
+    panic in a destructor during cleanup
+    thread caused non-unwinding panic. aborting.
+    ```
+
+    It gets in the way of finding the first cause, and the `Drop` of other values does not run either. The Book, too, notes about this code that it is fine for an example but not recommended for production.
+
+    In a `Drop`, record the failure and go on.
+
+    ```rust
+    for worker in self.workers.drain(..) {
+        if worker.join().is_err() {
+            eprintln!("a worker had panicked");
+        }
+    }
+    ```
+
+    **`Drop` is a place with no way to return a failure.** There is no return type in its signature. If the caller needs to know of the failure, provide a method to be called directly, such as `fn shutdown(self) -> Result<(), _>`, and keep `Drop` as the safety net for when it was not called. The `flush()` of `BufWriter` has the same structure.

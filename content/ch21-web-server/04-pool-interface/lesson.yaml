@@ -1,0 +1,15 @@
+id: ch21-pool-interface
+title:
+  ko: ThreadPool의 signature 정하기
+  en: Deciding the signatures of ThreadPool
+book:
+  section: "21.2"
+  url: https://doc.rust-lang.org/book/ch21-02-multithreaded.html#creating-a-finite-number-of-threads
+probes:
+  - tpool-probe-three-jobs
+problems:
+  - tpool-compile-fn-bound
+  - tpool-compile-missing-static
+  - tpool-panic-pool-of-zero
+  - tpool-fix-build-returns-errors
+  - tpool-trace-workers-without-work

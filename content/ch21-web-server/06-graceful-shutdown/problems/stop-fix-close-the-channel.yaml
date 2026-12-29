@@ -1,0 +1,193 @@
+id: stop-fix-close-the-channel
+kind: fix
+title:
+  ko: 기다리기 전에 channel 닫기
+  en: Closing the channel before waiting
+prompt:
+  ko: |-
+    worker를 기다리기 전에 `Sender`를 먼저 없애려고 `drop(self.sender)`를 썼습니다. 의도는 맞지만 컴파일되지 않습니다. 아래 출력이 나오고 정상 종료하게 고치세요.
+
+    rustc가 제안하는 고침을 그대로 따라도 되는지 생각해 보세요.
+  en: |-
+    To get rid of the `Sender` before waiting for the worker, `drop(self.sender)` was written. The intent is right, but it does not compile. Fix it so that the output below comes out and the program ends normally.
+
+    Think about whether it is all right to follow the fix rustc suggests.
+code: |
+  use std::sync::mpsc;
+  use std::thread::{self, JoinHandle};
+
+  type Job = Box<dyn FnOnce() + Send + 'static>;
+
+  struct ThreadPool {
+      workers: Vec<JoinHandle<()>>,
+      sender: mpsc::Sender<Job>,
+  }
+
+  impl ThreadPool {
+      fn new() -> ThreadPool {
+          let (sender, receiver) = mpsc::channel::<Job>();
+          let worker = thread::spawn(move || {
+              for job in receiver {
+                  job();
+              }
+              println!("worker stopped");
+          });
+          ThreadPool { workers: vec![worker], sender }
+      }
+
+      fn execute(&self, f: impl FnOnce() + Send + 'static) {
+          self.sender.send(Box::new(f)).unwrap();
+      }
+  }
+
+  impl Drop for ThreadPool {
+      fn drop(&mut self) {
+          drop(self.sender);
+          for worker in self.workers.drain(..) {
+              worker.join().unwrap();
+          }
+          println!("all workers joined");
+      }
+  }
+
+  fn main() {
+      let pool = ThreadPool::new();
+      pool.execute(|| println!("request 1 answered"));
+      pool.execute(|| println!("request 2 answered"));
+  }
+starter:
+  error: E0507
+expect:
+  stdout: |
+    request 1 answered
+    request 2 answered
+    worker stopped
+    all workers joined
+solution: |
+  use std::sync::mpsc;
+  use std::thread::{self, JoinHandle};
+
+  type Job = Box<dyn FnOnce() + Send + 'static>;
+
+  struct ThreadPool {
+      workers: Vec<JoinHandle<()>>,
+      sender: Option<mpsc::Sender<Job>>,
+  }
+
+  impl ThreadPool {
+      fn new() -> ThreadPool {
+          let (sender, receiver) = mpsc::channel::<Job>();
+          let worker = thread::spawn(move || {
+              for job in receiver {
+                  job();
+              }
+              println!("worker stopped");
+          });
+          ThreadPool { workers: vec![worker], sender: Some(sender) }
+      }
+
+      fn execute(&self, f: impl FnOnce() + Send + 'static) {
+          self.sender.as_ref().unwrap().send(Box::new(f)).unwrap();
+      }
+  }
+
+  impl Drop for ThreadPool {
+      fn drop(&mut self) {
+          drop(self.sender.take());
+          for worker in self.workers.drain(..) {
+              worker.join().unwrap();
+          }
+          println!("all workers joined");
+      }
+  }
+
+  fn main() {
+      let pool = ThreadPool::new();
+      pool.execute(|| println!("request 1 answered"));
+      pool.execute(|| println!("request 2 answered"));
+  }
+require:
+  - pattern: 'impl Drop for ThreadPool'
+    message:
+      ko: "정리는 `Drop`에서 합니다."
+      en: "The cleaning up is done in `Drop`."
+  - pattern: '\.join\(\)'
+    message:
+      ko: "worker를 기다리는 `join`은 남겨 두세요."
+      en: "Keep the `join` that waits for the worker."
+forbid:
+  - pattern: 'process::exit|mem::forget'
+    message:
+      ko: "프로그램을 억지로 끝내지 말고, channel을 닫으세요."
+      en: "Do not force the program to end. Close the channel."
+explain:
+  ko: |-
+    세 곳이 바뀝니다.
+
+    ```rust
+    sender: Option<mpsc::Sender<Job>>,                          // field
+
+    ThreadPool { workers: vec![worker], sender: Some(sender) }  // new
+
+    self.sender.as_ref().unwrap().send(Box::new(f)).unwrap();   // execute
+    ```
+
+    ```rust
+    drop(self.sender.take());                                   // drop의 첫 줄
+    ```
+
+    `drop(&mut self)`에서는 field를 빼낸 채로 둘 수 없습니다. `Option::take()`는 값을 꺼내고 그 자리에 `None`을 남기므로 구멍이 생기지 않습니다. `workers`에는 `drain(..)`이 있어서 `Option`이 필요 없었지만, `Sender`에는 "비어 있는 상태"가 없어서 `Option`으로 만들어 줍니다.
+
+    **rustc의 제안을 따르면 어떻게 될까요?** 에러에는 이런 `help`가 붙습니다.
+
+    ```rust
+    drop(self.sender.clone());
+    ```
+
+    컴파일됩니다. 그리고 **프로그램이 끝나지 않습니다.** 방금 만든 복사본을 drop했을 뿐, 원래의 `Sender`는 그대로 살아 있어서 channel이 닫히지 않습니다. 컴파일러의 제안은 **타입을 맞추는** 제안이고, 이 줄이 무엇을 하려던 것인지는 모릅니다. "consider cloning the value if the performance cost is acceptable"이라는 문구는 비용만 말하지만, 여기서는 뜻이 달라집니다.
+
+    다른 방법도 있습니다.
+
+    | 방법 | 평가 |
+    |---|---|
+    | `Option` + `take()` | 가장 흔하다. `execute`에 `unwrap()`이 하나 생긴다 |
+    | `ManuallyDrop<Sender<Job>>` | `unsafe`가 필요하다. 이 문제에는 과하다 |
+    | `self.sender = mpsc::channel().0` | 된다. 새 `Sender`로 덮어써서 원래 것을 drop한다. `Option`이 필요 없지만 이유를 주석으로 적어야 한다 |
+    | `fn shutdown(self)`를 따로 만든다 | `self`를 소비하므로 빼낼 수 있다. 부르는 것을 잊을 수 있다. `Drop`도 함께 구현하면 field를 옮겨 낼 수 없어(`E0509`) 다시 `Option`이 필요하다 |
+
+    `execute`의 `as_ref().unwrap()`은 정당한 `unwrap()`입니다. `sender`가 `None`이 되는 곳은 `drop`뿐이고, `drop`이 시작된 pool에 `execute`를 부를 방법은 없습니다. 그 이유를 `expect("the sender is only taken in drop")`처럼 적어 두면 읽는 사람이 다시 따져 보지 않아도 됩니다.
+  en: |-
+    Three places change.
+
+    ```rust
+    sender: Option<mpsc::Sender<Job>>,                          // the field
+
+    ThreadPool { workers: vec![worker], sender: Some(sender) }  // new
+
+    self.sender.as_ref().unwrap().send(Box::new(f)).unwrap();   // execute
+    ```
+
+    ```rust
+    drop(self.sender.take());                                   // the first line of drop
+    ```
+
+    In `drop(&mut self)` a field cannot be taken out and left missing. `Option::take()` takes the value and leaves `None` in its place, so there is no hole. `workers` had `drain(..)` and needed no `Option`, but a `Sender` has no "empty state", so it is given one with `Option`.
+
+    **What happens if you follow rustc's suggestion?** The error comes with this `help`.
+
+    ```rust
+    drop(self.sender.clone());
+    ```
+
+    It compiles. And **the program never ends.** All it dropped was the copy just made; the original `Sender` is still alive, so the channel does not close. The compiler's suggestion is one that **makes the types fit,** and it does not know what the line was meant to do. The wording "consider cloning the value if the performance cost is acceptable" speaks only of cost, but here the meaning changes.
+
+    There are other ways.
+
+    | Way | Assessment |
+    |---|---|
+    | `Option` + `take()` | The most common. It brings one `unwrap()` into `execute` |
+    | `ManuallyDrop<Sender<Job>>` | Needs `unsafe`. Too much for this problem |
+    | `self.sender = mpsc::channel().0` | Works. It drops the original by overwriting it with a new `Sender`. No `Option` is needed, but the reason has to be written in a comment |
+    | Make a separate `fn shutdown(self)` | It consumes `self`, so fields can be taken out. Calling it can be forgotten. If `Drop` is implemented as well, the fields cannot be moved out (`E0509`), and an `Option` is needed again |
+
+    The `as_ref().unwrap()` in `execute` is a justified `unwrap()`. The only place where `sender` becomes `None` is `drop`, and there is no way to call `execute` on a pool whose `drop` has started. Write that reason down, as in `expect("the sender is only taken in drop")`, and the reader need not work it out again.

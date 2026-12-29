@@ -1,0 +1,100 @@
+id: slow-probe-one-at-a-time
+kind: trace
+title:
+  ko: 느린 요청 다음에 온 빠른 요청
+  en: A quick request that comes after a slow one
+prompt:
+  ko: |-
+    `/sleep`을 처리하는 데는 300ms가 걸립니다. 그 처리가 시작되고 약 100ms 뒤에 다른 방문자가 `/`를 요청합니다. server의 thread는 `main` 하나입니다. server가 출력하는 네 줄의 순서를 예측하세요.
+  en: |-
+    Handling `/sleep` takes 300 ms. About 100 ms after that has started, another visitor requests `/`. The server has a single thread, `main`. Predict the order of the four lines the server prints.
+code: |
+  use std::io::{BufRead, BufReader, Read, Write};
+  use std::net::{SocketAddr, TcpListener, TcpStream};
+  use std::thread;
+  use std::time::Duration;
+
+  fn handle_connection(mut stream: TcpStream) {
+      let request_line = BufReader::new(&stream).lines().next().unwrap().unwrap();
+      let path = request_line.split(' ').nth(1).unwrap();
+
+      println!("start {path}");
+      if path == "/sleep" {
+          thread::sleep(Duration::from_millis(300));
+      }
+      println!("end {path}");
+      stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").unwrap();
+  }
+
+  fn visit(address: SocketAddr, path: &str) {
+      let mut stream = TcpStream::connect(address).unwrap();
+      write!(stream, "GET {path} HTTP/1.1\r\n\r\n").unwrap();
+      let mut response = String::new();
+      stream.read_to_string(&mut response).unwrap();
+  }
+
+  fn main() {
+      let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+      let address = listener.local_addr().unwrap();
+
+      let slow = thread::spawn(move || visit(address, "/sleep"));
+      let quick = thread::spawn(move || {
+          thread::sleep(Duration::from_millis(100)); // comes in while /sleep is being handled
+          visit(address, "/");
+      });
+
+      for stream in listener.incoming().take(2) {
+          handle_connection(stream.unwrap());
+      }
+      slow.join().unwrap();
+      quick.join().unwrap();
+  }
+expect:
+  stdout: |
+    start /sleep
+    end /sleep
+    start /
+    end /
+explain:
+  ko: |-
+    35번 줄의 `for` loop는 연결 하나의 `handle_connection`이 **끝나야** 다음 연결을 꺼냅니다.
+
+    | 시각 | server | `/`의 방문자 |
+    |---|---|---|
+    | 0ms | `/sleep`을 받아 `start /sleep` | |
+    | 100ms | 12번 줄에서 자는 중 | 연결하고 요청을 보낸다. 연결은 바로 된다 |
+    | 300ms | `end /sleep`, 응답 | 200ms째 기다리는 중 |
+    | 300ms 직후 | 다음 연결을 꺼내 `start /`, `end /` | 응답을 받는다 |
+
+    `/`를 처리하는 데는 시간이 거의 들지 않는데도 방문자는 200ms를 기다렸습니다. 기다린 이유는 자기 요청이 아니라 **남의 요청**입니다. 연결은 운영체제가 받아 두었으므로 방문자의 눈에는 "연결됐는데 답이 없다"로 보입니다.
+
+    `sleep`은 느린 일의 대역입니다. 실제로는 이런 것들입니다.
+
+    | 느린 일 | thread가 하는 것 |
+    |---|---|
+    | database, 다른 server의 답을 기다린다 | 아무것도 하지 않고 기다린다 |
+    | 이미지 변환, 압축 | CPU를 쓴다 |
+    | 느린 방문자가 요청을 천천히 보낸다 | 기다린다. 상대가 얼마나 오래 걸릴지 정한다 |
+
+    셋째 줄이 특히 나쁩니다. thread가 하나인 server는 연결만 하고 아무것도 보내지 않는 방문자 **한 명**에게 멈춥니다.
+  en: |-
+    The `for` loop on line 35 takes the next connection only when `handle_connection` for one connection **has ended.**
+
+    | Time | Server | The visitor of `/` |
+    |---|---|---|
+    | 0 ms | takes `/sleep`, `start /sleep` | |
+    | 100 ms | asleep on line 12 | connects and sends the request. The connection is made at once |
+    | 300 ms | `end /sleep`, answers | has been waiting for 200 ms |
+    | right after 300 ms | takes the next connection, `start /`, `end /` | receives the answer |
+
+    Handling `/` takes next to no time, and still the visitor waited 200 ms. The reason was not their own request but **someone else's.** The operating system has already taken the connection, so to the visitor it looks like "connected, but no answer".
+
+    `sleep` stands in for slow work. In practice it is things like these.
+
+    | Slow work | What the thread does |
+    |---|---|
+    | Waiting for the answer of a database or another server | nothing but wait |
+    | Converting an image, compressing | uses the CPU |
+    | A slow visitor sends their request slowly | waits. The other side decides how long it takes |
+
+    The third row is especially bad. A server with one thread is brought to a stop by **one** visitor who connects and sends nothing.

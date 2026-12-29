@@ -1,0 +1,95 @@
+id: tcp-cli-connect-before-accept
+kind: cli
+title:
+  ko: 아무도 받지 않았는데 연결하기
+  en: Connecting before anyone accepts
+prompt:
+  ko: |-
+    thread가 하나뿐인 프로그램입니다. 같은 `main`이 먼저 client가 되어 연결하고 요청을 보낸 다음, 그제야 server가 되어 `accept`를 부릅니다. 인자 없이 실행했을 때의 결과를 예측하세요.
+
+    프로그램이 끝나지 않는다고 예측한다면 "끝나지 않는다"를 고르고, stdout과 stderr에는 멈추기 전까지 나오는 내용을 적으세요.
+  en: |-
+    This program has a single thread. The same `main` first acts as a client, connecting and sending a request, and only then acts as the server and calls `accept`. Predict the results of running it with no arguments.
+
+    If you predict that the program never ends, choose "It never ends", and give for stdout and stderr what comes out before it gets stuck.
+notes:
+  ko: |-
+    - port `0`은 "비어 있는 port를 하나 골라 달라"는 뜻입니다. 무엇이 골라졌는지는 `local_addr()`로 봅니다.
+    - `listener.accept()`는 연결 하나를 받아 `(TcpStream, 상대 주소)`를 줍니다. `incoming()`은 이것을 되풀이하는 iterator입니다.
+  en: |-
+    - Port `0` means "pick me a free port". `local_addr()` shows which one was picked.
+    - `listener.accept()` takes one connection and gives `(TcpStream, the peer's address)`. `incoming()` is an iterator that does this over and over.
+code: |
+  use std::io::{BufRead, BufReader, Write};
+  use std::net::{TcpListener, TcpStream};
+
+  fn main() {
+      let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+      let address = listener.local_addr().unwrap();
+
+      let mut client = TcpStream::connect(address).unwrap();
+      println!("client: connected");
+      client.write_all(b"GET / HTTP/1.1\r\n\r\n").unwrap();
+      println!("client: sent");
+
+      let (stream, _) = listener.accept().unwrap();
+      println!("server: accepted");
+      let line = BufReader::new(&stream).lines().next().unwrap().unwrap();
+      println!("server: {line}");
+  }
+run:
+  args: []
+expect:
+  stdout: |
+    client: connected
+    client: sent
+    server: accepted
+    server: GET / HTTP/1.1
+  stderr: none
+  ends: true
+  exit: 0
+explain:
+  ko: |-
+    | 남기는 것 | 값 |
+    |---|---|
+    | stdout | 네 줄 모두 |
+    | stderr | 없음 |
+    | 끝나는가 | 끝난다, exit code 0 |
+
+    `connect`가 `accept`를 기다릴 것 같지만 그렇지 않습니다. **연결을 맺는 것은 운영체제이고, `accept`는 이미 맺어진 연결을 꺼내 오는 일입니다.**
+
+    | 줄 | 운영체제가 하는 일 |
+    |---|---|
+    | 5 `bind` | 이 port로 오는 연결을 받기 시작한다. 받은 연결은 대기열에 쌓는다 |
+    | 8 `connect` | 연결을 맺고 대기열에 넣는다. client에게는 바로 성공이다 |
+    | 10 `write_all` | 보낸 바이트를 받는 쪽 buffer에 쌓아 둔다 |
+    | 13 `accept` | 대기열에서 연결 하나를 꺼낸다. 이미 있으므로 기다리지 않는다 |
+    | 15 `lines().next()` | buffer에 쌓인 바이트에서 한 줄을 읽는다 |
+
+    그래서 server가 바빠서 `accept`를 부르지 못하는 동안에도 브라우저는 "연결됨" 상태로 기다립니다. 거절당하는 것이 아니라 줄을 서는 것입니다. 이 장의 뒤에서 느린 요청 하나가 다른 요청을 막을 때, 막힌 요청이 바로 이 대기열에 있습니다.
+
+    대기열에는 한도가 있습니다. 가득 차면 그때부터 새 연결이 늦어지거나 실패합니다. 한도와 넘쳤을 때의 동작은 운영체제가 정합니다.
+
+    같은 이유로 이 장의 프로그램들은 `bind`를 먼저 하고 client를 시작하기만 하면 됩니다. `accept`가 언제 불리는지는 맞출 필요가 없습니다.
+  en: |-
+    | What it leaves | Value |
+    |---|---|
+    | stdout | all four lines |
+    | stderr | nothing |
+    | Does it end | It ends, exit code 0 |
+
+    It looks as if `connect` would wait for `accept`, but it does not. **The operating system makes the connection, and `accept` fetches one that has already been made.**
+
+    | Line | What the operating system does |
+    |---|---|
+    | 5 `bind` | starts taking connections to this port, and puts them in a queue |
+    | 8 `connect` | makes the connection and puts it in the queue. For the client it succeeds at once |
+    | 10 `write_all` | keeps the bytes sent in a buffer on the receiving side |
+    | 13 `accept` | takes one connection out of the queue. One is there already, so it does not wait |
+    | 15 `lines().next()` | reads one line from the bytes in the buffer |
+
+    So while a server is too busy to call `accept`, a browser waits in the state "connected". It is not turned away; it stands in line. Later in this chapter, when one slow request holds up others, the ones held up are in this very queue.
+
+    The queue has a limit. Once it is full, new connections are delayed or fail. The limit, and what happens beyond it, are up to the operating system.
+
+    For the same reason, the programs of this chapter only need to `bind` first and then start the client. There is no need to match when `accept` is called.

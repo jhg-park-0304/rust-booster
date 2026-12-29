@@ -1,0 +1,145 @@
+id: work-trace-two-worker-loops
+kind: trace
+title:
+  ko: worker의 loop를 쓰는 두 가지 방법
+  en: Two ways to write the worker's loop
+prompt:
+  ko: |-
+    `worker_a`와 `worker_b`는 같은 일을 하려고 씁니다. queue를 잠가 일을 하나 꺼내고, 실행하고, 되풀이합니다. `most_at_once`는 worker 세 명에게 100ms짜리 일 여섯 개를 주고, **동시에 실행 중이던 일의 최댓값**을 돌려줍니다. 이 프로그램은 무엇을 출력할까요?
+  en: |-
+    `worker_a` and `worker_b` are written to do the same thing: lock the queue, take out one job, run it, and repeat. `most_at_once` gives six jobs of 100 ms each to three workers and returns **the largest number of jobs that were running at the same time.** What does this program print?
+notes:
+  ko: |-
+    - 24번 줄의 `worker: fn(Queue)`는 함수 자체를 인자로 받는다는 뜻입니다.
+    - `most_at_once` 안의 `running`은 지금 실행 중인 일의 수, `most`는 그 최댓값입니다.
+  en: |-
+    - `worker: fn(Queue)` on line 24 means that the function itself is taken as an argument.
+    - Inside `most_at_once`, `running` is the number of jobs running now, and `most` is its largest value.
+code: |
+  use std::sync::atomic::{AtomicUsize, Ordering};
+  use std::sync::{Arc, Mutex, mpsc};
+  use std::thread;
+  use std::time::Duration;
+
+  type Job = Box<dyn FnOnce() + Send + 'static>;
+  type Queue = Arc<Mutex<mpsc::Receiver<Job>>>;
+
+  fn worker_a(queue: Queue) {
+      while let Ok(job) = queue.lock().unwrap().recv() {
+          job();
+      }
+  }
+
+  fn worker_b(queue: Queue) {
+      loop {
+          let message = queue.lock().unwrap().recv();
+          let Ok(job) = message else { break };
+          job();
+      }
+  }
+
+  /// Gives 6 jobs to 3 workers and returns how many jobs were running at once, at most.
+  fn most_at_once(worker: fn(Queue)) -> usize {
+      let running = Arc::new(AtomicUsize::new(0));
+      let most = Arc::new(AtomicUsize::new(0));
+      let (sender, receiver) = mpsc::channel::<Job>();
+      let queue = Arc::new(Mutex::new(receiver));
+
+      for _ in 0..6 {
+          let (running, most) = (Arc::clone(&running), Arc::clone(&most));
+          let job = move || {
+              most.fetch_max(running.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+              thread::sleep(Duration::from_millis(100));
+              running.fetch_sub(1, Ordering::SeqCst);
+          };
+          sender.send(Box::new(job)).unwrap();
+      }
+      drop(sender);
+
+      let workers: Vec<_> = (0..3)
+          .map(|_| {
+              let queue = Arc::clone(&queue);
+              thread::spawn(move || worker(queue))
+          })
+          .collect();
+      for thread in workers {
+          thread.join().unwrap();
+      }
+      most.load(Ordering::SeqCst)
+  }
+
+  fn main() {
+      println!("a: {}", most_at_once(worker_a));
+      println!("b: {}", most_at_once(worker_b));
+  }
+expect:
+  stdout: |
+    a: 1
+    b: 3
+explain:
+  ko: |-
+    worker는 둘 다 세 명인데, `worker_a`는 일을 **한 번에 하나만** 합니다. thread pool을 만든 이유가 사라졌습니다. 에러도, 경고도 없고, 일은 모두 맞게 끝납니다.
+
+    차이는 lock의 guard가 언제 사라지는가입니다.
+
+    | | guard가 사는 곳 | `job()`을 부를 때 |
+    |---|---|---|
+    | 10번 줄 `while let Ok(job) = queue.lock().unwrap().recv()` | **loop 본문이 끝날 때까지** | lock을 쥐고 있다 |
+    | 17번 줄 `let message = queue.lock().unwrap().recv();` | 그 `let` 문이 끝날 때까지 | 이미 풀었다 |
+
+    `queue.lock().unwrap()`은 guard를 만들고, 이름을 붙이지 않았으므로 임시값입니다. 임시값은 보통 **그 문장의 끝**에서 drop됩니다. 17번 줄은 `;`에서 문장이 끝납니다. 그런데 `while let`에서는 오른쪽 식의 임시값이 **본문 전체가 끝날 때까지** 삽니다. 본문의 변수가 그 임시값을 빌리고 있을 수도 있기 때문입니다. `job`은 아무것도 빌리지 않지만 규칙은 같습니다.
+
+    그래서 `worker_a`에서는 worker 한 명이 일을 하는 100ms 동안 queue가 잠겨 있고, 나머지 둘은 `lock()`에서 기다립니다.
+
+    `match`도 같습니다.
+
+    ```rust
+    match queue.lock().unwrap().recv() {
+        Ok(job) => job(),          // 여기서도 lock을 쥐고 있다
+        Err(_) => break,
+    }
+    ```
+
+    | 모양 | 일하는 동안 lock |
+    |---|---|
+    | `while let Ok(job) = queue.lock().unwrap().recv() { job(); }` | 쥔다 |
+    | `match queue.lock().unwrap().recv() { Ok(job) => job(), .. }` | 쥔다 |
+    | `let message = queue.lock().unwrap().recv();` 다음에 `match message` | 놓았다 |
+    | `let Ok(job) = queue.lock().unwrap().recv() else { break };` 다음에 `job();` | 놓았다 |
+
+    문제가 하나 더 숨어 있습니다. `worker_a`에서 일이 panic하면 guard를 쥔 채 panic한 것이므로 `Mutex`가 **poison됩니다.** 다른 worker의 `lock().unwrap()`도 모두 panic해서, 요청 하나가 pool 전체를 끝냅니다.
+
+    이 버그가 까다로운 것은 테스트를 통과하기 때문입니다. 결과는 모두 맞고 느리기만 합니다. **"동시에 도는가"는 따로 재 보아야 하는 성질입니다.** 이 프로그램처럼 최댓값을 세거나, 걸린 시간을 봅니다. 리뷰에서는 `while let`, `match`, `for`의 첫 줄에 `lock()`이 있으면 멈춰서 봅니다.
+  en: |-
+    Both have three workers, and `worker_a` does its jobs **only one at a time.** The reason for making a thread pool is gone. There is no error and no warning, and every job finishes correctly.
+
+    The difference is when the guard of the lock goes away.
+
+    | | Where the guard lives | When `job()` is called |
+    |---|---|---|
+    | line 10, `while let Ok(job) = queue.lock().unwrap().recv()` | **until the body of the loop ends** | the lock is held |
+    | line 17, `let message = queue.lock().unwrap().recv();` | until that `let` statement ends | it has been released |
+
+    `queue.lock().unwrap()` makes a guard, and since it is given no name it is a temporary. A temporary is usually dropped **at the end of its statement.** On line 17 the statement ends at the `;`. In a `while let`, though, the temporaries of the expression on the right live **until the whole body has ended,** because a variable in the body might be borrowing from them. `job` borrows nothing, but the rule is the same.
+
+    So in `worker_a` the queue is locked for the 100 ms one worker is working, and the other two wait at `lock()`.
+
+    `match` is the same.
+
+    ```rust
+    match queue.lock().unwrap().recv() {
+        Ok(job) => job(),          // the lock is held here too
+        Err(_) => break,
+    }
+    ```
+
+    | Shape | The lock while working |
+    |---|---|
+    | `while let Ok(job) = queue.lock().unwrap().recv() { job(); }` | held |
+    | `match queue.lock().unwrap().recv() { Ok(job) => job(), .. }` | held |
+    | `let message = queue.lock().unwrap().recv();` and then `match message` | released |
+    | `let Ok(job) = queue.lock().unwrap().recv() else { break };` and then `job();` | released |
+
+    One more problem hides here. If a job panics in `worker_a`, it panics while the guard is held, so the `Mutex` is **poisoned.** The `lock().unwrap()` of every other worker panics as well, and one request ends the whole pool.
+
+    What makes this bug hard is that it passes the tests. All the results are right; it is only slow. **"Does it run at the same time?" is a property that has to be measured on its own,** by counting the largest number as this program does, or by looking at the time taken. In a review, stop and look when there is a `lock()` on the first line of a `while let`, a `match` or a `for`.

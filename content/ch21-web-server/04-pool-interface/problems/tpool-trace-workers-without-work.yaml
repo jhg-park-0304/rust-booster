@@ -1,0 +1,91 @@
+id: tpool-trace-workers-without-work
+kind: trace
+title:
+  ko: 할 일 없이 만든 worker
+  en: Workers made with nothing to do
+prompt:
+  ko: |-
+    pool에 담을 `Worker`를 만들었습니다. 아직 시킬 일이 없어서 thread에는 빈 closure를 줍니다. 만들고 200ms 뒤에 각 thread가 끝났는지 확인합니다. 무엇을 출력할까요?
+  en: |-
+    Here are the `Worker`s to go into the pool. There is no work for them yet, so their threads are given an empty closure. 200 ms after making them, it checks whether each thread has finished. What does it print?
+notes:
+  ko: |-
+    - `is_finished()`는 thread가 자기 closure를 다 실행했는지를 기다리지 않고 알려 줍니다.
+  en: |-
+    - `is_finished()` tells, without waiting, whether the thread has run its closure to the end.
+code: |
+  use std::thread::{self, JoinHandle};
+  use std::time::Duration;
+
+  struct Worker {
+      id: usize,
+      thread: JoinHandle<()>,
+  }
+
+  impl Worker {
+      fn new(id: usize) -> Worker {
+          let thread = thread::spawn(|| {});
+          Worker { id, thread }
+      }
+  }
+
+  fn main() {
+      let workers: Vec<Worker> = (0..3).map(Worker::new).collect();
+      thread::sleep(Duration::from_millis(200));
+
+      for worker in &workers {
+          println!("worker {} finished: {}", worker.id, worker.thread.is_finished());
+      }
+  }
+expect:
+  stdout: |
+    worker 0 finished: true
+    worker 1 finished: true
+    worker 2 finished: true
+explain:
+  ko: |-
+    셋 다 이미 끝났습니다. **thread는 받은 closure가 끝나면 사라집니다.** "만들어 두고 나중에 일을 시키는" 상태는 `thread::spawn`에 없습니다. `JoinHandle`에도 일을 새로 주는 method가 없습니다. 할 수 있는 것은 기다리기(`join`)와 끝났는지 묻기뿐입니다.
+
+    그래서 이 `Worker`들은 겉모습만 pool입니다. `id`도 있고 `JoinHandle`도 있지만, 일을 받을 thread가 없습니다. pool이 하려는 일은 thread를 **다시 쓰는** 것이므로, thread가 살아서 다음 일을 기다리게 만들어야 합니다.
+
+    ```rust
+    let thread = thread::spawn(move || {
+        loop {
+            let job = /* 다음 일이 올 때까지 기다린다 */;
+            job();
+        }
+    });
+    ```
+
+    | 필요한 것 | 어디서 배웠는가 |
+    |---|---|
+    | 끝나지 않는 closure | `loop` |
+    | 일이 올 때까지 기다리기 | channel의 `recv()` (16장) |
+    | 일을 값으로 다루기 | `Box<dyn FnOnce()>` (13장, 18장) |
+
+    `Worker`라는 struct가 `JoinHandle`을 한 번 더 감싸는 이유도 여기에 있습니다. "thread 하나"가 아니라 "일을 받아서 하는 thread 하나"라는 개념에 이름을 준 것입니다.
+
+    한 가지 주의할 점이 있습니다. `is_finished()`가 `true`라는 것은 **끝났다는 것뿐**이고, 잘 끝났는지는 말해 주지 않습니다. panic으로 끝난 thread도 `true`입니다. 그것을 알려면 `join()`이 돌려주는 `Result`를 봐야 합니다.
+  en: |-
+    All three have finished already. **A thread is gone when the closure it was given ends.** `thread::spawn` has no such state as "made now, to be given work later". Nor does `JoinHandle` have a method that gives new work. All that can be done is to wait (`join`) and to ask whether it has finished.
+
+    So these `Worker`s are a pool in looks only. They have an `id` and a `JoinHandle`, but no thread to take work. What a pool is for is using threads **again,** so the thread has to be kept alive, waiting for the next job.
+
+    ```rust
+    let thread = thread::spawn(move || {
+        loop {
+            let job = /* wait until the next job comes */;
+            job();
+        }
+    });
+    ```
+
+    | What is needed | Where it was learned |
+    |---|---|
+    | A closure that does not end | `loop` |
+    | Waiting until work comes | `recv()` of a channel (chapter 16) |
+    | Treating work as a value | `Box<dyn FnOnce()>` (chapters 13 and 18) |
+
+    This is also why there is a struct `Worker` wrapping the `JoinHandle` once more. It gives a name to the notion of not just "a thread" but "a thread that takes work and does it".
+
+    One thing to be careful about. That `is_finished()` is `true` says **only that it has ended,** not whether it ended well. A thread that ended in a panic is `true` as well. To know that, look at the `Result` that `join()` returns.

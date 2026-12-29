@@ -1,0 +1,97 @@
+id: stop-compile-join-in-drop
+kind: compile
+title:
+  ko: drop 안에서 join하기
+  en: Joining inside drop
+prompt:
+  ko: |-
+    pool이 사라질 때 모든 worker를 기다리도록 `Drop`을 구현했습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `Drop` is implemented so that the pool waits for every worker when it goes away. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::thread::{self, JoinHandle};
+
+  struct Worker {
+      id: usize,
+      thread: JoinHandle<()>,
+  }
+
+  struct ThreadPool {
+      workers: Vec<Worker>,
+  }
+
+  impl Drop for ThreadPool {
+      fn drop(&mut self) {
+          for worker in &mut self.workers {
+              println!("shutting down worker {}", worker.id);
+              worker.thread.join().unwrap();
+          }
+      }
+  }
+
+  fn main() {
+      let workers = (0..2)
+          .map(|id| Worker { id, thread: thread::spawn(|| {}) })
+          .collect();
+      let pool = ThreadPool { workers };
+      println!("{} workers", pool.workers.len());
+  }
+expect:
+  compiles: false
+  error: E0507
+  line: 16
+explain:
+  ko: |-
+    컴파일되지 않습니다. 16번 줄에서 `E0507`입니다.
+
+    ```text
+    error[E0507]: cannot move out of `worker.thread` which is behind a mutable reference
+    ```
+
+    두 signature가 부딪칩니다.
+
+    | | signature | 뜻 |
+    |---|---|---|
+    | `Drop::drop` | `fn drop(&mut self)` | pool을 **빌려서** 정리한다 |
+    | `JoinHandle::join` | `fn join(self) -> Result<T>` | handle을 **소비한다**. 두 번 기다릴 수 없게 |
+
+    `&mut worker`를 통해서는 field를 바꿀 수는 있어도 **빼낸 채로 둘 수는 없습니다.** 빼내면 `worker`에 구멍이 생기고, `drop`이 끝난 뒤 컴파일러가 남은 field를 drop할 때 이미 없는 `thread`를 또 정리하게 됩니다.
+
+    그러니 빼낸 자리에 무언가를 남기거나, 담은 곳에서 통째로 꺼냅니다.
+
+    | 방법 | 남는 것 | 평가 |
+    |---|---|---|
+    | `for worker in self.workers.drain(..)` | 빈 `Vec` | Book의 선택. 타입을 바꾸지 않는다 |
+    | `for worker in std::mem::take(&mut self.workers)` | 빈 `Vec` | 같은 뜻이다 |
+    | `thread: Option<JoinHandle<()>>`로 바꾸고 `take()` | `None` | 된다. `thread`를 쓰는 모든 곳이 `Option`을 다루게 된다 |
+
+    `drain(..)`은 `Vec`에서 원소를 **값으로** 꺼내 줍니다. `Vec`은 비어도 멀쩡한 `Vec`이므로 구멍이 생기지 않습니다. 이제 `worker`는 `Worker`이지 `&mut Worker`가 아니어서 `worker.thread.join()`이 됩니다.
+
+    `Option`은 "여기에 없을 수도 있다"는 뜻입니다. pool이 살아 있는 동안 `thread`가 없는 `Worker`는 있을 수 없는데, `drop` 하나 때문에 타입이 그럴 수 있다고 말하게 됩니다. 이미 "비어 있음"을 표현할 수 있는 `Vec`이 바깥에 있다면 그쪽을 쓰는 편이 낫습니다.
+  en: |-
+    It does not compile. `E0507` on line 16.
+
+    ```text
+    error[E0507]: cannot move out of `worker.thread` which is behind a mutable reference
+    ```
+
+    Two signatures collide.
+
+    | | Signature | Meaning |
+    |---|---|---|
+    | `Drop::drop` | `fn drop(&mut self)` | cleans up the pool while **borrowing** it |
+    | `JoinHandle::join` | `fn join(self) -> Result<T>` | **consumes** the handle, so that it cannot be waited for twice |
+
+    Through a `&mut worker` a field can be changed, but it **cannot be taken out and left missing.** Taken out, it would leave a hole in `worker`, and when the compiler drops the remaining fields after `drop` has ended, it would clean up a `thread` that is already gone.
+
+    So either leave something in the place it was taken from, or take the whole thing out of what holds it.
+
+    | Way | What is left | Assessment |
+    |---|---|---|
+    | `for worker in self.workers.drain(..)` | an empty `Vec` | The Book's choice. No type changes |
+    | `for worker in std::mem::take(&mut self.workers)` | an empty `Vec` | Means the same |
+    | Change to `thread: Option<JoinHandle<()>>` and `take()` | `None` | Works. Every place that uses `thread` then has to deal with an `Option` |
+
+    `drain(..)` gives the elements out of the `Vec` **by value.** A `Vec` is a perfectly good `Vec` when empty, so there is no hole. Now `worker` is a `Worker`, not a `&mut Worker`, and `worker.thread.join()` works.
+
+    An `Option` means "it may not be there". While the pool is alive there can be no `Worker` without a `thread`, and yet for the sake of `drop` alone the type would say there can. If there is a `Vec` outside that can already express "empty", using that is better.

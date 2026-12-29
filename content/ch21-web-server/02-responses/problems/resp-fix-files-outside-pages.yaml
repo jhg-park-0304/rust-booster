@@ -1,0 +1,150 @@
+id: resp-fix-files-outside-pages
+kind: fix
+title:
+  ko: pages 폴더 밖의 파일
+  en: Files outside the pages folder
+prompt:
+  ko: |-
+    페이지가 늘어서 `match`에 하나씩 적는 대신, 요청한 경로를 그대로 `pages` 폴더 안의 파일 이름으로 쓰기로 했습니다. network 대신 인자로 경로를 받습니다.
+
+    페이지는 잘 나옵니다. 그런데 `/../secret.txt`를 요청하면 **`pages` 밖에 있는 `secret.txt`의 내용이 나갑니다.** `src/main.rs`를 고쳐서 `pages` 밖의 파일은 404가 되게 하세요. 폴더 안의 폴더(`/guide/setup.html`)는 계속 보여야 합니다.
+  en: |-
+    The number of pages has grown, so instead of listing them one by one in a `match`, the requested path is now used as it is as the name of a file inside the `pages` folder. Paths come in as arguments in place of a network.
+
+    The pages come out fine. But when `/../secret.txt` is requested, **the content of `secret.txt`, which is outside `pages`, goes out.** Fix `src/main.rs` so that files outside `pages` give a 404. Folders inside the folder (`/guide/setup.html`) must still be served.
+notes:
+  ko: |-
+    - 경로의 `..`는 한 단계 위의 폴더를 뜻합니다.
+  en: |-
+    - `..` in a path means the folder one level up.
+files:
+  - path: src/main.rs
+    code: |
+      use std::{env, fs};
+
+      fn respond(path: &str) -> String {
+          match fs::read_to_string(format!("pages{path}")) {
+              Ok(contents) => format!("200 OK: {}", contents.trim()),
+              Err(_) => String::from("404 NOT FOUND"),
+          }
+      }
+
+      fn main() {
+          for path in env::args().skip(1) {
+              println!("{}", respond(&path));
+          }
+      }
+  - path: pages/index.html
+    code: |
+      <h1>Home</h1>
+  - path: pages/guide/setup.html
+    code: |
+      <h1>Setup</h1>
+  - path: secret.txt
+    code: |
+      password = hunter2
+edit: src/main.rs
+starter: {}
+runs:
+  - args: ["/index.html", "/guide/setup.html", "/nope.html"]
+    expect:
+      stdout: |
+        200 OK: <h1>Home</h1>
+        200 OK: <h1>Setup</h1>
+        404 NOT FOUND
+      exit: 0
+  - args: ["/../secret.txt"]
+    expect:
+      stdout: |
+        404 NOT FOUND
+      exit: 0
+  - args: ["/guide/../../secret.txt", "/index.html"]
+    expect:
+      stdout: |
+        404 NOT FOUND
+        200 OK: <h1>Home</h1>
+      exit: 0
+solution: |
+  use std::{env, fs};
+
+  fn respond(path: &str) -> String {
+      if path.split('/').any(|part| part == "..") {
+          return String::from("404 NOT FOUND");
+      }
+      match fs::read_to_string(format!("pages{path}")) {
+          Ok(contents) => format!("200 OK: {}", contents.trim()),
+          Err(_) => String::from("404 NOT FOUND"),
+      }
+  }
+
+  fn main() {
+      for path in env::args().skip(1) {
+          println!("{}", respond(&path));
+      }
+  }
+forbid:
+  - pattern: 'secret'
+    message:
+      ko: "`secret.txt`만 따로 막지 마세요. `pages` 밖의 모든 파일이 막혀야 합니다."
+      en: "Do not special-case `secret.txt`. Every file outside `pages` has to be blocked."
+explain:
+  ko: |-
+    `format!("pages{path}")`는 `pages/../secret.txt`라는 이름을 만들고, 운영체제는 `..`를 "한 단계 위"로 풀어서 `secret.txt`를 엽니다. Rust 코드에는 잘못된 타입도, `unsafe`도 없습니다. **밖에서 온 글자가 파일 이름이 되었다**는 것이 문제의 전부입니다. path traversal이라고 부르는 흔한 취약점입니다.
+
+    경로를 `/`로 나눠서 `..`가 하나라도 있으면 거절합니다.
+
+    ```rust
+    if path.split('/').any(|part| part == "..") {
+        return String::from("404 NOT FOUND");
+    }
+    ```
+
+    흔히 떠올리는 다른 방법들과 비교하면 이렇습니다.
+
+    | 방법 | 평가 |
+    |---|---|
+    | 부분이 `..`인지 본다 | 단순하고 이 문제에 충분하다 |
+    | `path.contains("..")` | 막기는 한다. `/notes..old.html` 같은 정상 이름도 거절한다 |
+    | `path.replace("../", "")` | **뚫린다.** `....//secret.txt`에서 가운데의 `../`가 지워지면 `../secret.txt`가 남는다 |
+    | `path.starts_with("/..")`만 본다 | **뚫린다.** `/guide/../../secret.txt` |
+    | `Path::new(path).components()`에서 `Component::ParentDir`를 찾는다 | 첫 번째와 같은 뜻이고, 운영체제의 경로 규칙을 따른다. Windows의 `\`도 본다 |
+    | `fs::canonicalize`로 진짜 경로를 구해 `pages`의 진짜 경로로 시작하는지 본다 | 가장 강하다. `pages` 안에 밖을 가리키는 symbolic link가 있어도 막는다 |
+    | 허용할 이름을 `match`에 적는다 | 가장 확실하다. 페이지가 적으면 이것이 낫다 |
+
+    위험한 것을 **지우는** 방법은 지우고 난 결과가 다시 위험해질 수 있어서, 검사하고 **거절하는** 방법보다 약합니다.
+
+    브라우저에서 `http://.../../secret.txt`를 쳐 보면 이 버그가 보이지 않을 수 있습니다. 브라우저가 보내기 전에 `..`를 정리하기 때문입니다. 공격하는 쪽은 브라우저를 쓰지 않습니다. `curl --path-as-is`면 충분합니다. **화면에서 재현되지 않는다는 것은 안전하다는 근거가 아닙니다.**
+
+    404를 돌려주는 것도 의도한 선택입니다. `403 FORBIDDEN`은 "있지만 보여 줄 수 없다"로 읽혀서, 그 이름의 파일이 있다는 사실을 알려 줄 수 있습니다.
+
+    리뷰에서 `fs::read`, `File::open`, `Path::join`에 밖에서 온 값이 들어가면 이 질문을 합니다. "이 값이 가리킬 수 있는 가장 먼 곳은 어디인가." `Path::join`도 막아 주지 않습니다. 붙이는 쪽이 `/etc/passwd`처럼 절대 경로면 앞의 `pages`를 버리기까지 합니다.
+  en: |-
+    `format!("pages{path}")` makes the name `pages/../secret.txt`, and the operating system resolves `..` as "one level up" and opens `secret.txt`. The Rust code has no wrong type and no `unsafe`. The whole of the problem is **that text from outside became a file name.** It is a common vulnerability, called path traversal.
+
+    Split the path at `/`, and refuse if any part is `..`.
+
+    ```rust
+    if path.split('/').any(|part| part == "..") {
+        return String::from("404 NOT FOUND");
+    }
+    ```
+
+    It compares with the other ways that often come to mind like this.
+
+    | Way | Assessment |
+    |---|---|
+    | See whether a part is `..` | Simple, and enough for this problem |
+    | `path.contains("..")` | It does block. It also refuses ordinary names such as `/notes..old.html` |
+    | `path.replace("../", "")` | **Can be got around.** In `....//secret.txt`, removing the `../` in the middle leaves `../secret.txt` |
+    | Look only at `path.starts_with("/..")` | **Can be got around.** `/guide/../../secret.txt` |
+    | Look for `Component::ParentDir` in `Path::new(path).components()` | Means the same as the first, and follows the path rules of the operating system. It sees the `\` of Windows too |
+    | Get the real path with `fs::canonicalize` and see whether it starts with the real path of `pages` | The strongest. It blocks even a symbolic link inside `pages` that points outside |
+    | List the allowed names in a `match` | The surest. With few pages, this is better |
+
+    A way that **removes** what is dangerous can leave a result that is dangerous again, so it is weaker than one that checks and **refuses.**
+
+    Type `http://.../../secret.txt` into a browser and this bug may not show, because browsers tidy up `..` before sending. An attacker does not use a browser. `curl --path-as-is` is enough. **That it cannot be reproduced on the screen is no evidence that it is safe.**
+
+    Returning a 404 is a deliberate choice as well. `403 FORBIDDEN` reads as "it is there but cannot be shown", which can give away that a file of that name exists.
+
+    In a review, when a value from outside goes into `fs::read`, `File::open` or `Path::join`, ask "what is the farthest place this value can point to?" `Path::join` does not guard against it either. If the part joined on is an absolute path such as `/etc/passwd`, it even throws away the `pages` in front.

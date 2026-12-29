@@ -1,0 +1,176 @@
+id: weblab-design-many-idle-connections
+kind: design
+title:
+  ko: 대부분 조용한 연결 만 개
+  en: Ten thousand connections, mostly quiet
+prompt:
+  ko: |-
+    채팅 알림 server입니다. 사용자의 앱이 연결을 하나씩 열어 두고 새 알림을 기다립니다. 요구사항은 다음과 같습니다.
+
+    - 동시에 열린 연결이 약 **10,000개**다. 연결 하나는 하루 종일 열려 있다.
+    - 연결은 대부분 조용하다. 알림은 연결 하나에 몇 분에 한 번 온다.
+    - 알림이 오면 1초 안에 전해야 한다.
+    - 알림의 약 1%에는 이미지가 붙어 있고, 보내기 전에 CPU로 약 **300ms** 동안 줄여야 한다. 그동안에도 다른 알림은 1초 안에 나가야 한다.
+    - 컴퓨터의 core는 8개다. 외부 crate를 써도 된다.
+
+    연결을 처리하는 구조로 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    This is a server for chat notifications. Each user's app keeps one connection open and waits for new notifications. The requirements are:
+
+    - About **10,000** connections are open at the same time. One connection stays open all day.
+    - The connections are mostly quiet. On one connection a notification comes once every few minutes.
+    - A notification has to be delivered within 1 second.
+    - About 1% of the notifications have an image, which has to be shrunk before sending, taking about **300 ms** of CPU. Meanwhile other notifications still have to go out within 1 second.
+    - The computer has 8 cores. External crates may be used.
+
+    Pick the right structure for handling the connections, and say why.
+options:
+  - id: A
+    title:
+      ko: "이 장의 `ThreadPool`, worker 8개"
+      en: "This chapter's `ThreadPool`, with 8 workers"
+    code: |
+      let pool = ThreadPool::new(8);
+      for stream in listener.incoming() {
+          let stream = stream?;
+          pool.execute(move || serve_until_closed(stream));
+      }
+  - id: B
+    title:
+      ko: "연결마다 `thread::spawn`"
+      en: "`thread::spawn` for every connection"
+    code: |
+      for stream in listener.incoming() {
+          let stream = stream?;
+          thread::spawn(move || serve_until_closed(stream));
+      }
+  - id: C
+    title:
+      ko: "연결마다 async task, 이미지는 그 task 안에서 줄인다"
+      en: "An async task for every connection, shrinking the image inside the task"
+    code: |
+      loop {
+          let (mut stream, _) = listener.accept().await?;
+          tokio::spawn(async move {
+              while let Some(note) = next_note(&mut stream).await {
+                  let note = shrink(note);              // 300 ms of CPU if there is an image
+                  send(&mut stream, note).await;
+              }
+          });
+      }
+  - id: D
+    title:
+      ko: "연결마다 async task, 이미지는 `spawn_blocking`으로 넘긴다"
+      en: "An async task for every connection, handing the image to `spawn_blocking`"
+    code: |
+      loop {
+          let (mut stream, _) = listener.accept().await?;
+          tokio::spawn(async move {
+              while let Some(note) = next_note(&mut stream).await {
+                  let Ok(note) = task::spawn_blocking(move || shrink(note)).await else { break };
+                  send(&mut stream, note).await;
+              }
+          });
+      }
+best: D
+rubric:
+  - id: waiting-not-computing
+    point:
+      ko: |-
+        연결 10,000개가 하는 일은 거의 전부 **기다리기**다. 기다리는 동안 thread를 붙잡아 두지 않는 구조가 맞다. async task는 `.await`에서 기다릴 때 thread를 놓아주므로, 적은 수의 thread로 10,000개를 기다릴 수 있다. task 하나의 비용은 자기 상태를 담는 작은 메모리다.
+      en: |-
+        Nearly all that the 10,000 connections do is **wait.** A structure that does not hold on to a thread while waiting is right. An async task lets go of the thread while it waits at an `.await`, so a few threads can wait on 10,000. The cost of one task is the small memory that holds its state.
+  - id: a-pool-is-occupied-by-the-first-eight
+    point:
+      ko: |-
+        A는 연결 하나가 worker 하나를 **연결이 끝날 때까지** 차지한다. 연결은 하루 종일 열려 있으므로 처음 온 8명이 pool을 채우고, 나머지 9,992명은 queue에서 하루를 기다린다. 이 장의 pool은 짧게 끝나는 요청을 위한 구조다. worker를 10,000개로 늘리면 B와 같아진다.
+      en: |-
+        In A one connection occupies one worker **until the connection ends.** The connections stay open all day, so the first 8 to come fill the pool and the other 9,992 wait in the queue for a day. This chapter's pool is a structure for requests that end soon. With 10,000 workers it becomes the same as B.
+  - id: cpu-work-blocks-an-async-thread
+    point:
+      ko: |-
+        C는 `shrink`를 task 안에서 부른다. `.await`이 없는 300ms 동안 runtime의 thread 하나를 붙잡고, 그 thread에서 돌 다른 task가 모두 기다린다. thread는 core 수인 8개뿐이라, 이미지 8개가 겹치면 알림 전체가 멈춘다. 그보다 적어도 남은 thread로 모두를 돌려야 한다. 컴파일도 되고 경고도 없다.
+      en: |-
+        C calls `shrink` inside the task. For 300 ms with no `.await` it holds on to one of the runtime's threads, and every other task that would run on it waits. There are only 8 such threads, as many as cores, so 8 images at once stop all the notifications, and with fewer the threads left have to run everyone else. It compiles, with no warnings.
+  - id: d-separates-the-two-kinds-of-work
+    point:
+      ko: |-
+        D는 두 종류의 일을 나눈다. 기다리는 일은 async task가, CPU를 쓰는 일은 `spawn_blocking`의 thread가 한다. 이미지를 줄이는 동안 task는 `.await`에서 thread를 놓아주므로 다른 알림이 계속 나간다. 이 장의 thread pool은 사라진 것이 아니라 **CPU 작업을 맡는 자리**로 옮겨 갔다.
+      en: |-
+        D separates the two kinds of work. Async tasks do the waiting, and the threads of `spawn_blocking` do the CPU work. While an image is being shrunk the task lets go of its thread at the `.await`, so other notifications keep going out. This chapter's thread pool has not gone away; it has moved **to the place that takes the CPU work.**
+  - id: b-pays-for-ten-thousand-threads
+    point:
+      ko: |-
+        B는 동작할 수 있다. 기다리는 thread는 CPU를 쓰지 않는다. 하지만 thread마다 stack과 운영체제의 자원이 들고, 프로세스가 만들 수 있는 thread의 수에는 한도가 있어 10,000개는 설정에 따라 실패한다. `thread::spawn`은 그때 panic한다. 연결이 수백 개라면 가장 단순한 좋은 답이다.
+      en: |-
+        B can work. A thread that waits uses no CPU. But each thread takes a stack and operating system resources, and there is a limit on how many threads a process can make, so 10,000 fails on some settings. `thread::spawn` panics then. With a few hundred connections it is the simplest good answer.
+  - id: spawn-blocking-needs-a-limit
+    core: false
+    point:
+      ko: |-
+        `spawn_blocking`의 thread 수 한도는 기본값이 커서(tokio는 512) core 8개에 CPU 작업이 한꺼번에 몰릴 수 있다. CPU 작업이 많아지면 `Semaphore`로 동시에 도는 수를 core 수에 맞추거나 `rayon`의 pool로 넘긴다. 이 요구사항의 양에서는 급하지 않다.
+      en: |-
+        The limit on the threads of `spawn_blocking` is large by default (512 in tokio), so CPU work can crowd onto the 8 cores all at once. As the CPU work grows, match the number running at once to the number of cores with a `Semaphore`, or hand it to `rayon`'s pool. At the amounts in these requirements it is not urgent.
+explain:
+  ko: |-
+    **D가 맞습니다.**
+
+    이 server에는 성격이 다른 두 가지 일이 있습니다.
+
+    | 일 | 양 | 무엇이 부족해지는가 | 맞는 도구 |
+    |---|---|---|---|
+    | 알림을 기다린다 | 10,000개가 하루 종일 | thread | async task |
+    | 이미지를 줄인다 | 알림의 1%, 300ms씩 | CPU | core 수만큼의 thread |
+
+    양을 어림해 봅니다. 연결마다 3분에 한 번이면 알림은 초당 약 56건이고, 이미지는 초당 약 0.6건입니다. CPU는 거의 놀고 있습니다. 어려운 것은 계산이 아니라 **기다리는 것의 개수**입니다.
+
+    | 선택지 | 10,000개의 연결 | 300ms짜리 이미지 |
+    |---|---|---|
+    | A pool 8개 | **8개만** 된다 | 상관없다. 이미 막혔다 |
+    | B 연결마다 thread | 된다. 비싸고 한도에 걸릴 수 있다 | 문제없다 |
+    | C async | 된다 | **runtime의 thread를 막는다** |
+    | **D async + `spawn_blocking`** | 된다 | 따로 돈다 |
+
+    **C와 D의 차이는 한 줄입니다.** async 코드에서 리뷰할 것은 "`.await` 없이 오래 도는 구간이 있는가"입니다(17장). 컴파일러는 `shrink`가 300ms 걸린다는 것을 모릅니다. 이미지가 가끔씩만 오면 시험에서도 보이지 않고, 이미지 여덟 개가 겹친 순간에 모든 사용자의 알림이 함께 늦어집니다.
+
+    **이 장에서 만든 pool은 무엇이었나.** 요청이 짧게 끝나는 server에서는 충분히 좋은 구조입니다. 동시에 처리하는 수가 정해져 있고, 읽기 쉽고, runtime이 필요 없습니다. 어긋나는 것은 연결 하나가 오래 열려 있을 때입니다. 그때는 "연결 하나 = worker 하나"라는 전제가 깨집니다.
+
+    | 연결의 모양 | 구조 |
+    |---|---|
+    | 짧게 끝난다, 동시에 수십 개 | thread pool |
+    | 오래 열려 있다, 수백 개까지 | 연결마다 thread |
+    | 오래 열려 있다, 수천 개 이상 | async task |
+    | 무엇이든, CPU를 오래 쓰는 단계가 있다 | 그 단계만 따로 thread로 |
+
+    tokio의 runtime 안을 들여다보면 이 장에서 만든 것이 그대로 있습니다. 정해진 수의 worker thread, 일이 서는 queue, 끝낼 때의 순서입니다. 다른 점은 queue에 들어가는 것이 끝까지 도는 closure가 아니라 중간에 멈췄다 이어 갈 수 있는 `Future`라는 것입니다.
+  en: |-
+    **D is right.**
+
+    This server has two kinds of work of different natures.
+
+    | Work | Amount | What runs short | The right tool |
+    |---|---|---|---|
+    | Waiting for notifications | 10,000, all day | threads | async tasks |
+    | Shrinking images | 1% of the notifications, 300 ms each | CPU | as many threads as cores |
+
+    Estimate the amounts. At one every 3 minutes per connection there are about 56 notifications per second, and about 0.6 images per second. The CPU is nearly idle. What is hard is not the computing but **the number of things being waited on.**
+
+    | Option | 10,000 connections | An image of 300 ms |
+    |---|---|---|
+    | A, a pool of 8 | **only 8** work | does not matter. Already blocked |
+    | B, a thread per connection | works. Expensive, and may hit a limit | no problem |
+    | C, async | works | **blocks a thread of the runtime** |
+    | **D, async + `spawn_blocking`** | works | runs separately |
+
+    **C and D differ by one line.** What to review in async code is "is there a stretch that runs long with no `.await`?" (chapter 17). The compiler does not know that `shrink` takes 300 ms. If images come only now and then it does not show in tests either, and the moment eight images fall together, the notifications of all users are late together.
+
+    **What was the pool built in this chapter, then?** For a server whose requests end soon it is a good enough structure. The number handled at once is fixed, it is easy to read, and it needs no runtime. Where it goes wrong is when one connection stays open for long. Then the premise "one connection = one worker" breaks.
+
+    | Shape of the connections | Structure |
+    |---|---|
+    | End soon, tens at once | a thread pool |
+    | Stay open long, up to hundreds | a thread per connection |
+    | Stay open long, thousands or more | async tasks |
+    | Any, with a step that uses the CPU for long | put just that step on separate threads |
+
+    Look inside tokio's runtime and what was built in this chapter is there as it is: a fixed number of worker threads, a queue where work stands, and an order for ending. The difference is that what goes into the queue is not a closure that runs to its end but **a `Future` that can stop in the middle and go on later.**

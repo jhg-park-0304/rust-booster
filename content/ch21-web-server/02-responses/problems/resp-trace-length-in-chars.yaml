@@ -1,0 +1,96 @@
+id: resp-trace-length-in-chars
+kind: trace
+title:
+  ko: 글자 수로 적은 Content-Length
+  en: A Content-Length counted in characters
+prompt:
+  ko: |-
+    이번 `respond`는 길이를 `chars().count()`로 셉니다. `browser_shows`는 브라우저처럼 `Content-Length`가 말한 바이트만큼만 body를 읽어 보여 줍니다. 이 프로그램은 무엇을 출력할까요?
+  en: |-
+    This `respond` counts the length with `chars().count()`. `browser_shows` does what a browser does: it reads only as many bytes of the body as `Content-Length` says, and shows them. What does this program print?
+notes:
+  ko: |-
+    - `é`는 UTF-8에서 2바이트입니다.
+    - `read_exact(&mut buf)`는 `buf`를 꼭 채울 만큼 읽습니다.
+  en: |-
+    - `é` is 2 bytes in UTF-8.
+    - `read_exact(&mut buf)` reads exactly enough to fill `buf`.
+code: |
+  use std::io::{BufRead, BufReader, Read};
+
+  fn respond(contents: &str) -> String {
+      let length = contents.chars().count();
+      format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n{contents}")
+  }
+
+  /// Reads a response the way a browser does: headers up to the empty line,
+  /// then exactly as many bytes as Content-Length says.
+  fn browser_shows(response: &str) -> String {
+      let mut reader = BufReader::new(response.as_bytes());
+      let mut length = 0;
+      loop {
+          let mut line = String::new();
+          reader.read_line(&mut line).unwrap();
+          if line == "\r\n" {
+              break;
+          }
+          if let Some(value) = line.strip_prefix("Content-Length: ") {
+              length = value.trim().parse().unwrap();
+          }
+      }
+      let mut body = vec![0; length];
+      reader.read_exact(&mut body).unwrap();
+      String::from_utf8(body).unwrap()
+  }
+
+  fn main() {
+      println!("[{}]", browser_shows(&respond("tea menu")));
+      println!("[{}]", browser_shows(&respond("café menu")));
+  }
+expect:
+  stdout: |
+    [tea menu]
+    [café men]
+explain:
+  ko: |-
+    `café menu`는 9글자이고 10바이트입니다.
+
+    | contents | `chars().count()` | `len()` | 브라우저가 읽는 것 |
+    |---|---|---|---|
+    | `tea menu` | 8 | 8 | 전부 |
+    | `café menu` | 9 | 10 | 앞의 9바이트. 마지막 `u`가 빠진다 |
+
+    영어로만 된 페이지에서는 두 수가 같아서 **테스트가 통과합니다.** 내용에 한 글자라도 2바이트가 넘는 글자가 들어오는 날, 그 글자 수만큼 끝이 잘립니다. 한글 페이지라면 body의 약 3분의 2가 사라집니다. HTML은 끝이 잘려도 브라우저가 최대한 보여 주므로, 증상은 "페이지 아래쪽이 이상하다"로 나타납니다.
+
+    `contents.len()`으로 바꾸면 끝입니다. 이름만 보면 `len()`이 글자 수 같고 `chars().count()`가 더 정확해 보이지만, `Content-Length`는 바이트를 묻습니다.
+
+    반대로 틀리면 어떻게 될까요?
+
+    | 적은 길이 | 받는 쪽에서 일어나는 일 |
+    |---|---|
+    | 실제보다 짧다 | 끝이 잘린다. 연결을 재사용한다면 남은 바이트가 다음 응답의 시작으로 읽힌다 |
+    | 실제보다 길다 | 오지 않을 바이트를 기다린다. 연결이 닫히면 "응답이 덜 왔다"는 에러가 된다 |
+    | 적지 않는다 | HTTP/1.1에서는 연결이 닫힐 때까지를 body로 본다. 중간에 끊긴 것과 다 온 것을 구분할 수 없다 |
+
+    리뷰에서 길이를 다루는 코드를 보면 **"무엇의 개수인가"를** 확인합니다. 바이트, `char`, 화면에 보이는 글자는 서로 다른 수입니다.
+  en: |-
+    `café menu` is 9 characters and 10 bytes.
+
+    | contents | `chars().count()` | `len()` | What the browser reads |
+    |---|---|---|---|
+    | `tea menu` | 8 | 8 | all of it |
+    | `café menu` | 9 | 10 | the first 9 bytes. The final `u` is missing |
+
+    On a page of plain English the two numbers are the same, so **the tests pass.** The day a character of 2 bytes or more comes into the content, the end is cut off by that much. For a page in Korean, about two thirds of the body disappears. A browser shows as much as it can of HTML whose end is cut off, so the symptom appears as "the bottom of the page looks odd".
+
+    Change it to `contents.len()` and it is done. From the names alone, `len()` sounds like the number of characters and `chars().count()` looks more exact, but `Content-Length` asks about bytes.
+
+    What happens when it is wrong the other way?
+
+    | Length written | What happens on the receiving side |
+    |---|---|
+    | shorter than the real one | The end is cut off. If the connection is reused, the bytes left over are read as the start of the next response |
+    | longer than the real one | It waits for bytes that will not come. When the connection closes, that becomes the error "the response is incomplete" |
+    | not written | In HTTP/1.1 the body is taken to run until the connection closes. A broken connection cannot be told from a finished one |
+
+    On seeing code that deals with a length in a review, check **"a count of what?"** Bytes, `char`s and the letters seen on the screen are three different numbers.

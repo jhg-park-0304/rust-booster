@@ -1,0 +1,93 @@
+id: slow-trace-most-at-once
+kind: trace
+title:
+  ko: 한꺼번에 온 요청 50개
+  en: Fifty requests at once
+prompt:
+  ko: |-
+    요청 50개가 거의 동시에 오고, 요청마다 thread를 하나씩 만듭니다. 요청 하나는 database를 200ms 기다립니다. `MOST`는 동시에 처리 중이던 요청 수의 최댓값입니다. 이 프로그램은 무엇을 출력할까요?
+  en: |-
+    Fifty requests come at almost the same time, and one thread is made per request. A request waits 200 ms for a database. `MOST` is the largest number of requests that were being handled at the same time. What does this program print?
+notes:
+  ko: |-
+    - `fetch_add(1, ..)`은 1을 더하고 **더하기 전의** 값을 돌려줍니다. `fetch_max(n, ..)`은 지금 값과 `n` 중 큰 쪽을 남깁니다.
+    - `SeqCst`는 가장 엄격한 `Ordering`입니다. 여기서는 그대로 두고 읽으면 됩니다.
+  en: |-
+    - `fetch_add(1, ..)` adds 1 and returns the value **from before** the addition. `fetch_max(n, ..)` keeps the larger of the current value and `n`.
+    - `SeqCst` is the strictest `Ordering`. Here you can read past it.
+code: |
+  use std::sync::atomic::{AtomicUsize, Ordering};
+  use std::thread;
+  use std::time::{Duration, Instant};
+
+  static RUNNING: AtomicUsize = AtomicUsize::new(0);
+  static MOST: AtomicUsize = AtomicUsize::new(0);
+
+  fn handle_request() {
+      let now = RUNNING.fetch_add(1, Ordering::SeqCst) + 1;
+      MOST.fetch_max(now, Ordering::SeqCst);
+      thread::sleep(Duration::from_millis(200)); // waits for a database
+      RUNNING.fetch_sub(1, Ordering::SeqCst);
+  }
+
+  fn main() {
+      let start = Instant::now();
+      let mut handles = Vec::new();
+
+      for _ in 0..50 {
+          handles.push(thread::spawn(handle_request));
+      }
+      for handle in handles {
+          handle.join().unwrap();
+      }
+
+      println!("at most {} at once", MOST.load(Ordering::SeqCst));
+      println!("under one second: {}", start.elapsed() < Duration::from_secs(1));
+  }
+expect:
+  stdout: |
+    at most 50 at once
+    under one second: true
+explain:
+  ko: |-
+    thread 50개를 만드는 데는 몇 ms면 충분하고, 요청 하나는 200ms 동안 살아 있습니다. 첫 요청이 끝나기 전에 50개가 모두 시작되므로 최댓값은 50입니다. 전체 시간도 200ms를 조금 넘을 뿐입니다. 차례로 처리했다면 10초가 걸렸을 일입니다.
+
+    좋은 결과처럼 보입니다. 그런데 첫 줄을 다시 읽어 보면 **동시에 도는 thread의 수를 우리가 정한 적이 없습니다.** 방문자가 정했습니다.
+
+    | 한꺼번에 온 요청 | 만들어지는 thread |
+    |---|---|
+    | 50 | 50 |
+    | 10,000 | 10,000. 또는 도중에 실패 |
+
+    thread 하나는 값이 있습니다. Rust가 만드는 thread는 기본으로 stack에 2MiB의 주소 공간을 잡고, 운영체제에는 프로세스가 가질 수 있는 thread 수의 한도가 있습니다. 한도에 닿으면 `thread::spawn`은 `Err`가 아니라 **panic**합니다. 이 코드의 구조라면 `main`이 panic하고 server가 끝납니다. 요청을 많이 보내는 것만으로 server를 끝낼 수 있다는 뜻이고, 이런 공격을 DoS라고 부릅니다.
+
+    그리고 요청이 기다리는 상대, 여기서는 database에게도 50개의 질문이 한꺼번에 갑니다. server가 버텨도 뒤에 있는 것이 먼저 무너질 수 있습니다.
+
+    | 구조 | 동시에 도는 수를 정하는 쪽 | 넘치면 |
+    |---|---|---|
+    | 하나씩 | 우리 (1) | 줄을 선다. 느린 것 하나가 모두를 막는다 |
+    | 요청마다 thread | **방문자** | 자원이 바닥난다 |
+    | thread pool | 우리 (N) | 줄을 선다. N개까지는 느려도 된다 |
+
+    thread pool은 앞의 두 구조 사이의 타협입니다. "느린 요청 N-1개까지는 견디고, 그 이상은 기다리게 한다"를 숫자 하나로 정합니다.
+  en: |-
+    Making 50 threads takes a few ms, and one request lives for 200 ms. All 50 have started before the first ends, so the largest number is 50. The total time, too, is only a little over 200 ms. Handled one after another it would have taken 10 seconds.
+
+    It looks like a good result. But read the first line again: **we never decided how many threads run at once.** The visitors did.
+
+    | Requests at once | Threads made |
+    |---|---|
+    | 50 | 50 |
+    | 10,000 | 10,000, or a failure on the way |
+
+    A thread has a price. A thread made by Rust takes 2 MiB of address space for its stack by default, and the operating system limits how many threads a process can have. At the limit, `thread::spawn` does not return an `Err`; it **panics.** With the structure of this code, `main` panics and the server ends. It means that sending many requests is enough to end the server. Such an attack is called DoS.
+
+    And 50 questions go at once to what the requests wait for, here the database. Even if the server holds, what stands behind it may give way first.
+
+    | Structure | Who decides how many run at once | On overflow |
+    |---|---|---|
+    | One at a time | we do (1) | they queue up. One slow request holds up all |
+    | A thread per request | **the visitors** | resources run out |
+    | A thread pool | we do (N) | they queue up. Up to N may be slow |
+
+    A thread pool is a compromise between the first two. It settles, with one number, that "up to N-1 slow requests are borne, and beyond that they wait".

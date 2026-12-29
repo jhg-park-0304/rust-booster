@@ -1,0 +1,88 @@
+id: slow-cli-one-request-panics
+kind: cli
+title:
+  ko: thread 하나가 panic한 server
+  en: A server with one panicking thread
+prompt:
+  ko: |-
+    요청마다 thread를 하나씩 만드는 server를 흉내 낸 프로그램입니다. 요청은 100ms 간격으로 오고, 두 번째 요청의 경로에는 숫자가 없습니다. 인자 없이 실행했을 때의 결과를 예측하세요.
+  en: |-
+    This program imitates a server that makes one thread per request. The requests come 100 ms apart, and the path of the second has no number in it. Predict the results of running it with no arguments.
+code: |
+  use std::thread;
+  use std::time::Duration;
+
+  fn handle_request(path: &str) {
+      let id: u32 = path.trim_start_matches("/orders/").parse().unwrap();
+      println!("order {id}");
+  }
+
+  fn main() {
+      for path in ["/orders/7", "/orders/new", "/orders/9"] {
+          thread::spawn(move || handle_request(path));
+          thread::sleep(Duration::from_millis(100)); // the next request comes a little later
+      }
+      println!("server is up");
+  }
+run:
+  args: []
+expect:
+  stdout: |
+    order 7
+    order 9
+    server is up
+  stderr: panic
+  exit: 0
+explain:
+  ko: |-
+    | 남기는 것 | 값 |
+    |---|---|
+    | stdout | `order 7`, `order 9`, `server is up` |
+    | stderr | 두 번째 thread의 panic 메시지 |
+    | exit code | **0** |
+
+    5번 줄의 `unwrap()`은 `"new"`를 숫자로 바꾸지 못해 panic합니다. 하지만 panic은 **그 thread만** 끝냅니다. `main`은 handle을 `join`하지 않으므로 그 사실을 받지도 않고, 다음 요청을 계속 받습니다. 프로그램은 정상으로 끝난 것으로 기록됩니다.
+
+    같은 `unwrap()`이 thread가 하나인 server에 있었다면 결과가 다릅니다.
+
+    | 구조 | 요청 하나가 panic하면 |
+    |---|---|
+    | `main`이 직접 처리한다 | server가 끝난다 |
+    | 요청마다 새 thread | 그 요청만 실패한다. 방문자는 응답 없이 끊긴 연결을 본다 |
+    | 정해진 수의 thread로 이루어진 pool | **그 thread가 사라진다.** 이 장의 뒤에서 본다 |
+
+    요청마다 thread를 만드는 구조는 느린 요청뿐 아니라 panic도 서로 떼어 놓습니다. 좋은 성질이지만, 여기에 기대는 것과는 구분해야 합니다.
+
+    | 볼 것 | 왜 |
+    |---|---|
+    | 방문자는 무엇을 받았는가 | 아무것도 받지 못했다. `400 BAD REQUEST`가 맞는 답이다 |
+    | 누가 이 실패를 아는가 | stderr를 읽는 사람뿐이다. exit code도 0이다 |
+    | 고칠 곳은 어디인가 | 5번 줄. 밖에서 온 값에 `unwrap()`을 하지 않는다 |
+
+    `parse()`가 실패하면 "요청이 잘못됐다"는 응답을 만드는 것이 이 함수의 일이고, panic이 thread 안에 머무는 것은 우리가 놓친 버그에 대한 안전망입니다.
+  en: |-
+    | What it leaves | Value |
+    |---|---|
+    | stdout | `order 7`, `order 9`, `server is up` |
+    | stderr | the panic message of the second thread |
+    | exit code | **0** |
+
+    The `unwrap()` on line 5 panics because `"new"` cannot be turned into a number. But a panic ends **only that thread.** `main` does not `join` the handles, so it is not even told, and it goes on taking requests. The program is recorded as having ended normally.
+
+    With the same `unwrap()` in a server with one thread, the result is different.
+
+    | Structure | When one request panics |
+    |---|---|
+    | `main` handles them itself | the server ends |
+    | A new thread per request | only that request fails. The visitor sees a connection cut with no answer |
+    | A pool made of a fixed number of threads | **that thread is gone.** It comes later in this chapter |
+
+    Making a thread per request keeps not only slow requests but panics apart from each other. It is a good property, but having it is different from leaning on it.
+
+    | What to look at | Why |
+    |---|---|
+    | What did the visitor receive? | Nothing. The right answer is `400 BAD REQUEST` |
+    | Who knows of this failure? | Only someone who reads stderr. Even the exit code is 0 |
+    | Where is the fix? | Line 5. Do not `unwrap()` a value from outside |
+
+    Building the answer "the request is wrong" when `parse()` fails is this function's job, and a panic staying inside its thread is the safety net for the bugs we missed.

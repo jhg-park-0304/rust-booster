@@ -1,0 +1,16 @@
+id: ch21
+number: 21
+title:
+  ko: "마지막 프로젝트: 멀티스레드 웹 server"
+  en: "Final Project: Building a Multithreaded Web Server"
+summary:
+  ko: 표준 라이브러리만으로 웹 server를 만들며 이 책의 도구를 한자리에 모은다. 요청을 읽는 줄이 무엇을 기다리는지, 느린 요청 하나가 누구를 막는지, thread pool의 signature와 `Arc<Mutex<Receiver<Job>>>`이 왜 그 모양인지, lock이 어디까지 살아 있는지, 끝낼 때 무엇을 먼저 닫아야 하는지를 예측하고, 요청 하나의 실패가 어디까지 번지는지 판단한다.
+  en: Build a web server with the standard library alone, bringing the tools of the whole book together. Predict what each line that reads a request waits for, whom one slow request holds up, why the signatures of the thread pool and `Arc<Mutex<Receiver<Job>>>` have the shape they do, how long the lock lives, and what has to be closed first on shutdown, and judge how far the failure of one request spreads.
+lessons:
+  - 01-tcp-and-requests
+  - 02-responses
+  - 03-slow-requests
+  - 04-pool-interface
+  - 05-jobs-and-workers
+  - 06-graceful-shutdown
+  - 07-review-lab

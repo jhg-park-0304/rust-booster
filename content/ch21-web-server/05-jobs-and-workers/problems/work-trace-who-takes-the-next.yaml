@@ -1,0 +1,104 @@
+id: work-trace-who-takes-the-next
+kind: trace
+title:
+  ko: worker 두 명과 일 네 개
+  en: Two workers, four jobs
+prompt:
+  ko: |-
+    worker 두 명이 queue 하나에서 일을 꺼냅니다. 일은 `/video`(500ms), `/a`, `/b`, `/c`(각 200ms)의 순서로 들어 있습니다. 끝나는 순서대로 출력되는 네 줄을 예측하세요.
+  en: |-
+    Two workers take jobs from one queue. The jobs are in it in the order `/video` (500 ms), `/a`, `/b`, `/c` (200 ms each). Predict the four lines, which are printed in the order the jobs finish.
+code: |
+  use std::sync::{Arc, Mutex, mpsc};
+  use std::thread;
+  use std::time::Duration;
+
+  type Job = Box<dyn FnOnce() + Send + 'static>;
+
+  fn main() {
+      let (sender, receiver) = mpsc::channel::<Job>();
+      let receiver = Arc::new(Mutex::new(receiver));
+
+      for (path, millis) in [("/video", 500), ("/a", 200), ("/b", 200), ("/c", 200)] {
+          let job = move || {
+              thread::sleep(Duration::from_millis(millis));
+              println!("{path} done");
+          };
+          sender.send(Box::new(job)).unwrap();
+      }
+      drop(sender);
+
+      let mut workers = Vec::new();
+      for _ in 0..2 {
+          let receiver = Arc::clone(&receiver);
+          workers.push(thread::spawn(move || {
+              loop {
+                  let message = receiver.lock().unwrap().recv();
+                  let Ok(job) = message else { break };
+                  job();
+              }
+          }));
+      }
+      for worker in workers {
+          worker.join().unwrap();
+      }
+  }
+expect:
+  stdout: |
+    /a done
+    /b done
+    /video done
+    /c done
+explain:
+  ko: |-
+    일은 넣은 순서대로 **시작**되고, 먼저 비는 worker가 다음 일을 가져갑니다.
+
+    | 시각 | 한 worker | 다른 worker |
+    |---|---|---|
+    | 0ms | `/video` 시작 | `/a` 시작 |
+    | 200ms | | `/a done`, `/b` 시작 |
+    | 400ms | | `/b done`, `/c` 시작 |
+    | 500ms | `/video done`, 남은 일이 없다 | |
+    | 600ms | | `/c done` |
+
+    어느 thread가 `/video`를 맡는지는 실행마다 다를 수 있지만, 끝나는 순서는 바뀌지 않습니다.
+
+    worker마다 일을 미리 나눠 주는 방식과 비교해 봅니다. 번갈아 나눠 주면 한 명이 `/video`와 `/b`를, 다른 한 명이 `/a`와 `/c`를 맡습니다. 그러면 `/b`는 700ms에 끝납니다. 다른 worker가 400ms부터 놀고 있는데도 그렇습니다.
+
+    | | 줄 하나를 함께 쓴다 | 미리 나눠 준다 |
+    |---|---|---|
+    | 느린 일 하나가 막는 것 | worker 한 명 | 그 worker에게 배정된 모든 일 |
+    | 필요한 것 | `Arc<Mutex<Receiver<Job>>>` | worker마다 channel 하나. 공유가 없다 |
+    | 전체 시간 | 600ms | 700ms |
+
+    `Arc<Mutex<Receiver<Job>>>`이 복잡해 보여도 이것이 사 오는 것은 분명합니다. **노는 worker가 있는 한 기다리는 일이 없습니다.**
+
+    `/video` 같은 일이 둘이면 이 pool도 가득 찹니다. 그때부터 `/a`, `/b`, `/c`는 모두 기다립니다. pool은 느린 일을 없애 주는 것이 아니라 몇 개까지 견딜지를 정해 줄 뿐입니다.
+
+    끝나는 순서가 넣은 순서와 다르다는 것도 기억해 둡니다. 결과를 넣은 순서대로 모아야 한다면 일마다 번호를 함께 보내야 합니다.
+  en: |-
+    Jobs are **started** in the order they were put in, and whichever worker is free first takes the next.
+
+    | Time | One worker | The other worker |
+    |---|---|---|
+    | 0 ms | starts `/video` | starts `/a` |
+    | 200 ms | | `/a done`, starts `/b` |
+    | 400 ms | | `/b done`, starts `/c` |
+    | 500 ms | `/video done`, no job is left | |
+    | 600 ms | | `/c done` |
+
+    Which thread gets `/video` may differ from run to run, but the order of finishing does not change.
+
+    Compare it with dealing the jobs out to the workers in advance. Dealt in turn, one gets `/video` and `/b`, the other `/a` and `/c`. Then `/b` finishes at 700 ms, even though the other worker is idle from 400 ms on.
+
+    | | Sharing one queue | Dealing out in advance |
+    |---|---|---|
+    | What one slow job holds up | one worker | every job dealt to that worker |
+    | What is needed | `Arc<Mutex<Receiver<Job>>>` | one channel per worker. Nothing is shared |
+    | Total time | 600 ms | 700 ms |
+
+    `Arc<Mutex<Receiver<Job>>>` may look complicated, but what it buys is clear. **As long as some worker is idle, no job waits.**
+
+    With two jobs like `/video` this pool is full as well. From then on `/a`, `/b` and `/c` all wait. A pool does not make slow jobs go away; it only settles how many can be borne.
+
+    Remember too that the order of finishing differs from the order of putting in. If results have to be collected in the order the jobs went in, send a number along with each job.

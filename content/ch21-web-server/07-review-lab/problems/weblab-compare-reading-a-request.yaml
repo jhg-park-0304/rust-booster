@@ -1,0 +1,176 @@
+id: weblab-compare-reading-a-request
+kind: compare
+title:
+  ko: 요청을 읽는 세 가지 방법
+  en: Three ways to read a request
+prompt:
+  ko: |-
+    `read_request`는 stream에서 HTTP 요청의 첫 줄과 header를 읽어 줄의 목록으로 돌려줍니다. 요구사항은 다음과 같습니다.
+
+    - 운영에서 `stream`은 `TcpStream`입니다. 요청은 **여러 조각으로 나뉘어** 도착할 수 있습니다.
+    - 브라우저는 요청을 보낸 뒤 **연결을 열어 둔 채** 답을 기다립니다.
+    - cookie가 긴 요청은 header가 수 KB가 됩니다.
+    - 요청은 GET뿐이고 body가 없습니다.
+
+    세 구현은 메모리에 있는 요청으로 시험한 아래 `main`에서 같은 결과를 출력합니다. 이 요구사항에 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    `read_request` reads the first line and the headers of an HTTP request from a stream and returns them as a list of lines. The requirements are:
+
+    - In production `stream` is a `TcpStream`. A request can arrive **split into several pieces.**
+    - After sending the request, a browser **keeps the connection open** while it waits for the answer.
+    - In a request with long cookies, the headers come to several KB.
+    - All requests are GET and have no body.
+
+    The three implementations print the same result in the `main` below, which tries them with a request held in memory. Pick the one that fits these requirements and say why.
+variants:
+  - id: A
+    code: |
+      use std::io::Read;
+
+      /// The lines of the request, up to the empty line.
+      fn read_request(mut stream: impl Read) -> Vec<String> {
+          let mut buffer = [0; 1024];
+          let n = stream.read(&mut buffer).unwrap();
+          let text = String::from_utf8_lossy(&buffer[..n]);
+          text.lines()
+              .take_while(|line| !line.is_empty())
+              .map(String::from)
+              .collect()
+      }
+
+      fn main() {
+          let request = "GET /sleep HTTP/1.1\r\nHost: localhost\r\n\r\n";
+          for line in read_request(request.as_bytes()) {
+              println!("{line}");
+          }
+      }
+  - id: B
+    code: |
+      use std::io::{BufRead, BufReader, Read};
+
+      /// The lines of the request, up to the empty line.
+      fn read_request(stream: impl Read) -> Vec<String> {
+          BufReader::new(stream)
+              .lines()
+              .map(|line| line.unwrap())
+              .take_while(|line| !line.is_empty())
+              .collect()
+      }
+
+      fn main() {
+          let request = "GET /sleep HTTP/1.1\r\nHost: localhost\r\n\r\n";
+          for line in read_request(request.as_bytes()) {
+              println!("{line}");
+          }
+      }
+  - id: C
+    code: |
+      use std::io::Read;
+
+      /// The lines of the request, up to the empty line.
+      fn read_request(mut stream: impl Read) -> Vec<String> {
+          let mut text = String::new();
+          stream.read_to_string(&mut text).unwrap();
+          text.lines()
+              .take_while(|line| !line.is_empty())
+              .map(String::from)
+              .collect()
+      }
+
+      fn main() {
+          let request = "GET /sleep HTTP/1.1\r\nHost: localhost\r\n\r\n";
+          for line in read_request(request.as_bytes()) {
+              println!("{line}");
+          }
+      }
+expect:
+  stdout: |
+    GET /sleep HTTP/1.1
+    Host: localhost
+best: B
+rubric:
+  - id: b-ends-at-the-empty-line
+    point:
+      ko: |-
+        요청의 header가 끝났다는 표시는 빈 줄이다. B는 빈 줄이 나올 때까지 필요한 만큼 읽고, 거기서 멈춘다. HTTP가 정한 끝을 기준으로 삼으므로 조각이 몇 개로 나뉘어 오든, 연결이 열려 있든 같은 결과가 나온다.
+      en: |-
+        What marks the end of a request's headers is the empty line. B reads as much as it needs until an empty line comes, and stops there. It goes by the end that HTTP defines, so the result is the same however many pieces the request comes in and whether or not the connection stays open.
+  - id: a-takes-one-read-for-all
+    point:
+      ko: |-
+        A는 `read`를 한 번만 부른다. `read`는 "지금 도착해 있는 것을 최대 buffer 크기만큼" 주는 함수이지 요청 하나를 주는 함수가 아니다. 요청이 나뉘어 오면 앞 조각만 받고, header가 1024 byte를 넘으면 뒤가 잘린다. 에러가 나지 않으므로 잘린 첫 줄을 정상 요청으로 처리한다.
+      en: |-
+        A calls `read` once. `read` is a function that gives "what has arrived now, up to the size of the buffer", not one that gives one request. If the request comes in pieces it gets only the first piece, and if the headers go over 1024 bytes the rest is cut off. There is no error, so the cut first line is handled as a normal request.
+  - id: c-waits-for-the-connection-to-end
+    point:
+      ko: |-
+        C의 `read_to_string`은 EOF까지 읽는다. TCP의 EOF는 상대가 보내는 쪽을 닫았을 때 온다. 브라우저는 답을 받으려고 연결을 열어 두므로 EOF가 오지 않는다. server는 연결이 끝나기를 기다리고 브라우저는 답을 기다려서 둘 다 멈춘다.
+      en: |-
+        The `read_to_string` of C reads to EOF. On TCP, EOF comes when the other side has closed its sending half. A browser keeps the connection open to receive the answer, so EOF does not come. The server waits for the connection to end and the browser waits for the answer, and both are stuck.
+  - id: memory-test-hides-it
+    core: false
+    point:
+      ko: |-
+        `main`의 시험이 차이를 숨긴다. `&[u8]`은 한 번의 `read`로 전부를 주고, 끝나면 바로 EOF가 온다. 소켓은 둘 다 그렇지 않다. 조각으로 나눠 주는 reader나 실제 `TcpListener`로 시험해야 차이가 보인다.
+      en: |-
+        The test in `main` hides the difference. A `&[u8]` gives everything in a single `read`, and EOF comes right after the end. A socket does neither. The difference shows only when testing with a reader that gives pieces, or with a real `TcpListener`.
+  - id: b-still-needs-limits
+    core: false
+    point:
+      ko: |-
+        B에도 남은 문제가 있다. 끊긴 연결이나 UTF-8이 아닌 요청에서 `line.unwrap()`이 panic하고, 빈 줄을 보내지 않는 상대를 끝없이 기다리며, 끝없이 긴 요청을 모두 메모리에 담는다. 운영에서는 `Result`를 돌려주고, 읽기 시간 제한과 `take(limit)`으로 크기 제한을 둔다.
+      en: |-
+        B has problems left too. `line.unwrap()` panics on a broken connection or a request that is not UTF-8, it waits without end for someone who never sends an empty line, and it takes an endlessly long request into memory whole. In production, return a `Result`, and set a read timeout and a size limit with `take(limit)`.
+explain:
+  ko: |-
+    **B가 맞습니다.**
+
+    세 구현의 차이는 하나입니다. **어디서 읽기를 멈추는가.**
+
+    | 구현 | 멈추는 때 | 실제 소켓에서 |
+    |---|---|---|
+    | A | `read`가 한 번 돌아왔을 때 | 첫 조각만 받는다 |
+    | B | 빈 줄을 만났을 때 | 요청 하나를 정확히 받는다 |
+    | C | 연결이 끝났을 때 | 브라우저가 떠날 때까지 멈춘다 |
+
+    요청을 `GET /sle`과 `ep HTTP/1.1...`로 나눠 100ms 간격으로 보내고, 1초 동안 연결을 열어 두는 client로 돌려 보면 이렇게 됩니다.
+
+    | 구현 | `read_request`의 결과 | 돌아온 때 |
+    |---|---|---|
+    | A | `["GET /sle"]` | 첫 조각이 오자마자 |
+    | B | `["GET /sleep HTTP/1.1", "Host: localhost"]` | 둘째 조각이 오자마자 |
+    | C | `["GET /sleep HTTP/1.1", "Host: localhost"]` | **client가 연결을 닫은 뒤** |
+
+    **TCP는 byte의 흐름이고, 메시지의 경계가 없습니다.** 보내는 쪽이 `write`를 한 번 했다고 받는 쪽의 `read` 한 번에 모두 오지 않습니다. 경계는 그 위의 규칙이 정합니다. HTTP의 header는 빈 줄로, body는 `Content-Length`로 끝을 알립니다.
+
+    **A가 가장 찾기 어려운 결함입니다.** 같은 컴퓨터 안에서 시험하면 짧은 요청은 거의 언제나 한 번에 옵니다. 느린 네트워크나 cookie가 긴 사용자에게서만 가끔 틀리고, panic도 에러도 없습니다. `/sle`은 없는 페이지이므로 404가 나갈 뿐입니다. Book의 이전 판에도 `[0; 1024]`에 한 번 읽는 코드가 있었고, 지금은 `BufReader`로 바뀌었습니다.
+
+    C는 바로 드러납니다. 브라우저로 열어 보는 순간 멈춥니다. 다만 `curl`로 답을 받지 않는 시험이나, 보낸 뒤 바로 닫는 테스트로는 통과합니다.
+
+    세 줄로 줄이면 이렇습니다. `read`를 직접 부르는 코드를 보면 **반복하는지**, `read_to_end`나 `read_to_string`을 소켓에 부르는 코드를 보면 **상대가 언제 닫는지**, `lines()`를 쓰는 코드를 보면 **끝을 알리는 줄이 무엇인지** 묻습니다.
+  en: |-
+    **B is right.**
+
+    The three implementations differ in one thing: **where they stop reading.**
+
+    | Implementation | When it stops | On a real socket |
+    |---|---|---|
+    | A | when `read` has returned once | gets only the first piece |
+    | B | when it meets the empty line | gets exactly one request |
+    | C | when the connection has ended | is stuck until the browser leaves |
+
+    Run with a client that sends the request split into `GET /sle` and `ep HTTP/1.1...` 100 ms apart, and then keeps the connection open for 1 second, this happens.
+
+    | Implementation | Result of `read_request` | When it returned |
+    |---|---|---|
+    | A | `["GET /sle"]` | as soon as the first piece came |
+    | B | `["GET /sleep HTTP/1.1", "Host: localhost"]` | as soon as the second piece came |
+    | C | `["GET /sleep HTTP/1.1", "Host: localhost"]` | **after the client closed the connection** |
+
+    **TCP is a stream of bytes, with no message boundaries.** One `write` on the sending side does not all arrive in one `read` on the receiving side. The rules above it decide the boundaries. In HTTP the headers announce their end with an empty line, and the body with `Content-Length`.
+
+    **A has the defect that is hardest to find.** Tried within one computer, a short request nearly always comes in one go. It is wrong only now and then, for a slow network or a user with long cookies, with no panic and no error. `/sle` is a page that does not exist, so all that happens is a 404. An earlier edition of the Book had code that read once into a `[0; 1024]` too, and it has since been changed to a `BufReader`.
+
+    C shows up at once: it gets stuck the moment you open it in a browser. It does pass a test that closes right after sending.
+
+    Cut down to three questions: where code calls `read` directly, ask **whether it repeats**; where it calls `read_to_end` or `read_to_string` on a socket, ask **when the other side closes**; where it uses `lines()`, ask **which line announces the end.**

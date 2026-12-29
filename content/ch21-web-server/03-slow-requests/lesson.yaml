@@ -1,0 +1,14 @@
+id: ch21-slow-requests
+title:
+  ko: 느린 요청과 요청마다 thread
+  en: Slow requests and a thread per request
+book:
+  section: "21.2"
+  url: https://doc.rust-lang.org/book/ch21-02-multithreaded.html
+probes:
+  - slow-probe-one-at-a-time
+problems:
+  - slow-compile-closure-without-move
+  - slow-cli-one-request-panics
+  - slow-trace-most-at-once
+  - slow-fix-health-check

@@ -1,0 +1,315 @@
+id: weblab-compare-shutdown
+kind: compare
+title:
+  ko: worker에게 끝났다고 알리는 세 가지 방법
+  en: Three ways to tell the workers it is over
+prompt:
+  ko: |-
+    thread pool을 끝내는 방법이 다른 세 구현입니다. 요구사항은 다음과 같습니다.
+
+    - `execute`가 받아들인 일은 pool이 drop될 때 **모두 끝나야** 합니다. 결제를 기록하는 일도 있습니다.
+    - 일은 panic할 수 있습니다. panic한 worker는 사라져도 됩니다. 하지만 worker가 모두 사라진 뒤에 pool이 drop되어도 `Drop`이 **panic하면 안 됩니다.**
+    - 일이 없는 시간이 깁니다. 그동안 CPU를 쓰지 않아야 합니다.
+
+    아래 `main`에서는 세 구현의 출력이 같습니다. 이 요구사항에 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    Here are three implementations that differ in how the thread pool ends. The requirements are:
+
+    - Every job `execute` accepted has to be **finished** when the pool is dropped. Some of the jobs record payments.
+    - A job can panic. It is all right for the worker that panicked to be gone. But even if the pool is dropped after all the workers are gone, `Drop` **must not panic.**
+    - There are long stretches with no jobs. No CPU should be used during them.
+
+    In the `main` below the output of the three is the same. Pick the one that fits these requirements and say why.
+variants:
+  - id: A
+    code: |
+      use std::sync::{Arc, Mutex, mpsc};
+      use std::thread::{self, JoinHandle};
+      use std::time::Duration;
+
+      enum Message {
+          Run(Box<dyn FnOnce() + Send + 'static>),
+          Terminate,
+      }
+
+      struct ThreadPool {
+          workers: Vec<JoinHandle<()>>,
+          sender: mpsc::Sender<Message>,
+      }
+
+      impl ThreadPool {
+          fn new(size: usize) -> ThreadPool {
+              let (sender, receiver) = mpsc::channel();
+              let receiver = Arc::new(Mutex::new(receiver));
+              let workers = (0..size)
+                  .map(|_| {
+                      let receiver = Arc::clone(&receiver);
+                      thread::spawn(move || {
+                          loop {
+                              let message = receiver.lock().unwrap().recv().unwrap();
+                              match message {
+                                  Message::Run(job) => job(),
+                                  Message::Terminate => break,
+                              }
+                          }
+                      })
+                  })
+                  .collect();
+              ThreadPool { workers, sender }
+          }
+
+          fn execute(&self, f: impl FnOnce() + Send + 'static) {
+              self.sender.send(Message::Run(Box::new(f))).unwrap();
+          }
+      }
+
+      impl Drop for ThreadPool {
+          fn drop(&mut self) {
+              for _ in &self.workers {
+                  self.sender.send(Message::Terminate).unwrap();
+              }
+              for worker in self.workers.drain(..) {
+                  if worker.join().is_err() {
+                      eprintln!("a worker had panicked");
+                  }
+              }
+          }
+      }
+
+      fn main() {
+          let pool = ThreadPool::new(2);
+          let (done, results) = mpsc::channel();
+          for id in 0..4 {
+              let done = done.clone();
+              pool.execute(move || done.send(id * 10).unwrap());
+          }
+          let total: i32 = results.iter().take(4).sum();
+          println!("total {total}");
+          thread::sleep(Duration::from_millis(50));
+          drop(pool);
+          println!("pool closed");
+      }
+  - id: B
+    code: |
+      use std::sync::{Arc, Mutex, mpsc};
+      use std::thread::{self, JoinHandle};
+      use std::time::Duration;
+
+      type Job = Box<dyn FnOnce() + Send + 'static>;
+
+      struct ThreadPool {
+          workers: Vec<JoinHandle<()>>,
+          sender: Option<mpsc::Sender<Job>>,
+      }
+
+      impl ThreadPool {
+          fn new(size: usize) -> ThreadPool {
+              let (sender, receiver) = mpsc::channel::<Job>();
+              let receiver = Arc::new(Mutex::new(receiver));
+              let workers = (0..size)
+                  .map(|_| {
+                      let receiver = Arc::clone(&receiver);
+                      thread::spawn(move || {
+                          loop {
+                              let message = receiver.lock().unwrap().recv();
+                              match message {
+                                  Ok(job) => job(),
+                                  Err(_) => break,
+                              }
+                          }
+                      })
+                  })
+                  .collect();
+              ThreadPool { workers, sender: Some(sender) }
+          }
+
+          fn execute(&self, f: impl FnOnce() + Send + 'static) {
+              self.sender.as_ref().unwrap().send(Box::new(f)).unwrap();
+          }
+      }
+
+      impl Drop for ThreadPool {
+          fn drop(&mut self) {
+              drop(self.sender.take());
+              for worker in self.workers.drain(..) {
+                  if worker.join().is_err() {
+                      eprintln!("a worker had panicked");
+                  }
+              }
+          }
+      }
+
+      fn main() {
+          let pool = ThreadPool::new(2);
+          let (done, results) = mpsc::channel();
+          for id in 0..4 {
+              let done = done.clone();
+              pool.execute(move || done.send(id * 10).unwrap());
+          }
+          let total: i32 = results.iter().take(4).sum();
+          println!("total {total}");
+          thread::sleep(Duration::from_millis(50));
+          drop(pool);
+          println!("pool closed");
+      }
+  - id: C
+    code: |
+      use std::sync::atomic::{AtomicBool, Ordering};
+      use std::sync::{Arc, Mutex, mpsc};
+      use std::thread::{self, JoinHandle};
+      use std::time::Duration;
+
+      type Job = Box<dyn FnOnce() + Send + 'static>;
+
+      struct ThreadPool {
+          workers: Vec<JoinHandle<()>>,
+          sender: mpsc::Sender<Job>,
+          stop: Arc<AtomicBool>,
+      }
+
+      impl ThreadPool {
+          fn new(size: usize) -> ThreadPool {
+              let (sender, receiver) = mpsc::channel::<Job>();
+              let receiver = Arc::new(Mutex::new(receiver));
+              let stop = Arc::new(AtomicBool::new(false));
+              let workers = (0..size)
+                  .map(|_| {
+                      let receiver = Arc::clone(&receiver);
+                      let stop = Arc::clone(&stop);
+                      thread::spawn(move || {
+                          while !stop.load(Ordering::SeqCst) {
+                              let message = receiver.lock().unwrap().recv_timeout(Duration::from_millis(20));
+                              if let Ok(job) = message {
+                                  job();
+                              }
+                          }
+                      })
+                  })
+                  .collect();
+              ThreadPool { workers, sender, stop }
+          }
+
+          fn execute(&self, f: impl FnOnce() + Send + 'static) {
+              self.sender.send(Box::new(f)).unwrap();
+          }
+      }
+
+      impl Drop for ThreadPool {
+          fn drop(&mut self) {
+              self.stop.store(true, Ordering::SeqCst);
+              for worker in self.workers.drain(..) {
+                  if worker.join().is_err() {
+                      eprintln!("a worker had panicked");
+                  }
+              }
+          }
+      }
+
+      fn main() {
+          let pool = ThreadPool::new(2);
+          let (done, results) = mpsc::channel();
+          for id in 0..4 {
+              let done = done.clone();
+              pool.execute(move || done.send(id * 10).unwrap());
+          }
+          let total: i32 = results.iter().take(4).sum();
+          println!("total {total}");
+          thread::sleep(Duration::from_millis(50));
+          drop(pool);
+          println!("pool closed");
+      }
+expect:
+  stdout: |
+    total 60
+    pool closed
+best: B
+rubric:
+  - id: b-uses-the-close-of-the-channel
+    point:
+      ko: |-
+        B는 `Sender`를 drop해서 channel을 닫는다. "더 없다"를 알리는 기능이 channel에 이미 있으므로 새 타입도, 플래그도, worker의 수를 세는 일도 필요 없다. worker는 `recv()`의 `Err`에서 끝난다.
+      en: |-
+        B closes the channel by dropping the `Sender`. The channel already has the means to announce "there is no more", so no new type, no flag and no counting of workers is needed. A worker ends at the `Err` of `recv()`.
+  - id: closed-channel-keeps-queued-jobs
+    point:
+      ko: |-
+        닫힌 channel은 남은 일을 버리지 않는다. `recv()`는 들어 있는 것을 모두 준 뒤에야 `Err`를 돌려준다. 그래서 B에서는 받아들인 일이 모두 끝난 뒤에 `join()`이 돌아온다.
+      en: |-
+        A closed channel does not throw away the jobs left. `recv()` returns `Err` only after giving everything that is in it. So in B `join()` returns after every accepted job has finished.
+  - id: c-loses-queued-jobs
+    point:
+      ko: |-
+        C의 worker는 일을 꺼내기 전에 `stop`을 확인한다. `stop`이 켜지면 하던 일만 끝내고 나가므로 queue에 남은 일은 실행되지 않는다. `execute`는 성공했는데 일은 사라진다. "받아들인 일은 모두 끝나야 한다"를 어긴다. `main`은 결과를 모두 받은 뒤에 pool을 drop해서 드러나지 않는다.
+      en: |-
+        A worker in C checks `stop` before taking a job. Once `stop` is on it finishes what it is doing and leaves, so the jobs left in the queue do not run. `execute` succeeded and the job is gone. That breaks "every accepted job has to be finished". `main` drops the pool after receiving all the results, so it does not show.
+  - id: a-panics-in-drop-when-workers-are-gone
+    point:
+      ko: |-
+        A는 `Terminate`가 queue의 맨 뒤에 서므로 남은 일은 모두 끝난다. 하지만 `Drop` 안에서 `send(..).unwrap()`을 부른다. worker가 모두 panic해 사라졌다면 `Receiver`도 사라졌고, `send`가 `Err`여서 `Drop`이 panic한다. B의 `drop(self.sender.take())`는 실패할 수 없는 연산이다.
+      en: |-
+        In A the `Terminate`s stand at the back of the queue, so the jobs left are all finished. But it calls `send(..).unwrap()` inside `Drop`. If all the workers have panicked and are gone, the `Receiver` is gone too, `send` gives an `Err`, and `Drop` panics. The `drop(self.sender.take())` of B is an operation that cannot fail.
+  - id: c-polls
+    core: false
+    point:
+      ko: |-
+        C는 일이 없어도 20ms마다 깨어나 `stop`을 확인한다. 일이 없는 동안 CPU를 쓰지 않아야 한다는 요구사항에 어긋나고, 간격을 늘리면 끝내는 데 걸리는 시간이 늘어난다. A와 B의 `recv()`는 일이나 끝이 올 때까지 잠들어 있다.
+      en: |-
+        C wakes up every 20 ms to check `stop` even with no jobs. That goes against using no CPU while there are no jobs, and making the interval longer makes ending take longer. The `recv()` of A and B sleeps until a job or the end comes.
+  - id: a-has-to-count
+    core: false
+    point:
+      ko: |-
+        A는 `Terminate`를 worker 수만큼 정확히 보내야 한다. 하나 적으면 worker 하나가 끝나지 않아 `join()`이 멈춘다. 보내기와 `join()`을 한 loop에 넣어도 멈출 수 있다. 지금 `join`하려는 worker가 아니라 다른 worker가 그 `Terminate`를 받을 수 있기 때문이다.
+      en: |-
+        A has to send exactly as many `Terminate`s as there are workers. With one too few, one worker does not end and `join()` gets stuck. Putting the sending and the `join()` in one loop can get stuck as well, because a worker other than the one being joined may receive that `Terminate`.
+explain:
+  ko: |-
+    **B가 맞습니다.**
+
+    아래 `main`은 결과 네 개를 모두 받은 뒤에 pool을 drop합니다. queue가 비었고 worker가 모두 살아 있는, 가장 쉬운 상황입니다. 다른 두 상황에서 돌려 보면 갈립니다.
+
+    | 상황 | A | B | C |
+    |---|---|---|---|
+    | 50ms짜리 일 6개를 넣고 10ms 뒤에 drop | 6개 모두 끝난다 | 6개 모두 끝난다 | **2개만** 끝난다 |
+    | worker 둘이 모두 panic한 뒤에 drop | **`main`이 `Drop` 안에서 panic** | 정상 | 정상 |
+    | 일이 없을 때 | 잠든다 | 잠든다 | 20ms마다 깨어난다 |
+
+    **C는 "멈춰라"를 말하고, A와 B는 "더 없다"를 말합니다.** 두 신호는 다릅니다.
+
+    | 신호 | queue에 남은 일 | 맞는 곳 |
+    |---|---|---|
+    | 멈춰라(`AtomicBool`) | 버린다 | 다시 만들 수 있는 일. 썸네일, 미리 계산해 두기 |
+    | 더 없다(channel 닫기) | 모두 한다 | 받은 이상 해야 하는 일. 결제, 저장 |
+
+    C가 틀린 도구인 것은 아닙니다. 요구사항이 "빨리 끝나야 하고 남은 일은 버려도 된다"였다면 답이 될 수 있습니다. 그때도 `recv_timeout`으로 깨어나며 확인하기보다, `stop`을 켜고 `Sender`도 drop해서 깨우는 편이 낫습니다.
+
+    **A는 오래 쓰인 방법입니다.** Book의 이전 판이 이렇게 했습니다. 동작하지만 channel이 이미 가진 기능을 손으로 다시 만든 것입니다. 그 대가로 맞춰야 하는 것이 생깁니다. `Terminate`의 수, 보내기와 `join()`을 두 loop로 나누는 것, `send`의 실패입니다. 지금은 `Sender`를 drop하는 것으로 바뀌었습니다.
+
+    A가 나은 경우도 있습니다. `Sender`의 복사본을 다른 곳에서 오래 쥐고 있어서 channel이 저절로 닫히지 않을 때입니다. 이 pool은 `sender`를 밖으로 내주지 않으므로 해당하지 않습니다.
+
+    일이 모두 끝나지 않는 경우가 B에도 하나 있습니다. worker가 **모두** panic하면 queue에 남은 일을 할 사람이 없습니다. 그것까지 막으려면 worker가 `catch_unwind`로 살아남아야 합니다.
+  en: |-
+    **B is right.**
+
+    The `main` below drops the pool after receiving all four results. That is the easiest situation, with an empty queue and all the workers alive. Run in two other situations, they part ways.
+
+    | Situation | A | B | C |
+    |---|---|---|---|
+    | 6 jobs of 50 ms, dropped 10 ms later | all 6 finish | all 6 finish | **only 2** finish |
+    | Dropped after both workers have panicked | **`main` panics inside `Drop`** | fine | fine |
+    | With no jobs | asleep | asleep | wakes up every 20 ms |
+
+    **C says "stop", and A and B say "there is no more".** The two signals are different.
+
+    | Signal | The jobs left in the queue | Where it is right |
+    |---|---|---|
+    | Stop (`AtomicBool`) | thrown away | Work that can be made again. Thumbnails, computing ahead |
+    | There is no more (closing the channel) | all done | Work that has to be done once accepted. Payments, saving |
+
+    That does not make C a wrong tool. Had the requirement been "it has to end quickly and the work left may be thrown away", it could be the answer. Even then, rather than waking up with `recv_timeout` to check, it is better to turn `stop` on and drop the `Sender` as well, to wake the workers.
+
+    **A is a way that was long in use.** An earlier edition of the Book did it like this. It works, but it is a remake by hand of something the channel already has. The price is things that have to be kept right: the number of `Terminate`s, the sending and the `join()` being in two separate loops, and the failure of `send`. The Book now drops the `Sender` instead.
+
+    There are cases where A is better: when a copy of the `Sender` is held somewhere else for a long time, so the channel does not close by itself. This pool does not give its `sender` out, so that does not apply.
+
+    B has one case, too, in which not every job is finished. If **all** the workers panic, there is nobody to do the jobs left in the queue. Preventing that as well takes workers that survive with `catch_unwind`.

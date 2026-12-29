@@ -1,0 +1,111 @@
+id: resp-cli-missing-error-page
+kind: cli
+title:
+  ko: 404.html이 없을 때
+  en: When 404.html is not there
+prompt:
+  ko: |-
+    network 대신 인자로 경로를 받아 차례로 응답을 만드는 프로그램입니다. `hello.html`은 있고, `404.html`은 **만드는 것을 잊었습니다.** 아래 명령으로 실행했을 때의 결과를 예측하세요.
+  en: |-
+    In place of a network, this program takes paths as arguments and builds the responses one after another. `hello.html` is there, and `404.html` **was forgotten.** Predict the results of running it with the command below.
+files:
+  - path: src/main.rs
+    code: |
+      use std::{env, fs};
+
+      fn respond(request_line: &str) -> String {
+          let (status_line, filename) = if request_line == "GET / HTTP/1.1" {
+              ("HTTP/1.1 200 OK", "hello.html")
+          } else {
+              ("HTTP/1.1 404 NOT FOUND", "404.html")
+          };
+
+          let contents = fs::read_to_string(filename).unwrap();
+          let length = contents.len();
+          format!("{status_line}\r\nContent-Length: {length}\r\n\r\n{contents}")
+      }
+
+      fn main() {
+          for path in env::args().skip(1) {
+              let response = respond(&format!("GET {path} HTTP/1.1"));
+              println!("{path}: {}", response.lines().next().unwrap());
+          }
+          println!("waiting for the next request");
+      }
+  - path: hello.html
+    code: |
+      <h1>Hello!</h1>
+run:
+  args: ["/", "/nope", "/"]
+expect:
+  stdout: |
+    /: HTTP/1.1 200 OK
+  stderr: panic
+  exit: 101
+explain:
+  ko: |-
+    | 남기는 것 | 값 |
+    |---|---|
+    | stdout | `/: HTTP/1.1 200 OK` |
+    | stderr | panic 메시지 |
+    | exit code | 101 |
+
+    두 번째 경로 `/nope`에서 10번 줄의 `fs::read_to_string("404.html").unwrap()`이 panic합니다. 세 번째의 정상 요청은 처리되지 않고, `waiting for the next request`도 나오지 않습니다.
+
+    ```text
+    called `Result::unwrap()` on an `Err` value: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+    ```
+
+    눈여겨볼 것은 **panic한 곳이 "없는 페이지를 처리하는" 길이라는 점입니다.** 이 길은 개발하는 동안 잘 지나가지 않습니다. `/`만 열어 본 사람에게는 완성된 server로 보이고, 처음으로 주소를 잘못 친 방문자가 server를 끝냅니다.
+
+    `unwrap()`이 기대고 있는 가정을 풀어 쓰면 이렇습니다.
+
+    | 자리 | 가정 | 누가 어길 수 있는가 |
+    |---|---|---|
+    | `read_to_string("hello.html").unwrap()` | 이 파일이 실행 위치에 있다 | 배포하면서 파일을 빠뜨린 사람, 다른 폴더에서 실행한 사람 |
+    | `read_to_string("404.html").unwrap()` | 위와 같다 | 위와 같다 |
+
+    파일 이름은 상대 경로이므로 **실행한 위치**에서 찾습니다. 프로그램이 있는 위치가 아닙니다. 다른 폴더에서 실행하면 `/`도 panic합니다.
+
+    고치는 방법은 파일이 언제 필요한지로 갈립니다.
+
+    | 방법 | 효과 |
+    |---|---|
+    | `include_str!("404.html")` | 컴파일할 때 내용을 프로그램 안에 넣는다. 파일이 없으면 **컴파일이 안 된다** |
+    | 시작할 때 한 번 읽어 둔다 | 파일이 없으면 연결을 받기 전에 끝난다. 배포한 사람이 바로 안다 |
+    | 요청마다 읽고, 실패하면 `500` 응답을 만든다 | 파일을 실행 중에 바꿀 수 있다. 그 요청만 실패한다 |
+
+    공통점은 실패를 **요청 처리 밖으로** 옮기거나 **그 요청 안에** 가둔다는 것입니다. 지금 코드는 둘 다 아니어서, 요청 하나의 실패가 프로그램 전체의 끝이 됩니다.
+  en: |-
+    | What it leaves | Value |
+    |---|---|
+    | stdout | `/: HTTP/1.1 200 OK` |
+    | stderr | a panic message |
+    | exit code | 101 |
+
+    At the second path, `/nope`, the `fs::read_to_string("404.html").unwrap()` on line 10 panics. The third, ordinary request is not handled, and `waiting for the next request` does not come out either.
+
+    ```text
+    called `Result::unwrap()` on an `Err` value: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+    ```
+
+    What to notice is **that the panic is on the path "handling a page that does not exist".** That path is seldom taken during development. To someone who has only opened `/`, it looks like a finished server, and the first visitor to mistype an address ends it.
+
+    Written out, the assumptions the `unwrap()` rests on are these.
+
+    | Place | Assumption | Who can break it |
+    |---|---|---|
+    | `read_to_string("hello.html").unwrap()` | this file is where the program is run | someone who left the file out when deploying, someone who ran it from another folder |
+    | `read_to_string("404.html").unwrap()` | the same | the same |
+
+    The file names are relative paths, so they are looked for **where the program is run,** not where the program is. Run it from another folder and `/` panics too.
+
+    The fixes differ by when the file is needed.
+
+    | Way | Effect |
+    |---|---|
+    | `include_str!("404.html")` | Puts the content into the program at compile time. If the file is missing, **it does not compile** |
+    | Read it once at the start | If the file is missing, it ends before taking any connection. Whoever deployed it knows at once |
+    | Read it per request, and build a `500` response on failure | The file can be changed while running. Only that request fails |
+
+    What they have in common is that the failure is moved **out of the handling of requests** or kept **inside that one request.** The code as it is does neither, so the failure of one request is the end of the whole program.

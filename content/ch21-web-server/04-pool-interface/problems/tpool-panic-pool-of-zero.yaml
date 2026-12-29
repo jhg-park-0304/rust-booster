@@ -1,0 +1,99 @@
+id: tpool-panic-pool-of-zero
+kind: panic
+title:
+  ko: thread가 0개인 pool
+  en: A pool of no threads
+prompt:
+  ko: |-
+    `ThreadPool::new`는 크기가 0이면 panic합니다. `INPUT` 자리에 아래 식을 넣었을 때 **panic하는 것을 모두** 고르세요.
+  en: |-
+    `ThreadPool::new` panics when the size is zero. Select **every expression that panics** when substituted for `INPUT`.
+notes:
+  ko: |-
+    - `"...".parse()`는 필요한 타입에 맞춰 변환합니다. 여기서는 `usize`입니다.
+    - `unwrap_or(4)`는 `Ok(n)`이면 `n`을, `Err`면 `4`를 줍니다.
+  en: |-
+    - `"...".parse()` converts to the type that is needed. Here that is `usize`.
+    - `unwrap_or(4)` gives `n` for `Ok(n)` and `4` for an `Err`.
+code: |
+  struct ThreadPool {
+      size: usize,
+  }
+
+  impl ThreadPool {
+      /// Creates a pool of `size` threads.
+      ///
+      /// # Panics
+      ///
+      /// Panics if `size` is zero.
+      fn new(size: usize) -> ThreadPool {
+          assert!(size > 0, "a pool needs at least one thread");
+          ThreadPool { size }
+      }
+  }
+
+  fn main() {
+      let sites = ["home", "blog", "shop"];
+      let pool = ThreadPool::new({{INPUT}});
+      println!("{} threads for {} sites", pool.size, sites.len());
+  }
+cases:
+  - id: four
+    input: "4"
+    panics: false
+  - id: per-site
+    input: "sites.len() / 4"
+    panics: true
+  - id: minus-two
+    input: '"-2".parse().unwrap_or(4)'
+    panics: false
+  - id: zero-text
+    input: '"0".parse().unwrap_or(4)'
+    panics: true
+explain:
+  ko: |-
+    | 식 | 값 | 결과 |
+    |---|---|---|
+    | `4` | 4 | `4 threads for 3 sites` |
+    | `sites.len() / 4` | `3 / 4`는 0 | panic |
+    | `"-2".parse().unwrap_or(4)` | `usize`로 읽을 수 없어 `Err`, 그래서 4 | 괜찮다 |
+    | `"0".parse().unwrap_or(4)` | `Ok(0)`, 그래서 **0** | panic |
+
+    `usize`를 고른 것이 음수를 막아 줍니다. `-2`는 `usize`가 될 수 없으므로 `new`까지 가지도 못합니다. 하지만 **0은 멀쩡한 `usize`입니다.** 타입이 막지 못하는 나머지를 `assert!`가 맡습니다.
+
+    0이 들어오는 길은 대개 누가 `0`을 쓴 것이 아니라 위의 둘째와 넷째처럼 **계산이나 설정에서 나온 것**입니다. `unwrap_or(4)`는 "잘못된 값이면 4"가 아니라 "`Err`면 4"라서 `0`을 그대로 통과시킵니다.
+
+    0을 그냥 받으면 어떻게 될까요? thread가 하나도 없는 pool이 조용히 만들어집니다. `execute`는 성공하고, 일은 영원히 실행되지 않습니다. 증상은 pool을 만든 곳에서 멀리 떨어진 "server가 답을 하지 않는다"로 나타납니다. 만드는 자리에서 바로 panic하는 편이 찾기 쉽습니다.
+
+    0을 다루는 방법은 셋입니다.
+
+    | 방법 | 맞는 때 |
+    |---|---|
+    | `assert!`하고 `# Panics`에 적는다 | 0이 부르는 코드의 버그일 때. Book의 선택 |
+    | `build(size) -> Result<ThreadPool, _>` | 크기가 설정 파일이나 사용자에게서 올 때 |
+    | `new(size: NonZeroUsize)` | 0을 타입으로 없앤다. 검사는 부르는 쪽이 `NonZeroUsize`를 만들 때 한 번 한다 |
+
+    `assert!`를 쓴다면 문서의 `# Panics`가 signature의 일부나 마찬가지입니다. signature `fn new(size: usize) -> ThreadPool`만 보아서는 실패할 수 있다는 것을 알 길이 없습니다.
+  en: |-
+    | Expression | Value | Result |
+    |---|---|---|
+    | `4` | 4 | `4 threads for 3 sites` |
+    | `sites.len() / 4` | `3 / 4` is 0 | panic |
+    | `"-2".parse().unwrap_or(4)` | cannot be read as a `usize`, so `Err`, so 4 | fine |
+    | `"0".parse().unwrap_or(4)` | `Ok(0)`, so **0** | panic |
+
+    Choosing `usize` keeps negative numbers out. `-2` cannot be a `usize`, so it does not even get as far as `new`. But **0 is a perfectly good `usize`.** What the type cannot keep out is left to `assert!`.
+
+    The way a 0 gets in is usually not that someone wrote `0`, but, as in the second and fourth above, that it **came out of a computation or a setting.** `unwrap_or(4)` does not mean "4 if the value is bad"; it means "4 if it is an `Err`", and so lets `0` through.
+
+    What if 0 were simply accepted? A pool with no threads is made without a word. `execute` succeeds, and the jobs are never run. The symptom appears far from where the pool was made, as "the server does not answer". A panic right where it is made is easier to find.
+
+    There are three ways to deal with 0.
+
+    | Way | When it fits |
+    |---|---|
+    | `assert!`, and say so under `# Panics` | When a 0 is a bug in the calling code. The Book's choice |
+    | `build(size) -> Result<ThreadPool, _>` | When the size comes from a settings file or a user |
+    | `new(size: NonZeroUsize)` | Rules out 0 by type. The check is made once, when the caller makes the `NonZeroUsize` |
+
+    With `assert!`, the `# Panics` in the documentation is as good as part of the signature. From the signature `fn new(size: usize) -> ThreadPool` alone there is no way to know that it can fail.

@@ -1,0 +1,16 @@
+id: ch21-graceful-shutdown
+title:
+  ko: 하던 일을 마치고 끝내기
+  en: Finishing the work before ending
+book:
+  section: "21.3"
+  url: https://doc.rust-lang.org/book/ch21-03-graceful-shutdown-and-cleanup.html
+probes:
+  - stop-probe-main-ends-first
+problems:
+  - stop-compile-join-in-drop
+  - stop-cli-join-with-sender-alive
+  - stop-fix-close-the-channel
+  - stop-trace-jobs-in-the-queue
+  - stop-tests-when-to-assert
+  - stop-cli-join-unwrap-in-drop

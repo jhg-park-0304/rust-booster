@@ -1,0 +1,460 @@
+id: weblab-review-file-server
+kind: review
+title:
+  ko: 파일을 보내는 작은 server
+  en: A small server that sends files
+prompt:
+  ko: |-
+    AI가 작성한 코드입니다. 이 장에서 만든 thread pool로 `pages` 폴더의 파일을 보냅니다. 경고 없이 컴파일되고, 아래 `main`의 출력도 기대한 값과 같습니다. 요구사항은 다음과 같습니다.
+
+    - worker 4개가 요청 4개까지 **동시에** 처리한다. 느린 요청 하나가 다른 요청을 막으면 안 된다.
+    - 없는 페이지는 404로 답한다. **어떤 요청이 와도 다른 방문자에게 영향이 없어야 한다.**
+    - `pages` 폴더 밖의 파일은 절대로 보내지 않는다.
+    - 페이지에는 한국어가 들어간다.
+    - 끝낼 때는 받은 요청을 모두 처리한다.
+
+    리뷰 코멘트를 작성하세요. 문제마다 어느 줄인지, 왜 문제인지, 어떻게 고칠지를 씁니다.
+  en: |-
+    An AI wrote this code. It sends the files of the `pages` folder, using the thread pool built in this chapter. It compiles with no warnings, and the output of the `main` below is what was expected. The requirements are:
+
+    - 4 workers handle up to 4 requests **at the same time.** One slow request must not hold up the others.
+    - A page that does not exist is answered with a 404. **Whatever request comes in, other visitors must not be affected.**
+    - Files outside the `pages` folder are never sent.
+    - The pages contain Korean text.
+    - On shutdown, every request taken in is handled.
+
+    Write your review comments. For each problem say which line, why it is a problem, and how to fix it.
+code: |
+  use std::fs;
+  use std::io::{BufRead, BufReader, Write};
+  use std::net::{TcpListener, TcpStream};
+  use std::sync::{Arc, Mutex, mpsc};
+  use std::thread::{self, JoinHandle};
+
+  type Job = Box<dyn FnOnce() + Send + 'static>;
+
+  struct ThreadPool {
+      workers: Vec<JoinHandle<()>>,
+      sender: Option<mpsc::Sender<Job>>,
+  }
+
+  impl ThreadPool {
+      fn new(size: usize) -> ThreadPool {
+          assert!(size > 0);
+          let (sender, receiver) = mpsc::channel::<Job>();
+          let receiver = Arc::new(Mutex::new(receiver));
+          let workers = (0..size)
+              .map(|_| {
+                  let receiver = Arc::clone(&receiver);
+                  thread::spawn(move || {
+                      while let Ok(job) = receiver.lock().unwrap().recv() {
+                          job();
+                      }
+                  })
+              })
+              .collect();
+          ThreadPool { workers, sender: Some(sender) }
+      }
+
+      fn execute(&self, f: impl FnOnce() + Send + 'static) {
+          self.sender.as_ref().unwrap().send(Box::new(f)).unwrap();
+      }
+  }
+
+  impl Drop for ThreadPool {
+      fn drop(&mut self) {
+          drop(self.sender.take());
+          for worker in self.workers.drain(..) {
+              if worker.join().is_err() {
+                  eprintln!("a worker had panicked");
+              }
+          }
+      }
+  }
+
+  /// Answers one request with a file from the `pages` folder.
+  fn handle(mut stream: TcpStream) {
+      let reader = BufReader::new(&stream);
+      let request: Vec<String> = reader
+          .lines()
+          .map(|line| line.unwrap())
+          .take_while(|line| !line.is_empty())
+          .collect();
+
+      let path = request[0].split(' ').nth(1).unwrap();
+      let body = fs::read_to_string(format!("pages{path}")).unwrap();
+      let length = body.chars().count();
+      let response = format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n{body}");
+      stream.write_all(response.as_bytes()).unwrap();
+  }
+
+  /// Serves `count` connections with 4 workers, then finishes the work and returns.
+  fn serve(listener: TcpListener, count: usize) {
+      let pool = ThreadPool::new(4);
+      for stream in listener.incoming().take(count) {
+          let stream = stream.unwrap();
+          pool.execute(move || handle(stream));
+      }
+  }
+harness: |
+  fn get(address: std::net::SocketAddr, path: &str) -> String {
+      use std::io::Read;
+      let mut stream = TcpStream::connect(address).unwrap();
+      write!(stream, "GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+      let mut answer = String::new();
+      stream.read_to_string(&mut answer).unwrap();
+      answer
+  }
+
+  fn main() {
+      fs::create_dir_all("pages").unwrap();
+      fs::write("pages/index.html", "<h1>hello</h1>").unwrap();
+      fs::write("pages/about.html", "<p>about us</p>").unwrap();
+
+      let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+      let address = listener.local_addr().unwrap();
+      let server = thread::spawn(move || serve(listener, 2));
+
+      println!("{}", get(address, "/index.html"));
+      println!("{}", get(address, "/about.html"));
+      server.join().unwrap();
+      println!("server stopped");
+  }
+expect:
+  stdout: |
+    HTTP/1.1 200 OK
+    Content-Length: 14
+
+    <h1>hello</h1>
+    HTTP/1.1 200 OK
+    Content-Length: 15
+
+    <p>about us</p>
+    server stopped
+issues:
+  - id: lock-held-while-working
+    severity: major
+    lines: [23, 24]
+    title:
+      ko: "`while let`의 첫 줄에서 만든 guard가 `job()`이 끝날 때까지 살아 있어서, worker가 4개여도 한 번에 하나씩만 일한다"
+      en: "The guard made on the first line of the `while let` lives until `job()` has ended, so even with 4 workers only one job runs at a time"
+    detail:
+      ko: |-
+        23번째 줄의 `receiver.lock().unwrap()`이 만든 guard는 이름 없는 임시값이고, `while let`에서 임시값은 본문이 끝날 때 사라진다. 그래서 24번째 줄의 `job()`이 도는 동안 lock을 쥐고 있고, 나머지 worker 셋은 `lock()`에서 기다린다. 연결만 하고 아무것도 보내지 않는 방문자가 하나 있으면 그 worker는 lock을 쥔 채 요청을 기다리고, 그동안 다른 모든 요청이 멈춘다. 요구사항은 요청 4개를 동시에 처리하고, 느린 요청이 다른 요청을 막으면 안 된다고 한다. 기존 테스트는 요청을 하나씩 차례로 보내므로 드러나지 않는다. 꺼내는 문장을 따로 둔다. `loop { let message = receiver.lock().unwrap().recv(); let Ok(job) = message else { break }; job(); }`로 쓰면 guard가 첫 문장의 `;`에서 사라진다.
+      en: |-
+        The guard made by `receiver.lock().unwrap()` on line 23 is an unnamed temporary, and in a `while let` temporaries go away when the body has ended. So the lock is held while `job()` on line 24 runs, and the other three workers wait at `lock()`. With one visitor who connects and sends nothing, that worker waits for the request holding the lock, and all other requests stop meanwhile. The requirements say 4 requests are handled at the same time and a slow request must not hold up the others. The existing test sends its requests one after another, so nothing shows. Make the taking out a statement of its own. With `loop { let message = receiver.lock().unwrap().recv(); let Ok(job) = message else { break }; job(); }` the guard goes away at the `;` of the first statement.
+  - id: request-can-panic-the-worker
+    severity: major
+    lines: [53, 57, 58, 61]
+    title:
+      ko: "`handle`의 `unwrap()`과 `request[0]`이 요청 하나의 실패를 worker의 panic으로 만들어, 없는 페이지 요청 한 번에 server가 죽는다"
+      en: "The `unwrap()`s and `request[0]` in `handle` turn the failure of one request into a panic of the worker, so one request for a missing page kills the server"
+    detail:
+      ko: |-
+        방문자가 정하는 값으로 panic할 수 있는 줄이 넷이다. 53번째 줄은 UTF-8이 아닌 요청이나 끊긴 연결에서, 57번째 줄은 아무것도 보내지 않고 끊은 연결(`request`가 비어 있다)이나 빈칸이 없는 첫 줄에서, 58번째 줄은 없는 페이지에서, 61번째 줄은 답을 받기 전에 떠난 방문자에서 panic한다. 요구사항은 없는 페이지에 404로 답하라고 하는데, 58번째 줄은 아무 답도 하지 않고 연결을 끊는다. panic한 worker의 thread는 끝나고 다시 생기지 않는다. 게다가 23번째 줄이 lock을 쥔 채 `job()`을 부르므로 `Mutex`가 poison되어, 나머지 worker 셋도 `lock().unwrap()`에서 panic한다. `/missing.html` 요청 한 번이면 그 뒤로는 아무 요청에도 답하지 못한다. `handle`이 `io::Result<()>`를 돌려주게 하고 `unwrap()`을 `?`로 바꾼다. 없는 페이지는 404, 첫 줄이 이상하면 400으로 답한다. 부르는 쪽은 `Err`를 stderr에 적고 다음 일로 간다.
+      en: |-
+        Four lines can panic on a value the visitor decides. Line 53 on a request that is not UTF-8 or on a broken connection, line 57 on a connection closed without sending anything (`request` is empty) or on a first line with no space, line 58 on a page that does not exist, and line 61 on a visitor who left before getting the answer. The requirements say to answer a missing page with a 404, but line 58 cuts the connection with no answer at all. The thread of a worker that panicked ends and does not come back. On top of that, line 23 calls `job()` holding the lock, so the `Mutex` is poisoned and the other three workers panic at `lock().unwrap()` too. After a single request for `/missing.html`, no request is ever answered again. Have `handle` return `io::Result<()>` and change the `unwrap()`s to `?`. Answer a missing page with a 404 and a strange first line with a 400. The caller writes an `Err` to stderr and goes on to the next job.
+  - id: path-traversal
+    severity: major
+    lines: [57, 58]
+    title:
+      ko: "방문자가 보낸 `path`를 그대로 파일 경로에 붙여서, `/../secret.txt`로 `pages` 폴더 밖의 파일을 읽을 수 있다"
+      en: "The `path` the visitor sent goes into the file path as it is, so `/../secret.txt` reads a file outside the `pages` folder"
+    detail:
+      ko: |-
+        58번째 줄은 요청에서 꺼낸 `path`를 `format!("pages{path}")`에 넣는다. `GET /../secret.txt`를 보내면 `pages/../secret.txt`가 되고, 이것은 `pages` 폴더 밖의 `secret.txt`다. `..`을 더 붙이면 server의 프로세스가 읽을 수 있는 모든 텍스트 파일에 닿는다. 설정 파일이나 비밀번호가 새어 나간다. 요구사항은 폴더 밖의 파일은 절대로 보내지 않는다고 한다. 브라우저는 주소의 `..`을 미리 정리하므로 브라우저로 시험하면 보이지 않지만, 요청을 직접 쓰는 프로그램은 그대로 보낸다. 경로의 조각을 검사한다. `Path::new(..).components()`가 모두 `Component::Normal`일 때만 읽고, 아니면 404로 답한다. 보낼 페이지가 정해져 있다면 `match path { "/index.html" => .., _ => 404 }`처럼 목록으로 적는 편이 더 안전하다.
+      en: |-
+        Line 58 puts the `path` taken from the request into `format!("pages{path}")`. Sending `GET /../secret.txt` makes it `pages/../secret.txt`, which is `secret.txt` outside the `pages` folder. With more `..` it reaches every text file the server's process can read. Configuration files and passwords leak. The requirements say files outside the folder are never sent. A browser tidies up `..` in an address beforehand, so trying it with a browser does not show it, but a program that writes the request itself sends it as it is. Check the parts of the path. Read only if all of `Path::new(..).components()` are `Component::Normal`, and otherwise answer with a 404. If the pages to send are fixed, writing them as a list, as in `match path { "/index.html" => .., _ => 404 }`, is safer still.
+  - id: length-in-chars
+    severity: major
+    lines: [59]
+    title:
+      ko: "`Content-Length`에 byte 수가 아니라 글자 수를 넣어서, 한국어 페이지의 뒷부분이 잘린다"
+      en: "`Content-Length` gets the number of characters instead of bytes, so the end of a Korean page is cut off"
+    detail:
+      ko: |-
+        `Content-Length`는 body의 **byte** 수다. 59번째 줄의 `body.chars().count()`는 글자 수를 센다. 한글 한 글자는 UTF-8로 3 byte이므로 `<p>안녕</p>`는 9글자이고 13 byte다. 브라우저는 9 byte만 읽고 끝났다고 본다. `</p>`가 잘리고, 한국어가 많을수록 더 많이 잘린다. 요구사항은 페이지에 한국어가 들어간다고 한다. 기존 테스트의 페이지는 ASCII뿐이라 두 수가 같고, 테스트의 `get`은 `Content-Length`를 보지 않고 연결이 끝날 때까지 읽는다. `body.len()`을 쓴다. `String`의 `len()`은 byte 수다.
+      en: |-
+        `Content-Length` is the number of **bytes** in the body. `body.chars().count()` on line 59 counts characters. One Korean character is 3 bytes in UTF-8, so `<p>안녕</p>` is 9 characters and 13 bytes. A browser reads 9 bytes and takes it as finished. The `</p>` is cut off, and the more Korean there is, the more is cut. The requirements say the pages contain Korean. The pages in the existing test are ASCII only, so the two numbers are the same, and the test's `get` does not look at `Content-Length` but reads until the connection ends. Use `body.len()`. The `len()` of a `String` is its number of bytes.
+  - id: no-read-timeout
+    severity: minor
+    lines: [49, 55]
+    title:
+      ko: "읽기에 시간 제한이 없어서, 아무것도 보내지 않는 연결 하나가 worker 하나를 끝없이 차지한다"
+      en: "Reading has no time limit, so one connection that sends nothing occupies one worker without end"
+    detail:
+      ko: |-
+        55번째 줄의 `collect()`는 빈 줄이 오거나 연결이 끝날 때까지 기다린다. 연결만 하고 가만히 있는 방문자가 있으면 worker 하나가 거기서 멈춰 있다. lock 문제를 고친 뒤에도 그런 연결 넷이면 pool 전체가 찬다. 끝낼 때도 `join()`이 그 worker를 기다린다. 일부러 하지 않아도 네트워크가 끊긴 노트북이 이런 연결을 남긴다. `handle`의 첫 줄에서 `stream.set_read_timeout(Some(Duration::from_secs(5)))?;`를 부른다. 이것은 `read` 한 번의 제한이므로, 조금씩 천천히 보내는 상대까지 막으려면 요청 전체의 마감 시각을 따로 둔다.
+      en: |-
+        The `collect()` on line 55 waits until an empty line comes or the connection ends. If a visitor connects and does nothing, one worker is stuck there. Even after the lock problem is fixed, four such connections fill the whole pool. On shutdown, too, `join()` waits for that worker. It need not be deliberate: a laptop that lost its network leaves such a connection behind. Call `stream.set_read_timeout(Some(Duration::from_secs(5)))?;` on the first line of `handle`. This limits a single `read`, so to stop someone who sends little by little as well, keep a separate deadline for the whole request.
+decoys:
+  - id: dropping-sender-loses-jobs
+    severity: major
+    lines: [39]
+    title:
+      ko: "`drop(self.sender.take())`가 channel을 먼저 닫아서 queue에 남은 요청이 버려진다는 지적"
+      en: "The claim that `drop(self.sender.take())` closes the channel first and so throws away the requests left in the queue"
+    detail:
+      ko: |-
+        사실이 아니다. `Sender`를 없애는 것은 "더 보내지 않는다"는 뜻이다. 이미 들어 있는 일은 channel에 남아 있고, `recv()`는 그것을 모두 준 뒤에야 `Err`를 돌려준다. 39번째 줄이 `join()`보다 앞에 있는 것이 맞는 순서다. 뒤로 옮기면 worker는 일을 기다리고 `join()`은 worker를 기다려서 server가 끝나지 않는다.
+      en: |-
+        Not true. Getting rid of the `Sender` means "no more will be sent". The jobs already in stay in the channel, and `recv()` returns `Err` only after giving them all. Line 39 being above the `join()` is the right order. Moved below it, the workers wait for a job and `join()` waits for the workers, and the server never ends.
+  - id: every-worker-gets-every-job
+    severity: major
+    lines: [21, 23]
+    title:
+      ko: "`Arc::clone(&receiver)`로 worker마다 receiver를 복제해서 요청 하나를 worker 넷이 모두 처리한다는 지적"
+      en: "The claim that `Arc::clone(&receiver)` gives each worker its own copy of the receiver, so all four workers handle each request"
+    detail:
+      ko: |-
+        사실이 아니다. `Arc::clone`은 `Receiver`를 복제하지 않고 같은 `Receiver`를 가리키는 것을 하나 더 만든다. `Receiver`는 하나이고, `recv()`는 값을 channel에서 **꺼내므로** 일 하나는 worker 한 명만 받는다. 일의 타입이 `FnOnce`인 것도 한 번만 불린다는 뜻이다.
+      en: |-
+        Not true. `Arc::clone` does not copy the `Receiver`; it makes one more thing that points at the same `Receiver`. There is one `Receiver`, and `recv()` **takes the value out** of the channel, so each job goes to one worker only. The type of the job being `FnOnce` also means it is called only once.
+  - id: bufreader-keeps-the-stream
+    severity: major
+    lines: [50, 61]
+    title:
+      ko: "50번째 줄의 `BufReader`가 `&stream`을 빌리고 있어서 61번째 줄에서 `stream`에 쓸 수 없다는 지적"
+      en: "The claim that the `BufReader` on line 50 is borrowing `&stream`, so line 61 cannot write to `stream`"
+    detail:
+      ko: |-
+        사실이 아니다. `reader`는 52번째 줄의 `lines()`로 넘어가 55번째 줄의 `collect()`가 끝날 때 사라지고, 빌림도 거기서 끝난다. `request`는 `String`을 소유하므로 `stream`을 빌리지 않는다. 61번째 줄에서는 아무도 `stream`을 빌리고 있지 않다. 코드는 지금 컴파일된다. 빌리지 않고 `BufReader::new(stream)`으로 넘겼다면 그때는 정말로 쓸 수 없다.
+      en: |-
+        Not true. `reader` is handed over to `lines()` on line 52 and goes away when the `collect()` on line 55 ends, and the borrow ends there too. `request` owns its `String`s and does not borrow `stream`. On line 61 nobody is borrowing `stream`. The code compiles as it is. Had it been handed over with `BufReader::new(stream)` instead of borrowed, then it really could not be written to.
+  - id: static-leaks-closures
+    severity: minor
+    lines: [7, 32]
+    title:
+      ko: "`'static` 때문에 closure가 프로그램이 끝날 때까지 메모리에 남아 샌다는 지적"
+      en: "The claim that because of `'static` the closures stay in memory until the program ends, and leak"
+    detail:
+      ko: |-
+        사실이 아니다. 타입에 붙은 `'static`은 "프로그램이 끝날 때까지 산다"가 아니라 "빌린 것을 담고 있지 않아서 그때까지 **살아도 된다**"는 조건이다. `Box<dyn FnOnce()>`는 24번째 줄에서 불리면서 소비되고, 그 안의 `stream`도 `handle`이 끝날 때 닫힌다.
+      en: |-
+        Not true. A `'static` on a type does not mean "lives until the program ends" but is the condition "contains nothing borrowed, so it **may** live that long". The `Box<dyn FnOnce()>` is consumed by being called on line 24, and the `stream` inside it is closed when `handle` ends.
+improved:
+  code: |
+    use std::fs;
+    use std::io::{self, BufRead, BufReader, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::path::{Component, Path};
+    use std::sync::{Arc, Mutex, mpsc};
+    use std::thread::{self, JoinHandle};
+    use std::time::Duration;
+
+    type Job = Box<dyn FnOnce() + Send + 'static>;
+
+    struct ThreadPool {
+        workers: Vec<JoinHandle<()>>,
+        sender: Option<mpsc::Sender<Job>>,
+    }
+
+    impl ThreadPool {
+        fn new(size: usize) -> ThreadPool {
+            assert!(size > 0);
+            let (sender, receiver) = mpsc::channel::<Job>();
+            let receiver = Arc::new(Mutex::new(receiver));
+            let workers = (0..size)
+                .map(|_| {
+                    let receiver = Arc::clone(&receiver);
+                    thread::spawn(move || {
+                        loop {
+                            // The lock is released at the end of this statement, before the job runs.
+                            let message = receiver.lock().unwrap().recv();
+                            let Ok(job) = message else { break };
+                            job();
+                        }
+                    })
+                })
+                .collect();
+            ThreadPool { workers, sender: Some(sender) }
+        }
+
+        fn execute(&self, f: impl FnOnce() + Send + 'static) {
+            self.sender.as_ref().unwrap().send(Box::new(f)).unwrap();
+        }
+    }
+
+    impl Drop for ThreadPool {
+        fn drop(&mut self) {
+            drop(self.sender.take());
+            for worker in self.workers.drain(..) {
+                if worker.join().is_err() {
+                    eprintln!("a worker had panicked");
+                }
+            }
+        }
+    }
+
+    /// The page at `path`, or `None` if there is none or the path leaves the `pages` folder.
+    fn page(path: &str) -> Option<String> {
+        let relative = Path::new(path.strip_prefix('/')?);
+        if !relative.components().all(|part| matches!(part, Component::Normal(_))) {
+            return None;
+        }
+        fs::read_to_string(Path::new("pages").join(relative)).ok()
+    }
+
+    /// Answers one request with a file from the `pages` folder.
+    fn handle(mut stream: TcpStream) -> io::Result<()> {
+        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+        let mut request = Vec::new();
+        for line in BufReader::new(&stream).lines() {
+            let line = line?;
+            if line.is_empty() {
+                break;
+            }
+            request.push(line);
+        }
+
+        let path = request.first().and_then(|line| line.split(' ').nth(1));
+        let (status, body) = match path {
+            None => ("400 Bad Request", String::from("bad request")),
+            Some(path) => match page(path) {
+                Some(body) => ("200 OK", body),
+                None => ("404 Not Found", String::from("not found")),
+            },
+        };
+        let length = body.len();
+        let response = format!("HTTP/1.1 {status}\r\nContent-Length: {length}\r\n\r\n{body}");
+        stream.write_all(response.as_bytes())
+    }
+
+    /// Serves `count` connections with 4 workers, then finishes the work and returns.
+    fn serve(listener: TcpListener, count: usize) {
+        let pool = ThreadPool::new(4);
+        for stream in listener.incoming().take(count) {
+            let Ok(stream) = stream else { continue };
+            pool.execute(move || {
+                if let Err(error) = handle(stream) {
+                    eprintln!("a request failed: {error}");
+                }
+            });
+        }
+    }
+  harness: |
+    /// The status line and the body of the answer to one request.
+    fn get(address: std::net::SocketAddr, path: &str) -> String {
+        use std::io::Read;
+        let mut stream = TcpStream::connect(address).unwrap();
+        write!(stream, "GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+        let (status, length) = head.split_once("\r\n").unwrap();
+        format!("{status} | {length} | {body}")
+    }
+
+    fn main() {
+        fs::create_dir_all("pages").unwrap();
+        fs::write("pages/index.html", "<h1>hello</h1>").unwrap();
+        fs::write("pages/korean.html", "<p>안녕</p>").unwrap();
+        fs::write("secret.txt", "password").unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || serve(listener, 8));
+
+        // Connects first and sends nothing until the others have been answered.
+        let silent = TcpStream::connect(address).unwrap();
+        println!("{}", get(address, "/index.html"));
+        println!("{}", get(address, "/korean.html"));
+        println!("{}", get(address, "/../secret.txt"));
+        for _ in 0..4 {
+            println!("{}", get(address, "/missing.html"));
+        }
+        drop(silent);
+
+        server.join().unwrap();
+        println!("server stopped");
+    }
+  expect:
+    stdout: |
+      HTTP/1.1 200 OK | Content-Length: 14 | <h1>hello</h1>
+      HTTP/1.1 200 OK | Content-Length: 13 | <p>안녕</p>
+      HTTP/1.1 404 Not Found | Content-Length: 9 | not found
+      HTTP/1.1 404 Not Found | Content-Length: 9 | not found
+      HTTP/1.1 404 Not Found | Content-Length: 9 | not found
+      HTTP/1.1 404 Not Found | Content-Length: 9 | not found
+      HTTP/1.1 404 Not Found | Content-Length: 9 | not found
+      server stopped
+  note:
+    ko: |-
+      고친 코드의 `main`은 원래 테스트가 건드리지 않던 것을 확인합니다.
+
+      | 확인하는 것 | 방법 |
+      |---|---|
+      | 느린 방문자가 남을 막지 않는가 | `silent`가 먼저 연결하고 가만히 있는 동안 나머지가 답을 받는다 |
+      | 한국어 페이지의 길이 | `Content-Length: 13` |
+      | 폴더 밖의 파일 | `/../secret.txt`가 404 |
+      | 없는 페이지가 worker를 죽이지 않는가 | `/missing.html`을 worker 수만큼 네 번 요청해도 모두 답이 온다 |
+
+      원래 코드는 `/missing.html` 한 번으로 worker 넷이 모두 죽었습니다. 첫 번째는 `unwrap()`에서, 나머지 셋은 poison된 `lock().unwrap()`에서입니다. **결함 둘이 만나 하나보다 훨씬 나빠지는 예**입니다.
+
+      `receiver.lock().unwrap()`은 남겨 두었습니다. 이제 lock을 쥔 동안에는 `recv()`만 하므로 그 안에서 panic할 것이 없고, poison될 일도 없습니다.
+
+      더 단단하게 하려면 worker가 `job()`을 `catch_unwind`로 감쌉니다. 지금은 `handle`에 panic할 곳이 보이지 않지만, pool은 앞으로 어떤 closure가 들어올지 모릅니다.
+    en: |-
+      The `main` of the corrected code checks what the original test never touched.
+
+      | What it checks | How |
+      |---|---|
+      | Whether a slow visitor holds others up | `silent` connects first and does nothing while the others get their answers |
+      | The length of a Korean page | `Content-Length: 13` |
+      | A file outside the folder | `/../secret.txt` gives a 404 |
+      | Whether a missing page kills a worker | `/missing.html` is requested four times, as many as there are workers, and every one is answered |
+
+      In the original code a single `/missing.html` killed all four workers: the first at an `unwrap()`, and the other three at the poisoned `lock().unwrap()`. It is **an example of two defects meeting and becoming far worse than either.**
+
+      `receiver.lock().unwrap()` was left as it was. Now only `recv()` happens while the lock is held, so nothing in there can panic and it cannot be poisoned.
+
+      To make it sturdier, the worker wraps `job()` in `catch_unwind`. No place that panics can be seen in `handle` now, but the pool does not know what closures will come in later.
+explain:
+  ko: |-
+    기존 테스트의 방문자는 **한 명씩 와서, 있는 페이지를, ASCII로만** 받아 갑니다. 결함은 모두 그 바깥에 있습니다.
+
+    | 방문자가 하는 일 | 실제로 돌려 본 결과 |
+    |---|---|
+    | 연결만 하고 가만히 있는다 | 다른 방문자의 `/index.html`에도 답이 오지 않는다 |
+    | `/missing.html`을 한 번 요청한다 | 답 없이 끊긴다. worker 넷이 모두 죽고, 다음 `/index.html`도 연결이 끊긴다 |
+    | 연결했다가 아무것도 보내지 않고 끊는다 | `request[0]`에서 panic. 위와 같다 |
+    | `/../secret.txt`를 요청한다 | `200 OK`와 함께 폴더 밖의 파일이 나온다 |
+    | `<p>안녕</p>`가 든 페이지를 요청한다 | `Content-Length: 9`. 실제는 13 byte |
+
+    **23번 줄과 58번 줄을 함께 봅니다.** 58번 줄의 `unwrap()`만 있었다면 요청 하나에 worker 하나를 잃습니다. 23번 줄만 있었다면 느려질 뿐입니다. 둘이 함께 있으면 이렇게 됩니다.
+
+    1. 58번 줄이 panic한다. 이 worker는 23번 줄의 guard를 쥐고 있다
+    2. guard를 쥔 채 panic했으므로 `Mutex`가 poison된다
+    3. `lock()`에서 기다리던 나머지 셋이 깨어나 `unwrap()`에서 panic한다
+    4. `Receiver`를 가진 thread가 모두 사라져 channel의 받는 쪽도 사라진다
+    5. 다음 연결을 받은 `serve`가 33번 줄의 `send(..).unwrap()`에서 panic한다
+
+    방문자 한 명의 오타로 server가 끝납니다. 결함을 하나씩만 보고 "이 요청 하나만 실패하니 minor"라고 적으면 이것을 놓칩니다. panic할 수 있는 줄을 찾았다면 **그 순간 무엇을 쥐고 있는가**까지 봅니다.
+
+    **경로는 문자열이 아니라 조각으로 봅니다.** `path`에 `..`이 들어 있는지 문자열로 찾는 것도 이 코드에서는 통하지만, `a..b.html` 같은 정상 이름까지 막습니다. `Path::components()`는 경로를 조각으로 나눠 주고, `Component::Normal`은 "평범한 이름"만 뜻합니다. `..`은 `ParentDir`, 맨 앞의 `/`는 `RootDir`입니다. 폴더 안에 바깥을 가리키는 symbolic link가 있다면 이것으로도 막지 못하며, 그때는 `canonicalize()`한 결과가 `pages` 아래인지 확인합니다.
+
+    Rust가 막아 준 것도 있습니다. 두 worker가 같은 연결에 동시에 쓰는 일, 닫힌 연결을 다시 쓰는 일, buffer를 넘겨 읽는 일은 이 코드에서 일어나지 않습니다. 남은 결함은 모두 **무엇을 믿었는가**의 문제입니다.
+  en: |-
+    The visitors in the existing test **come one at a time, for pages that exist, in ASCII only.** All the defects are outside that.
+
+    | What a visitor does | Result when actually run |
+    |---|---|
+    | Connects and does nothing | Other visitors get no answer either, even for `/index.html` |
+    | Requests `/missing.html` once | Cut off with no answer. All four workers die, and the next `/index.html` is cut off too |
+    | Connects and leaves without sending anything | A panic at `request[0]`. Same as above |
+    | Requests `/../secret.txt` | A file outside the folder comes out with `200 OK` |
+    | Requests a page holding `<p>안녕</p>` | `Content-Length: 9`. It is really 13 bytes |
+
+    **Look at lines 23 and 58 together.** With only the `unwrap()` on line 58, one request would cost one worker. With only line 23, it would just be slow. With both, this happens.
+
+    1. Line 58 panics. This worker is holding the guard of line 23
+    2. It panicked holding the guard, so the `Mutex` is poisoned
+    3. The other three, waiting at `lock()`, wake up and panic at `unwrap()`
+    4. All the threads that had the `Receiver` are gone, so the receiving side of the channel is gone too
+    5. `serve`, having accepted the next connection, panics at the `send(..).unwrap()` on line 33
+
+    One visitor's typo ends the server. Looking at the defects one by one and writing "only this one request fails, so minor" misses this. On finding a line that can panic, look also at **what is being held at that moment.**
+
+    **Look at a path as parts, not as a string.** Searching `path` for `..` as a string also works in this code, but it blocks normal names such as `a..b.html` too. `Path::components()` splits a path into parts, and `Component::Normal` means only "an ordinary name". `..` is `ParentDir`, and a `/` at the front is `RootDir`. If the folder holds a symbolic link that points outside, this does not stop it either; then check that the result of `canonicalize()` is under `pages`.
+
+    There is also what Rust did rule out. Two workers writing to the same connection at once, using a closed connection again, and reading past the end of a buffer do not happen in this code. The defects left are all a matter of **what was trusted.**

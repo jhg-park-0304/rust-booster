@@ -1,0 +1,93 @@
+id: tcp-cli-address-in-use
+kind: cli
+title:
+  ko: 같은 주소로 server 두 개
+  en: Two servers on one address
+prompt:
+  ko: |-
+    `serve`를 두 번 부릅니다. 두 번째에는 첫 번째 listener가 차지한 주소를 그대로 넘깁니다. 인자 없이 실행했을 때의 결과를 예측하세요.
+  en: |-
+    `serve` is called twice. The second time it is given the very address the first listener has taken. Predict the results of running it with no arguments.
+notes:
+  ko: |-
+    - port `0`은 "비어 있는 port를 하나 골라 달라"는 뜻이고, 골라진 주소는 `local_addr()`로 봅니다.
+  en: |-
+    - Port `0` means "pick me a free port", and `local_addr()` shows the address that was picked.
+code: |
+  use std::net::{SocketAddr, TcpListener};
+
+  fn serve(address: SocketAddr) -> TcpListener {
+      let listener = TcpListener::bind(address).unwrap();
+      println!("listening");
+      listener
+  }
+
+  fn main() {
+      let any_free_port: SocketAddr = "127.0.0.1:0".parse().unwrap();
+
+      let first = serve(any_free_port);
+      let taken = first.local_addr().unwrap();
+
+      let second = serve(taken);
+      println!("two servers: {}", second.local_addr().is_ok());
+  }
+run:
+  args: []
+expect:
+  stdout: |
+    listening
+  stderr: panic
+  exit: 101
+explain:
+  ko: |-
+    | 남기는 것 | 값 |
+    |---|---|
+    | stdout | `listening` 한 줄 |
+    | stderr | panic 메시지 |
+    | exit code | 101 |
+
+    두 번째 `bind`가 실패하고, 4번 줄의 `unwrap()`이 panic합니다.
+
+    ```text
+    called `Result::unwrap()` on an `Err` value: Os { code: 48, kind: AddrInUse, message: "Address already in use" }
+    ```
+
+    한 주소의 한 port는 listener 하나만 가질 수 있습니다. 첫 listener인 `first`가 `main`의 끝까지 살아 있으므로 그 port는 계속 잡혀 있습니다. `code`의 숫자는 운영체제마다 다르지만(macOS 48, Linux 98) `kind: AddrInUse`는 같습니다. 코드에서 구분할 때는 숫자가 아니라 `error.kind()`를 봅니다.
+
+    `bind`가 `Result`를 돌려주는 것은 실행해 봐야 아는 실패이기 때문입니다. 흔한 원인은 셋입니다.
+
+    | 실패 | 원인 |
+    |---|---|
+    | `AddrInUse` | 같은 프로그램이 이미 떠 있다. 개발 중에 가장 자주 본다 |
+    | `PermissionDenied` | 80 같은 1024 아래의 port에 권한이 없다 |
+    | `AddrNotAvailable` | 이 컴퓨터에 없는 IP 주소다 |
+
+    **여기서 `unwrap()`은 결함일까요?** server가 시작하자마자 port를 잡지 못했다면 할 수 있는 일이 없습니다. 멈추는 것이 맞습니다. 다만 사용자에게 필요한 것은 Rust의 panic 메시지가 아니라 어느 주소를 잡지 못했는지입니다. 12장에서 한 것처럼 `main`이 `Result`를 받아 주소와 함께 stderr에 쓰고 exit code 1로 끝내는 편이 낫습니다.
+
+    연결을 **받은 다음의** `unwrap()`은 이야기가 다릅니다. 그때 실패하는 것은 요청 하나인데 멈추는 것은 server 전체입니다. 같은 `unwrap()`이라도 "이 실패로 무엇이 멈추는가"로 판단이 갈립니다.
+  en: |-
+    | What it leaves | Value |
+    |---|---|
+    | stdout | the one line `listening` |
+    | stderr | a panic message |
+    | exit code | 101 |
+
+    The second `bind` fails, and the `unwrap()` on line 4 panics.
+
+    ```text
+    called `Result::unwrap()` on an `Err` value: Os { code: 48, kind: AddrInUse, message: "Address already in use" }
+    ```
+
+    One port of one address can belong to only one listener. The first listener, `first`, lives until the end of `main`, so the port stays taken. The number in `code` differs between operating systems (48 on macOS, 98 on Linux), but `kind: AddrInUse` is the same. When code has to tell failures apart, it looks at `error.kind()`, not at the number.
+
+    `bind` returns a `Result` because this is a failure that only shows on running. There are three common causes.
+
+    | Failure | Cause |
+    |---|---|
+    | `AddrInUse` | The same program is already up. The one seen most during development |
+    | `PermissionDenied` | No permission for a port below 1024, such as 80 |
+    | `AddrNotAvailable` | An IP address this computer does not have |
+
+    **Is the `unwrap()` a defect here?** If a server cannot take its port right at the start, there is nothing it can do. Stopping is right. But what the user needs is not Rust's panic message; it is which address could not be taken. As in chapter 12, it is better for `main` to receive a `Result`, write it to stderr together with the address and end with exit code 1.
+
+    An `unwrap()` **after** a connection has been accepted is another story. What fails then is one request, and what stops is the whole server. For the same `unwrap()`, the judgment turns on "what does this failure stop?"

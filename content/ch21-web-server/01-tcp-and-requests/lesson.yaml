@@ -1,0 +1,15 @@
+id: ch21-tcp-and-requests
+title:
+  ko: 연결을 받고 요청 읽기
+  en: Taking connections and reading requests
+book:
+  section: "21.1"
+  url: https://doc.rust-lang.org/book/ch21-01-single-threaded.html
+probes:
+  - tcp-probe-request-lines
+problems:
+  - tcp-cli-connect-before-accept
+  - tcp-compile-reader-takes-stream
+  - tcp-cli-read-to-the-end
+  - tcp-cli-address-in-use
+  - tcp-fix-visitor-who-says-nothing

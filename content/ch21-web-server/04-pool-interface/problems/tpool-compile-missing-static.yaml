@@ -1,0 +1,90 @@
+id: tpool-compile-missing-static
+kind: compile
+title:
+  ko: "'static을 빼고 기다려 주기"
+  en: "Leaving out 'static, and waiting"
+prompt:
+  ko: |-
+    `execute`의 조건에서 `'static`을 뺐습니다. 대신 `execute`가 돌아가기 전에 `join`으로 thread를 기다립니다. 그러니 closure가 무언가를 빌렸더라도 thread가 더 오래 사는 일은 없습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `'static` was left out of the bounds of `execute`. Instead, `execute` waits for the thread with `join` before it returns. So even if the closure borrowed something, the thread would never outlive it. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::thread;
+
+  struct ThreadPool;
+
+  impl ThreadPool {
+      fn execute<F>(&self, f: F)
+      where
+          F: FnOnce() + Send,
+      {
+          let worker = thread::spawn(f);
+          worker.join().unwrap();
+      }
+  }
+
+  fn main() {
+      let pool = ThreadPool;
+      pool.execute(|| println!("request handled"));
+  }
+expect:
+  compiles: false
+  error: E0310
+  line: 10
+explain:
+  ko: |-
+    컴파일되지 않습니다. 10번 줄에서 `E0310`입니다.
+
+    ```text
+    error[E0310]: the parameter type `F` may not live long enough
+    ```
+
+    11번 줄의 `join`이 thread를 기다린다는 것은 사실입니다. 하지만 컴파일러는 그것을 근거로 삼지 않습니다. **함수를 부르는 곳에서 보는 것은 그 함수의 signature뿐이고**, `thread::spawn`의 signature는 이렇게 말합니다.
+
+    ```rust
+    pub fn spawn<F, T>(f: F) -> JoinHandle<T>
+    where
+        F: FnOnce() -> T + Send + 'static,
+        T: Send + 'static,
+    ```
+
+    `spawn`은 돌려준 `JoinHandle`을 호출한 쪽이 기다릴지 버릴지 모릅니다. 그래서 "언제까지 살아도 괜찮은 것"만 받습니다. 다음 줄에 `join`이 있다는 것은 `spawn`에 전해지지 않습니다.
+
+    고치는 방법은 무엇을 원하는지에 달려 있습니다.
+
+    | 원하는 것 | 방법 |
+    |---|---|
+    | pool에 일을 맡기고 바로 돌아온다 | `F: FnOnce() + Send + 'static`. rustc의 `help`와 같다 |
+    | 빌린 것을 쓰는 일을 돌리고 끝까지 기다린다 | `thread::scope`. 끝날 때까지 기다린다는 약속이 signature 안에 있다 |
+
+    `ThreadPool`에는 첫 번째가 맞습니다. 11번 줄처럼 매번 `join`하면 한 번에 일 하나만 하는 pool이 되어 만든 이유가 없어집니다. 그리고 `join`을 빼는 순간 이 조건은 정말로 필요합니다.
+
+    에러가 나는 자리도 볼 만합니다. `main`의 closure는 아무것도 빌리지 않으므로 실제로는 문제가 없는데, 에러는 부르는 쪽이 아니라 **`execute`의 본문**에서 납니다. generic 함수는 조건에 적힌 것만 갖고 한 번 검사되기 때문입니다. "지금 쓰는 곳에서는 괜찮다"는 generic 함수를 통과시키는 근거가 되지 못합니다.
+  en: |-
+    It does not compile. `E0310` on line 10.
+
+    ```text
+    error[E0310]: the parameter type `F` may not live long enough
+    ```
+
+    It is true that the `join` on line 11 waits for the thread. But the compiler does not take that as grounds. **All it looks at where a function is called is the signature of that function,** and the signature of `thread::spawn` says this.
+
+    ```rust
+    pub fn spawn<F, T>(f: F) -> JoinHandle<T>
+    where
+        F: FnOnce() -> T + Send + 'static,
+        T: Send + 'static,
+    ```
+
+    `spawn` does not know whether the caller will wait on the `JoinHandle` it returns or throw it away. So it takes only "what may live as long as it likes". That there is a `join` on the next line is not passed on to `spawn`.
+
+    The fix depends on what is wanted.
+
+    | What is wanted | How |
+    |---|---|
+    | Hand a job to the pool and return at once | `F: FnOnce() + Send + 'static`. The same as rustc's `help` |
+    | Run a job that uses borrowed things and wait to the end | `thread::scope`. The promise to wait until the end is inside its signature |
+
+    For a `ThreadPool` the first is right. With a `join` every time, as on line 11, it is a pool that does one job at a time, and there is no reason to have made it. And the moment the `join` is taken out, the bound really is needed.
+
+    Where the error appears is worth a look too. The closure in `main` borrows nothing, so in fact there is no problem, and yet the error comes not at the caller but **in the body of `execute`.** A generic function is checked once, with only what its bounds say. "It is fine where it is used now" does not count as grounds for letting a generic function through.

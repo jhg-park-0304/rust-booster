@@ -1,0 +1,104 @@
+id: resp-trace-whole-line-routing
+kind: trace
+title:
+  ko: request line 전체와 비교하기
+  en: Matching on the whole request line
+prompt:
+  ko: |-
+    `route`는 request line 한 줄을 통째로 비교해서 어느 파일을 보낼지 정합니다. 이 프로그램은 무엇을 출력할까요?
+  en: |-
+    `route` decides which file to send by comparing the whole request line at once. What does this program print?
+code: |
+  fn route(request_line: &str) -> (&'static str, &'static str) {
+      match request_line {
+          "GET / HTTP/1.1" => ("200 OK", "hello.html"),
+          "GET /about HTTP/1.1" => ("200 OK", "about.html"),
+          _ => ("404 NOT FOUND", "404.html"),
+      }
+  }
+
+  fn main() {
+      let requests = [
+          "GET / HTTP/1.1",
+          "GET /about/ HTTP/1.1",
+          "GET /?from=mail HTTP/1.1",
+          "HEAD / HTTP/1.1",
+          "GET /about HTTP/1.1",
+      ];
+      for request_line in requests {
+          let (status, file) = route(request_line);
+          println!("{status} {file}");
+      }
+  }
+expect:
+  stdout: |
+    200 OK hello.html
+    404 NOT FOUND 404.html
+    404 NOT FOUND 404.html
+    404 NOT FOUND 404.html
+    200 OK about.html
+explain:
+  ko: |-
+    문자열 literal pattern은 **전체가 똑같을 때만** 맞습니다. 앞부분만 같은 것은 맞지 않습니다.
+
+    | request line | 다른 곳 | 결과 |
+    |---|---|---|
+    | `GET / HTTP/1.1` | | 200 |
+    | `GET /about/ HTTP/1.1` | 끝의 `/` | 404 |
+    | `GET /?from=mail HTTP/1.1` | `?from=mail`, 메일의 링크에 흔히 붙는다 | 404 |
+    | `HEAD / HTTP/1.1` | method. body 없이 header만 달라는 요청 | 404 |
+    | `GET /about HTTP/1.1` | | 200 |
+
+    Book의 server가 이렇게 쓰여 있고, 페이지 두 개를 보여 주는 데는 충분합니다. 이 문제에서 볼 것은 **무엇을 놓치는지 알고 고른 것인가**입니다. 운영하는 server라면 `/?from=mail`로 들어온 사용자가 404를 보는 것은 버그입니다.
+
+    한 걸음 나아가려면 줄을 나눕니다.
+
+    ```rust
+    let mut parts = request_line.split(' ');
+    let (Some(method), Some(target)) = (parts.next(), parts.next()) else {
+        return ("400 BAD REQUEST", "400.html");
+    };
+    let path = target.split('?').next().unwrap_or(target);
+
+    match (method, path) {
+        ("GET" | "HEAD", "/") => ("200 OK", "hello.html"),
+        ("GET" | "HEAD", "/about" | "/about/") => ("200 OK", "about.html"),
+        _ => ("404 NOT FOUND", "404.html"),
+    }
+    ```
+
+    19장의 tuple pattern과 or pattern이 그대로 쓰입니다. 그런데 이렇게 하나씩 더하다 보면 HTTP의 규칙을 다시 만들게 됩니다. `%20` 같은 encoding, header 이름의 대소문자, chunked body가 남아 있습니다. 그 지점이 crate(`httparse`, `hyper`, `axum`)를 쓸 자리입니다.
+
+    전체를 비교하는 방식에는 장점도 하나 있습니다. **모르는 것은 모두 404입니다.** 요청의 글자가 파일 이름으로 흘러가지 않으므로, 이상한 경로로 다른 파일을 읽히는 공격이 통할 길이 없습니다.
+  en: |-
+    A string literal pattern matches **only when the whole is identical.** Having the same beginning is not enough.
+
+    | Request line | Where it differs | Result |
+    |---|---|---|
+    | `GET / HTTP/1.1` | | 200 |
+    | `GET /about/ HTTP/1.1` | the `/` at the end | 404 |
+    | `GET /?from=mail HTTP/1.1` | `?from=mail`, often added to links in mails | 404 |
+    | `HEAD / HTTP/1.1` | the method. It asks for the headers with no body | 404 |
+    | `GET /about HTTP/1.1` | | 200 |
+
+    The Book's server is written this way, and for showing two pages it is enough. The thing to look at in this problem is **whether it was chosen knowing what it misses.** In a server that is in use, a visitor who comes in through `/?from=mail` and sees a 404 is a bug.
+
+    To go one step further, split the line.
+
+    ```rust
+    let mut parts = request_line.split(' ');
+    let (Some(method), Some(target)) = (parts.next(), parts.next()) else {
+        return ("400 BAD REQUEST", "400.html");
+    };
+    let path = target.split('?').next().unwrap_or(target);
+
+    match (method, path) {
+        ("GET" | "HEAD", "/") => ("200 OK", "hello.html"),
+        ("GET" | "HEAD", "/about" | "/about/") => ("200 OK", "about.html"),
+        _ => ("404 NOT FOUND", "404.html"),
+    }
+    ```
+
+    The tuple patterns and or-patterns of chapter 19 are used as they are. But adding things one at a time like this ends in rebuilding the rules of HTTP. Encodings such as `%20`, the case of header names and chunked bodies are still left. That is the point where a crate (`httparse`, `hyper`, `axum`) belongs.
+
+    Comparing the whole line has one advantage as well. **Everything unknown is a 404.** The text of the request does not flow into a file name, so an attack that uses an odd path to have some other file read has no way in.
