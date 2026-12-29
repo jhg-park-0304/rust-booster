@@ -1,0 +1,141 @@
+id: destr-compile-mut-in-a-borrowing-pattern
+kind: compile
+title:
+  ko: "&stock을 도는 pattern 안의 mut"
+  en: "mut inside a pattern that loops over &stock"
+prompt:
+  ko: |-
+    재고 수량을 하나씩 늘려 찍으려고 pattern의 `count` 앞에 `mut`를 붙였습니다. 이 프로젝트는 edition 2024입니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    To print each stock count increased by one, `mut` is put in front of `count` in the pattern. This project is edition 2024. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn main() {
+      let stock = vec![(String::from("tea"), 3), (String::from("jam"), 0)];
+
+      for (name, mut count) in &stock {
+          count += 1;
+          println!("{name}: {count}");
+      }
+      println!("{stock:?}");
+  }
+expect:
+  compiles: false
+  error: no-code
+  line: 4
+explain:
+  ko: |-
+    컴파일되지 않습니다. 4번 줄이고, 이 에러에는 번호가 없습니다.
+
+    ```text
+    error: cannot mutably bind by value within an implicitly-borrowing pattern
+     --> src/main.rs:4:16
+      |
+    4 |     for (name, mut count) in &stock {
+      |                ^^^ `mut` binding modifier not allowed when implicitly borrowing
+      |
+      = note: for more information, see <https://doc.rust-lang.org/reference/patterns.html#binding-modes>
+    note: matching on a reference type with a non-reference pattern implicitly borrows the contents
+     --> src/main.rs:4:9
+      |
+    4 |     for (name, mut count) in &stock {
+      |         ^^^^^^^^^^^^^^^^^ this non-reference pattern matches on a reference type `&_`
+    help: match on the reference with a reference pattern and borrow explicitly using a variable binding mode
+      |
+    4 |     for &(ref name, mut count) in &stock {
+      |         + +++
+    ```
+
+    `&stock`을 돌면 `&(String, i32)`가 나오고, pattern `(name, mut count)`에는 `&`가 없습니다. 이럴 때 Rust는 reference를 따라 들어가 이름들을 reference로 묶습니다. rustc는 이것을 "implicitly borrowing"이라고 부릅니다. `name`은 `&String`, `count`는 `&i32`가 될 차례입니다.
+
+    그 자리에 `mut count`를 쓰면 뜻이 애매해집니다. 읽는 사람은 둘 가운데 하나를 떠올립니다.
+
+    - `count`가 `&mut i32`여서 `stock` 안의 수량이 바뀐다.
+    - `count`가 `i32` 복사본이고, 그 복사본만 바뀐다.
+
+    edition 2021에서는 이 코드가 컴파일됐고, 뜻은 둘째였습니다. 같은 파일을 2021로 돌리면 이렇게 나옵니다.
+
+    ```text
+    tea: 4
+    jam: 1
+    [("tea", 3), ("jam", 0)]
+    ```
+
+    수량을 늘려 찍었지만 `stock`은 그대로입니다. `mut` 하나 때문에 `count`만 빌리는 것을 그만두고 값으로 복사됐습니다. 원본을 고치려던 사람에게는 조용한 버그입니다. edition 2024는 이 모양을 아예 받지 않고, 어느 쪽인지 적게 합니다.
+
+    ```rust
+    // 복사본을 바꾼다. 원본은 그대로다
+    for (name, count) in &stock {
+        let count = count + 1;
+        println!("{name}: {count}");
+    }
+
+    // 원본을 바꾼다
+    for (name, count) in &mut stock {       // stock은 let mut이어야 한다
+        *count += 1;
+        println!("{name}: {count}");
+    }
+    ```
+
+    rustc가 권한 `&(ref name, mut count)`도 됩니다. `&`로 reference를 직접 벗기면 "implicitly borrowing"이 아니게 되므로 이름마다 `ref`와 `mut`를 붙일 수 있습니다. 2021의 동작을 그대로 적은 모양이고, 새 코드에서는 위의 두 가지가 읽기 쉽습니다.
+
+    `ref`도 같은 규칙입니다. `for (ref name, count) in &stock`은 "cannot explicitly borrow within an implicitly-borrowing pattern"입니다. 이미 빌리고 있는데 또 빌린다고 적었기 때문이고, `ref`를 지우면 됩니다.
+
+    이 에러는 edition 2021로 쓴 코드나 오래된 글의 예제를 2024 프로젝트에 옮길 때 만납니다. 규칙은 하나로 줄일 수 있습니다. **reference를 `&` 없는 pattern에 맞출 때는 이름만 씁니다.**
+  en: |-
+    It does not compile. It is line 4, and this error has no number.
+
+    ```text
+    error: cannot mutably bind by value within an implicitly-borrowing pattern
+     --> src/main.rs:4:16
+      |
+    4 |     for (name, mut count) in &stock {
+      |                ^^^ `mut` binding modifier not allowed when implicitly borrowing
+      |
+      = note: for more information, see <https://doc.rust-lang.org/reference/patterns.html#binding-modes>
+    note: matching on a reference type with a non-reference pattern implicitly borrows the contents
+     --> src/main.rs:4:9
+      |
+    4 |     for (name, mut count) in &stock {
+      |         ^^^^^^^^^^^^^^^^^ this non-reference pattern matches on a reference type `&_`
+    help: match on the reference with a reference pattern and borrow explicitly using a variable binding mode
+      |
+    4 |     for &(ref name, mut count) in &stock {
+      |         + +++
+    ```
+
+    Looping over `&stock` yields `&(String, i32)`, and the pattern `(name, mut count)` has no `&`. In that situation Rust follows the reference and binds the names as references. rustc calls this "implicitly borrowing". `name` is about to be a `&String` and `count` a `&i32`.
+
+    Writing `mut count` there makes the meaning unclear. A reader thinks of one of two things.
+
+    - `count` is a `&mut i32`, so the count inside `stock` changes.
+    - `count` is an `i32` copy, and only the copy changes.
+
+    In edition 2021 this code compiled, and the meaning was the second. Run as 2021, the same file prints this.
+
+    ```text
+    tea: 4
+    jam: 1
+    [("tea", 3), ("jam", 0)]
+    ```
+
+    The counts are printed increased, and `stock` is unchanged. Because of one `mut`, `count` alone stopped borrowing and was copied by value. For someone who meant to change the original that is a silent bug. Edition 2024 does not accept this shape at all and makes you write which one you mean.
+
+    ```rust
+    // change a copy. The original stays
+    for (name, count) in &stock {
+        let count = count + 1;
+        println!("{name}: {count}");
+    }
+
+    // change the original
+    for (name, count) in &mut stock {       // stock has to be let mut
+        *count += 1;
+        println!("{name}: {count}");
+    }
+    ```
+
+    The `&(ref name, mut count)` that rustc suggested works too. Taking the reference off by hand with `&` means it is no longer "implicitly borrowing", so each name can carry `ref` and `mut`. That shape spells out what 2021 did, and in new code the two above are easier to read.
+
+    `ref` follows the same rule. `for (ref name, count) in &stock` is "cannot explicitly borrow within an implicitly-borrowing pattern": it says "borrow" where borrowing is already happening, and deleting the `ref` fixes it.
+
+    You meet this error when code written for edition 2021, or an example from an older article, is moved into a 2024 project. The rule comes down to one line. **When a reference is matched against a pattern without a `&`, write names and nothing else.**

@@ -1,0 +1,16 @@
+id: ch19-ignoring-values
+title:
+  ko: "값 무시하기: _, _x, .."
+  en: "Ignoring values: _, _x and .."
+book:
+  section: "19.3"
+  url: https://doc.rust-lang.org/book/ch19-03-pattern-syntax.html#ignoring-values-in-a-pattern
+probes:
+  - ignore-probe-underscore-name-takes-the-value
+problems:
+  - ignore-compile-underscore-takes-nothing
+  - ignore-trace-let-underscore-drops-at-once
+  - ignore-trace-nested-underscore-and-rest
+  - ignore-compile-rest-twice-in-a-tuple
+  - ignore-compile-pattern-misses-a-new-field
+  - ignore-fix-check-the-note-without-taking-it

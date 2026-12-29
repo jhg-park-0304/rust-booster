@@ -1,0 +1,91 @@
+id: ignore-compile-rest-twice-in-a-tuple
+kind: compile
+title:
+  ko: "tuple pattern에 ..를 두 번"
+  en: ".. twice in a tuple pattern"
+prompt:
+  ko: |-
+    다섯 바퀴의 기록에서 4번 줄은 처음과 마지막을, 7번 줄은 가운데 값을 꺼내려 합니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    From the times of five laps, line 4 means to take the first and the last, and line 7 the one in the middle. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn main() {
+      let lap_times = (71, 69, 70, 68, 72);
+
+      let (first, .., last) = lap_times;
+      println!("first {first}, last {last}");
+
+      let (.., middle, ..) = lap_times;
+      println!("middle {middle}");
+  }
+expect:
+  compiles: false
+  error: no-code
+  line: 7
+explain:
+  ko: |-
+    컴파일되지 않습니다. 7번 줄이고, 이 에러에는 번호가 없습니다.
+
+    ```text
+    error: `..` can only be used once per tuple pattern
+     --> src/main.rs:7:22
+      |
+    7 |     let (.., middle, ..) = lap_times;
+      |          --          ^^ can only be used once per tuple pattern
+      |          |
+      |          previously used here
+    ```
+
+    `..`는 "남은 자리 전부"입니다. 몇 자리인지는 적지 않고, rustc가 전체 길이에서 나머지 pattern의 수를 빼서 정합니다.
+
+    | pattern | 길이 5인 tuple에서 `..`가 덮는 자리 |
+    |---|---|
+    | `(first, .., last)` | 가운데 3개 |
+    | `(first, ..)` | 뒤의 4개 |
+    | `(.., last)` | 앞의 4개 |
+    | `(.., middle, ..)` | 정할 수 없다 |
+
+    4번 줄은 `..`가 하나라서 답이 하나뿐입니다. 7번 줄은 `..`가 둘이라 `middle`이 몇 번째인지 정할 방법이 없습니다. 앞의 `..`가 0개를 덮으면 `middle`은 71이고, 2개를 덮으면 70이고, 4개를 덮으면 72입니다. "가운데"라는 뜻은 변수 이름에만 있고 pattern에는 없습니다. Book의 표현으로는 `..`의 사용이 **모호하지 않아야** 합니다.
+
+    가운데 값을 꺼내려면 자리를 세어 줍니다.
+
+    ```rust
+    let (_, _, middle, ..) = lap_times;   // 또는 (_, _, middle, _, _)
+    ```
+
+    `_`는 정확히 한 자리이므로 `middle`이 셋째라는 것이 pattern에 적힙니다. tuple처럼 자리로 구분하는 것(tuple struct, tuple variant, slice도 같습니다)에서는 **`..`는 한 번**, 나머지 위치는 `_`로 맞춥니다.
+
+    이름으로 구분하는 struct pattern에서는 사정이 다릅니다. field를 이름으로 고르므로 셀 자리가 없고, `..`는 "적지 않은 field 전부"라는 뜻으로 **맨 끝에 한 번만** 옵니다. `Point { .., z }`라고 쓰면 rustc는 `..`를 끝으로 옮기라고 합니다.
+  en: |-
+    It does not compile. The line is 7, and this error has no code.
+
+    ```text
+    error: `..` can only be used once per tuple pattern
+     --> src/main.rs:7:22
+      |
+    7 |     let (.., middle, ..) = lap_times;
+      |          --          ^^ can only be used once per tuple pattern
+      |          |
+      |          previously used here
+    ```
+
+    `..` is "all the positions that remain". How many is not written; rustc works it out by taking the number of other patterns from the full length.
+
+    | Pattern | Positions the `..` covers in a tuple of 5 |
+    |---|---|
+    | `(first, .., last)` | the 3 in the middle |
+    | `(first, ..)` | the 4 at the back |
+    | `(.., last)` | the 4 at the front |
+    | `(.., middle, ..)` | cannot be decided |
+
+    Line 4 has one `..`, so there is one answer. Line 7 has two, and there is no way to settle which position `middle` is. If the first `..` covers none, `middle` is 71; if it covers 2, 70; if 4, 72. The meaning "middle" is only in the variable's name and not in the pattern. In the Book's words, the use of `..` must be **unambiguous**.
+
+    To take the middle value, count the positions.
+
+    ```rust
+    let (_, _, middle, ..) = lap_times;   // or (_, _, middle, _, _)
+    ```
+
+    A `_` is exactly one position, so the pattern now says that `middle` is the third. In anything told apart by position, as a tuple is (a tuple struct, a tuple variant and a slice are the same), **`..` appears once**, and the other positions are set with `_`.
+
+    A struct pattern, which is told apart by name, is different. Fields are picked by name, so there are no positions to count, and `..` means "every field not written" and comes **once, at the very end**. For `Point { .., z }` rustc says to move the `..` to the end.

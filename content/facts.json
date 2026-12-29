@@ -1284,6 +1284,71 @@
         "stdout": "User { name: \"ferris\", age: 3 }\nferris 3"
       }
     },
+    "destr-compile-mut-in-a-borrowing-pattern": {
+      "hash": "cfae37fe03c12b82",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "primaryLine": 4,
+        "relatedLines": [],
+        "rendered": "error: cannot mutably bind by value within an implicitly-borrowing pattern\n --> main.rs:4:16\n  |\n4 |     for (name, mut count) in &stock {\n  |                ^^^ `mut` binding modifier not allowed when implicitly borrowing\n  |\n  = note: for more information, see <https://doc.rust-lang.org/reference/patterns.html#binding-modes>\nnote: matching on a reference type with a non-reference pattern implicitly borrows the contents\n --> main.rs:4:9\n  |\n4 |     for (name, mut count) in &stock {\n  |         ^^^^^^^^^^^^^^^^^ this non-reference pattern matches on a reference type `&_`\nhelp: match on the reference with a reference pattern and borrow explicitly using a variable binding mode\n  |\n4 |     for &(ref name, mut count) in &stock {\n  |         + +++"
+      }
+    },
+    "destr-compile-partly-moved-ticket": {
+      "hash": "dd63085d82d2890d",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 17,
+        "relatedLines": [
+          {
+            "line": 14,
+            "label": "value moved here"
+          }
+        ],
+        "rendered": "error[E0382]: borrow of moved value: `ticket.title`\n  --> main.rs:17:35\n   |\n14 |     let Ticket { id, title, .. } = ticket;\n   |                      ----- value moved here\n...\n17 |     println!(\"#{} {}\", ticket.id, ticket.title);\n   |                                   ^^^^^^^^^^^^ value borrowed here after move\n   |\n   = note: move occurs because `ticket.title` has type `String`, which does not implement the `Copy` trait\nhelp: borrow this binding in the pattern to avoid moving the value\n   |\n14 |     let Ticket { id, ref title, .. } = ticket;\n   |                      +++"
+      }
+    },
+    "destr-compile-take-title-from-a-reference": {
+      "hash": "5eebdbe74ed4a4bb",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0507",
+        "primaryLine": 13,
+        "relatedLines": [],
+        "rendered": "error[E0507]: cannot move out of `best.title` which is behind a shared reference\n  --> main.rs:13:30\n   |\n13 |     let Song { title, .. } = *best;\n   |                -----         ^^^^^\n   |                |\n   |                data moved here because `title` has type `String`, which does not implement the `Copy` trait\n   |\nhelp: consider removing the dereference here\n   |\n13 -     let Song { title, .. } = *best;\n13 +     let Song { title, .. } = best;\n   |"
+      }
+    },
+    "destr-fix-match-on-the-reference": {
+      "hash": "fd078797c32da613",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0507]: cannot move out of `item.title` as enum variant `Book` which is behind a shared reference\n --> main.rs:7:11\n  |\n7 |     match *item {\n  |           ^^^^^\n8 |         Item::Book { title, pages } => format!(\"{title} ({pages} pages)\"),\n  |                      ----- data moved here\n9 |         Item::Film { title, minutes } => format!(\"{title} ({minutes} min)\"),\n  |                      ----- ...and here\n  |\n  = note: move occurs because these variables have types that don't implement the `Copy` trait\nhelp: consider removing the dereference here\n  |\n7 -     match *item {\n7 +     match item {\n  |"
+      }
+    },
+    "destr-probe-point-on-an-axis": {
+      "hash": "8e0fb1ba6b984876",
+      "facts": {
+        "kind": "trace",
+        "stdout": "on the y axis at 7\non the x axis at 3\non the x axis at 0\non neither axis: (2, 5)"
+      }
+    },
+    "destr-trace-nested-commands": {
+      "hash": "f6149e453d302002",
+      "facts": {
+        "kind": "trace",
+        "stdout": "slide to 2\nmove to 3,3\nno blue, red 10\nrgb 0 160 255\nwrite 5 chars\ngray 7\nquit"
+      }
+    },
+    "destr-trace-pattern-on-a-mut-reference": {
+      "hash": "eb36675f61848700",
+      "facts": {
+        "kind": "trace",
+        "stdout": "ana: hp 30, shield Some(-11)\nbo: hp 12, shield None"
+      }
+    },
     "disp-compile-box-dyn-is-not-draw": {
       "hash": "dfda299234d2d223",
       "facts": {
@@ -2355,6 +2420,73 @@
         "stdout": "adult\nunknown\nminor"
       }
     },
+    "ignore-compile-pattern-misses-a-new-field": {
+      "hash": "377c675a994027ac",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0027",
+        "primaryLine": 9,
+        "relatedLines": [],
+        "rendered": "error[E0027]: pattern does not mention field `font_size`\n --> main.rs:9:9\n  |\n9 |     let Settings { volume, muted, theme } = a;\n  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ missing field `font_size`\n  |\nhelp: include the missing field in the pattern\n  |\n9 |     let Settings { volume, muted, theme, font_size } = a;\n  |                                        +++++++++++\nhelp: if you don't care about this missing field, you can explicitly ignore it\n  |\n9 |     let Settings { volume, muted, theme, font_size: _ } = a;\n  |                                        ++++++++++++++\nhelp: or always ignore missing fields here\n  |\n9 |     let Settings { volume, muted, theme, .. } = a;\n  |                                        ++++"
+      }
+    },
+    "ignore-compile-rest-twice-in-a-tuple": {
+      "hash": "8cb5dccc0fce6cf1",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "primaryLine": 7,
+        "relatedLines": [],
+        "rendered": "error: `..` can only be used once per tuple pattern\n --> main.rs:7:22\n  |\n7 |     let (.., middle, ..) = lap_times;\n  |          --          ^^ can only be used once per tuple pattern\n  |          |\n  |          previously used here"
+      }
+    },
+    "ignore-compile-underscore-takes-nothing": {
+      "hash": "d8c700157726813a",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "there is a note\nSome(\"call back at 3\")\nana ana@example.com 3"
+      }
+    },
+    "ignore-fix-check-the-note-without-taking-it": {
+      "hash": "84ac356e4cc74583",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0382]: borrow of partially moved value: `order.note`\n  --> main.rs:18:76\n   |\n14 |     if let Order { note: Some(_note), .. } = order {\n   |                               ----- value partially moved here\n...\n18 |     println!(\"#{} with {} items, note: {:?}\", order.id, order.items.len(), order.note);\n   |                                                                            ^^^^^^^^^^ value borrowed here after partial move\n   |\n   = note: partial move occurs because value has type `String`, which does not implement the `Copy` trait\nhelp: borrow this binding in the pattern to avoid moving the value\n   |\n14 |     if let Order { note: Some(ref _note), .. } = order {\n   |                               +++"
+      }
+    },
+    "ignore-probe-underscore-name-takes-the-value": {
+      "hash": "fdf96ca91e4be6d9",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 8,
+        "relatedLines": [
+          {
+            "line": 4,
+            "label": "value partially moved here"
+          }
+        ],
+        "rendered": "error[E0382]: borrow of partially moved value: `note`\n --> main.rs:8:16\n  |\n4 |     if let Some(_text) = note {\n  |                 ----- value partially moved here\n...\n8 |     println!(\"{note:?}\");\n  |                ^^^^ value borrowed here after partial move\n  |\n  = note: partial move occurs because value has type `String`, which does not implement the `Copy` trait\nhelp: borrow this binding in the pattern to avoid moving the value\n  |\n4 |     if let Some(ref _text) = note {\n  |                 +++"
+      }
+    },
+    "ignore-trace-let-underscore-drops-at-once": {
+      "hash": "53321e2ce5cb8fe7",
+      "facts": {
+        "kind": "trace",
+        "stdout": "begin load\nbegin parse\nend parse\nworking\nbegin check\nbegin save\nend check\ndone\nend save\nend load"
+      }
+    },
+    "ignore-trace-nested-underscore-and-rest": {
+      "hash": "062330af282b7582",
+      "facts": {
+        "kind": "trace",
+        "stdout": "kept: nothing requested\nupdated\nkept: already customized\nkept: nothing requested\nvolume Some(7)\n2024 5 30"
+      }
+    },
     "ilab-compare-first-affordable": {
       "hash": "8c43efc500d0ba1a",
       "facts": {
@@ -3046,6 +3178,63 @@
       "facts": {
         "kind": "trace",
         "stdout": "4 6\n6 8"
+      }
+    },
+    "mguard-compile-guards-do-not-count": {
+      "hash": "85ad418f079f7a2a",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0004",
+        "primaryLine": 2,
+        "relatedLines": [],
+        "rendered": "error[E0004]: non-exhaustive patterns: `i32::MIN..=i32::MAX` not covered\n --> main.rs:2:11\n  |\n2 |     match n {\n  |           ^ pattern `i32::MIN..=i32::MAX` not covered\n  |\n  = note: the matched value is of type `i32`\n  = note: match arms with guards don't count towards exhaustivity\nhelp: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern or an explicit pattern as shown\n  |\n5 ~         n if n > 0 => \"positive\",\n6 ~         i32::MIN..=i32::MAX => todo!(),\n  |"
+      }
+    },
+    "mguard-compile-whole-and-part-both-move": {
+      "hash": "bbb6df707cc04a0e",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0382",
+        "primaryLine": 14,
+        "relatedLines": [],
+        "rendered": "error[E0382]: use of partially moved value: `job`\n  --> main.rs:14:9\n   |\n14 |         failed @ Job { name, retries: 3.. } => {\n   |         ^^^^^^         ---- value partially moved here\n   |         |\n   |         value used here after partial move\n   |\n   = note: partial move occurs because `job.name` has type `String`, which does not implement the `Copy` trait\nhelp: borrow this binding in the pattern to avoid moving the value\n   |\n14 |         ref failed @ Job { ref name, retries: 3.. } => {\n   |         +++                +++"
+      }
+    },
+    "mguard-fix-bind-the-value-the-range-tests": {
+      "hash": "62bb3e7b85bf38ab",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0425]: cannot find value `celsius` in this scope\n --> main.rs:8:82\n  |\n8 |         Reading { sensor, celsius: -40..=-1 } => format!(\"{sensor}: freezing at {celsius}\"),\n  |                                                                                  ^^^^^^^ not found in this scope"
+      }
+    },
+    "mguard-probe-guard-covers-every-alternative": {
+      "hash": "ea77daa694366d9c",
+      "facts": {
+        "kind": "trace",
+        "stdout": "400\n400\n900\n2500\n1200"
+      }
+    },
+    "mguard-trace-at-binds-what-it-tests": {
+      "hash": "8f3f28e82c33a09c",
+      "facts": {
+        "kind": "trace",
+        "stdout": "login: root\nlogin: staff 42\nlogin: user 100\nhttp: ok\nhttp: redirect 302\nhttp: 304\nhttp: plain error 500\nhttp: error 404"
+      }
+    },
+    "mguard-trace-failed-guard-falls-through": {
+      "hash": "bd9710297e78d131",
+      "facts": {
+        "kind": "trace",
+        "stdout": "total 2000: discount 300\ntotal 2000: discount 100\ntotal 8000: discount 800\ntotal 8000: discount 500\ntotal 8000: discount 0"
+      }
+    },
+    "mguard-trace-slice-patterns-with-rest": {
+      "hash": "e3088f9aa2e81869",
+      "facts": {
+        "kind": "trace",
+        "stdout": "add milk\nadd 3 items\nadd 0 items\nnothing to do\nmove a -> d\ncannot run move (1 args)\ncannot run remove (1 args)"
       }
     },
     "mix-cli-nested-block-on": {
@@ -4016,6 +4205,36 @@
         "stdout": "main\nkitchen\noven oven kitchen main"
       }
     },
+    "patlab-compare-command-parsing": {
+      "hash": "463f2caddcce6d43",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "patlab-compare-fee-bands": {
+      "hash": "d90e31236c007774",
+      "facts": {
+        "kind": "compare"
+      }
+    },
+    "patlab-design-every-field-considered": {
+      "hash": "5f6103830e5b5cbd",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "patlab-design-skip-bad-lines": {
+      "hash": "a93d05b80726cb4f",
+      "facts": {
+        "kind": "design"
+      }
+    },
+    "patlab-review-inventory-events": {
+      "hash": "828f9c87ffc37078",
+      "facts": {
+        "kind": "review"
+      }
+    },
     "pin-cli-forgot-waker": {
       "hash": "7e9c078f60b99737",
       "facts": {
@@ -4351,6 +4570,72 @@
       "hash": "c180cb8e23b1567b",
       "facts": {
         "kind": "review"
+      }
+    },
+    "places-compile-enumerate-shape": {
+      "hash": "0bad3484a54bbbb7",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 4,
+        "relatedLines": [],
+        "rendered": "error[E0308]: mismatched types\n --> main.rs:4:9\n  |\n4 |     for (rank, name, score) in scores.iter().enumerate() {\n  |         ^^^^^^^^^^^^^^^^^^^    ------------------------- this is an iterator with items of type `(usize, &(&str, {integer}))`\n  |         |\n  |         expected a tuple with 2 elements, found one with 3 elements\n  |\n  = note: expected tuple `(usize, &(&str, {integer}))`\n             found tuple `(_, _, _)`"
+      }
+    },
+    "places-compile-let-chain": {
+      "hash": "fd14701cb5526dad",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "30\n20\n0\n0"
+      }
+    },
+    "places-fix-move-out-of-borrowed-tuple": {
+      "hash": "00089100128fa124",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0507]: cannot move out of a shared reference\n --> main.rs:9:29\n  |\n9 |     for &(name, minutes) in &entries {\n  |           ----              ^^^^^^^^\n  |           |\n  |           data moved here because `name` has type `String`, which does not implement the `Copy` trait\n  |\nhelp: consider borrowing the pattern binding\n  |\n9 |     for &(ref name, minutes) in &entries {\n  |           +++"
+      }
+    },
+    "places-probe-tuple-of-three": {
+      "hash": "9f7d04cd9ec63b84",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 15,
+        "relatedLines": [],
+        "rendered": "error[E0308]: mismatched types\n  --> main.rs:15:9\n   |\n15 |     let (low, high) = stats(&scores);\n   |         ^^^^^^^^^^^   -------------- this expression has type `(u32, u32, u32)`\n   |         |\n   |         expected a tuple with 3 elements, found one with 2 elements\n   |\n   = note: expected tuple `(u32, u32, u32)`\n              found tuple `(_, _)`"
+      }
+    },
+    "places-trace-for-and-closure-patterns": {
+      "hash": "144d5fe95d4e66e3",
+      "facts": {
+        "kind": "trace",
+        "stdout": "1: tea x3 = 750\n2: cake x1 = 900\n3: jam x2 = 800\n[\"cake\", \"jam\"]\ntotal 2450"
+      }
+    },
+    "places-trace-if-let-else-if-chain": {
+      "hash": "b33e882e6da92bd5",
+      "facts": {
+        "kind": "trace",
+        "stdout": "senior price\ncoupon SPRING\nmember price\nask at the desk\nask at the desk"
+      }
+    },
+    "places-trace-if-let-skips-a-variant": {
+      "hash": "5462b1fb346a2af8",
+      "facts": {
+        "kind": "trace",
+        "stdout": "click at 3,4\nkey q\nhandled 4 of 5, offset 3"
+      }
+    },
+    "places-trace-while-let-pop": {
+      "hash": "bdeb5f8d1117bbbd",
+      "facts": {
+        "kind": "trace",
+        "stdout": "email failed, retry\nbackup failed, retry\nreport ok\nemail ok\nbackup failed, retry\nbackup ok\n[\"report\", \"email\", \"backup\"]"
       }
     },
     "pon-compile-raw-number": {
@@ -4762,6 +5047,74 @@
         "stdout": "true false false\n10 980"
       }
     },
+    "psyn-compile-range-of-strings": {
+      "hash": "a0b6e315260369e9",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0029",
+        "primaryLine": 3,
+        "relatedLines": [],
+        "rendered": "error[E0029]: only `char` and numeric types are allowed in range patterns\n --> main.rs:3:9\n  |\n3 |         \"a\"..=\"m\" => 1,\n  |         ---^^^---\n  |         |     |\n  |         |     this is of type `&'static str` but it should be `char` or numeric\n  |         this is of type `&'static str` but it should be `char` or numeric"
+      }
+    },
+    "psyn-compile-u8-range-gap": {
+      "hash": "54a0f5fd88ebc304",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0004",
+        "primaryLine": 2,
+        "relatedLines": [],
+        "rendered": "error[E0004]: non-exhaustive patterns: `101_u8..=u8::MAX` not covered\n --> main.rs:2:11\n  |\n2 |     match score {\n  |           ^^^^^ pattern `101_u8..=u8::MAX` not covered\n  |\n  = note: the matched value is of type `u8`\nhelp: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern or an explicit pattern as shown\n  |\n6 ~         0..=69 => 'F',\n7 ~         101_u8..=u8::MAX => todo!(),\n  |"
+      }
+    },
+    "psyn-compile-unqualified-variant": {
+      "hash": "68c962cc3077d63b",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0170",
+        "primaryLine": 12,
+        "relatedLines": [],
+        "rendered": "error[E0170]: pattern binding `Left` is named the same as one of the variants of the type `Direction`\n  --> main.rs:12:9\n   |\n12 |         Left => (-1, 0),\n   |         ^^^^ help: to match on the variant, qualify the path: `Direction::Left`\n   |\n   = note: `#[deny(bindings_with_variant_name)]` on by default"
+      }
+    },
+    "psyn-fix-name-the-rest-of-the-range": {
+      "hash": "b9ce8ecd53c656ab",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0004]: non-exhaustive patterns: `101_u8..=u8::MAX` not covered\n --> main.rs:2:11\n  |\n2 |     match battery {\n  |           ^^^^^^^ pattern `101_u8..=u8::MAX` not covered\n  |\n  = note: the matched value is of type `u8`\nhelp: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern or an explicit pattern as shown\n  |\n6 ~         80..=100 => \"full\",\n7 ~         101_u8..=u8::MAX => todo!(),\n  |"
+      }
+    },
+    "psyn-probe-name-in-arm-shadows": {
+      "hash": "6f9447a69b62f6bb",
+      "facts": {
+        "kind": "trace",
+        "stdout": "matched, limit = 5\nat the end: reading = Some(5), limit = 10"
+      }
+    },
+    "psyn-trace-const-compares-name-binds": {
+      "hash": "20161df98872a55d",
+      "facts": {
+        "kind": "trace",
+        "stdout": "at the free limit\n5 used\nat the limit 10 (limit 10)\nat the limit 4 (limit 10)\nunused (limit 10)"
+      }
+    },
+    "psyn-trace-range-ends": {
+      "hash": "dec0f2c64120145f",
+      "facts": {
+        "kind": "trace",
+        "stdout": "0g: 0\n500g: 3000\n501g: 4500\n2000g: 4500\n4999g: 7000\n5000g: 12000"
+      }
+    },
+    "psyn-trace-vowels-before-letters": {
+      "hash": "01a675aecc841d48",
+      "facts": {
+        "kind": "trace",
+        "stdout": "rust -> cvcc\nEdition 2024 -> ?cvcvvcsdddd\nsnake_case-1 -> ccvcvscvcvsd\né -> ?"
+      }
+    },
     "rc-compile-mutate-through-rc": {
       "hash": "f30624a2567cf957",
       "facts": {
@@ -4830,6 +5183,73 @@
       "facts": {
         "kind": "trace",
         "stdout": "true\ntrue\nfalse\ntrue\n3 1"
+      }
+    },
+    "refut-compile-for-over-options": {
+      "hash": "cb621f3f92880a98",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0005",
+        "primaryLine": 5,
+        "relatedLines": [],
+        "rendered": "error[E0005]: refutable pattern in `for` loop binding\n --> main.rs:5:9\n  |\n5 |     for Some(points) in answers {\n  |         ^^^^^^^^^^^^ pattern `None` not covered\n  |\n  = note: the matched value is of type `Option<i32>`"
+      }
+    },
+    "refut-compile-if-let-name-outside": {
+      "hash": "1c1192676b651c5d",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0425",
+        "primaryLine": 8,
+        "relatedLines": [],
+        "rendered": "error[E0425]: cannot find value `number` in this scope\n --> main.rs:8:28\n  |\n8 |     println!(\"next is {}\", number + 1);\n  |                            ^^^^^^ not found in this scope"
+      }
+    },
+    "refut-compile-let-else-must-leave": {
+      "hash": "57b086582958b378",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0308",
+        "primaryLine": 2,
+        "relatedLines": [],
+        "rendered": "error[E0308]: `else` clause of `let...else` does not diverge\n --> main.rs:2:45\n  |\n2 |       let Ok(port) = text.parse::<u16>() else {\n  |  _____________________________________________^\n3 | |         8080\n4 | |     };\n  | |_____^ expected `!`, found integer\n  |\n  = note: expected type `!`\n             found type `{integer}`\n  = help: try adding a diverging expression, such as `return` or `panic!(..)`\n  = help: ...or use `match` instead of `let...else`"
+      }
+    },
+    "refut-compile-one-variant-enum-in-let": {
+      "hash": "7b2573e726cf87bc",
+      "facts": {
+        "kind": "compile",
+        "compiles": true,
+        "relatedLines": [],
+        "stdout": "roof: 20.5 to 22.5"
+      }
+    },
+    "refut-fix-first-word-or-return": {
+      "hash": "6a6eca2798335652",
+      "facts": {
+        "kind": "fix",
+        "starterRendered": "error[E0005]: refutable pattern in local binding\n --> main.rs:3:9\n  |\n3 |     let Some(command) = words.next();\n  |         ^^^^^^^^^^^^^ pattern `None` not covered\n  |\n  = note: `let` bindings require an \"irrefutable pattern\", like a `struct` or an `enum` with only one variant\n  = note: for more information, visit https://doc.rust-lang.org/book/ch19-02-refutability.html\n  = note: the matched value is of type `Option<&str>`\nhelp: you might want to use `let...else` to handle the variant that isn't matched\n  |\n3 |     let Some(command) = words.next() else { todo!() };\n  |                                      ++++++++++++++++"
+      }
+    },
+    "refut-probe-let-some-from-a-map": {
+      "hash": "50c135d9b802e249",
+      "facts": {
+        "kind": "compile",
+        "compiles": false,
+        "errorCode": "E0005",
+        "primaryLine": 8,
+        "relatedLines": [],
+        "rendered": "error[E0005]: refutable pattern in local binding\n --> main.rs:8:9\n  |\n8 |     let Some(count) = stock.get(\"cake\");\n  |         ^^^^^^^^^^^ pattern `None` not covered\n  |\n  = note: `let` bindings require an \"irrefutable pattern\", like a `struct` or an `enum` with only one variant\n  = note: for more information, visit https://doc.rust-lang.org/book/ch19-02-refutability.html\n  = note: the matched value is of type `Option<&i32>`\nhelp: you might want to use `let...else` to handle the variant that isn't matched\n  |\n8 |     let Some(count) = stock.get(\"cake\") else { todo!() };\n  |                                         ++++++++++++++++"
+      }
+    },
+    "refut-trace-let-else-skips-lines": {
+      "hash": "f9030f86449764db",
+      "facts": {
+        "kind": "trace",
+        "stdout": "[width] -> 80\nheight: no '='\n[depth]: not a number\n[] -> 7\n[margin] -> 4\ntotal 91"
       }
     },
     "rel-cli-debug-assert": {

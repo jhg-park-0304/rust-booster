@@ -1,0 +1,14 @@
+id: ch19-review-lab
+title:
+  ko: 리뷰 실습
+  en: Review lab
+kind: lab
+book:
+  section: "19"
+  url: https://doc.rust-lang.org/book/ch19-00-patterns.html
+problems:
+  - patlab-compare-command-parsing
+  - patlab-compare-fee-bands
+  - patlab-review-inventory-events
+  - patlab-design-skip-bad-lines
+  - patlab-design-every-field-considered

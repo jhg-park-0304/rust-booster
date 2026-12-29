@@ -1,0 +1,126 @@
+id: refut-trace-let-else-skips-lines
+kind: trace
+title:
+  ko: let ... else 두 개로 설정 줄 걸러 내기
+  en: Filtering settings lines with two let ... else
+prompt:
+  ko: |-
+    `key=value` 모양의 줄을 읽어 숫자를 더합니다. 모양이 틀린 줄은 이유를 찍고 건너뜁니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    Lines shaped `key=value` are read and their numbers added up. A line with the wrong shape is skipped with a reason printed. Write this program's output.
+code: |
+  fn main() {
+      let lines = ["width=80", "height", "depth=deep", "=7", "margin=4"];
+      let mut total = 0;
+
+      for line in lines {
+          let Some((key, value)) = line.split_once('=') else {
+              println!("{line}: no '='");
+              continue;
+          };
+          let Ok(number) = value.parse::<u32>() else {
+              println!("[{key}]: not a number");
+              continue;
+          };
+          println!("[{key}] -> {number}");
+          total += number;
+      }
+      println!("total {total}");
+  }
+expect:
+  stdout: |
+    [width] -> 80
+    height: no '='
+    [depth]: not a number
+    [] -> 7
+    [margin] -> 4
+    total 91
+explain:
+  ko: |-
+    ```text
+    [width] -> 80
+    height: no '='
+    [depth]: not a number
+    [] -> 7
+    [margin] -> 4
+    total 91
+    ```
+
+    줄마다 `let ... else` 두 개를 차례로 지납니다. 맞지 않으면 그 `else`가 `continue`로 다음 줄로 넘어가고, 맞으면 묶인 이름을 들고 아래로 내려갑니다.
+
+    | 줄 | `split_once('=')` | 6번 줄 | `parse::<u32>()` | 10번 줄 | 결과 |
+    |---|---|---|---|---|---|
+    | `width=80` | `Some(("width", "80"))` | 맞음 | `Ok(80)` | 맞음 | 더한다 |
+    | `height` | `None` | **`else`** | | | 건너뛴다 |
+    | `depth=deep` | `Some(("depth", "deep"))` | 맞음 | `Err(..)` | **`else`** | 건너뛴다 |
+    | `=7` | `Some(("", "7"))` | 맞음 | `Ok(7)` | 맞음 | 더한다 |
+    | `margin=4` | `Some(("margin", "4"))` | 맞음 | `Ok(4)` | 맞음 | 더한다 |
+
+    합은 80 + 7 + 4 = 91입니다.
+
+    **이름이 어디까지 보이는가.** `key`와 `value`는 6번 줄에서 묶여 loop 본문의 끝까지 보입니다. 그래서 10번 줄이 `value`를 쓰고, 11번 줄의 `else` 안에서도 `key`를 쓸 수 있습니다. 반면 7번 줄의 `else` 안에서는 `key`를 쓸 수 없습니다. 그 블록은 pattern이 맞지 않았을 때 실행되므로 `key`가 없습니다. 그래서 7번 줄은 `line`을 찍습니다.
+
+    **pattern이 확인하는 것은 모양뿐입니다.** `=7`은 key가 빈 문자열인데도 통과했습니다. `Some((key, value))`는 "`=`이 있어서 둘로 나뉘었다"만 확인하고, 나뉜 조각이 쓸 만한지는 보지 않습니다. 빈 key를 거르려면 조건이 하나 더 있어야 합니다. edition 2024에서는 `let ... else` 다음 줄에 `if key.is_empty() { continue; }`를 두거나, `if let`의 let chain으로 씁니다.
+
+    **`else`가 `continue`인 것.** `let ... else`의 `else`는 떠나야 하는데, loop 안에서는 `continue`와 `break`도 "떠나는 것"입니다. 함수를 끝내지 않고 이번 바퀴만 끝냅니다.
+
+    같은 일을 `if let`으로 쓰면 이렇게 됩니다.
+
+    ```rust
+    if let Some((key, value)) = line.split_once('=') {
+        if let Ok(number) = value.parse::<u32>() {
+            println!("[{key}] -> {number}");
+            total += number;
+        } else {
+            println!("[{key}]: not a number");
+        }
+    } else {
+        println!("{line}: no '='");
+    }
+    ```
+
+    동작은 같습니다. 다른 것은 읽는 순서입니다. 실패한 이유를 찍는 줄이 그것을 일으킨 조건에서 멀어지고, 본론이 가장 안쪽에 놓입니다.
+  en: |-
+    ```text
+    [width] -> 80
+    height: no '='
+    [depth]: not a number
+    [] -> 7
+    [margin] -> 4
+    total 91
+    ```
+
+    Each line passes two `let ... else` in turn. When one does not match, its `else` moves on to the next line with `continue`. When it matches, execution goes on below with the bound names in hand.
+
+    | Line | `split_once('=')` | Line 6 | `parse::<u32>()` | Line 10 | Outcome |
+    |---|---|---|---|---|---|
+    | `width=80` | `Some(("width", "80"))` | matches | `Ok(80)` | matches | added |
+    | `height` | `None` | **`else`** | | | skipped |
+    | `depth=deep` | `Some(("depth", "deep"))` | matches | `Err(..)` | **`else`** | skipped |
+    | `=7` | `Some(("", "7"))` | matches | `Ok(7)` | matches | added |
+    | `margin=4` | `Some(("margin", "4"))` | matches | `Ok(4)` | matches | added |
+
+    The sum is 80 + 7 + 4 = 91.
+
+    **How far the names reach.** `key` and `value` are bound on line 6 and visible to the end of the loop body. That is why line 10 uses `value`, and why `key` can be used inside the `else` on line 11 as well. Inside the `else` on line 7, though, `key` cannot be used. That block runs when the pattern did not match, so there is no `key`. That is why line 7 prints `line`.
+
+    **A pattern checks the shape and nothing else.** `=7` got through even though its key is the empty string. `Some((key, value))` checks only "there was a `=` and it split in two", not whether the pieces are any use. Filtering out an empty key takes one more condition. In edition 2024 that is an `if key.is_empty() { continue; }` on the line after the `let ... else`, or a let chain in an `if let`.
+
+    **An `else` that is a `continue`.** The `else` of a `let ... else` has to leave, and inside a loop `continue` and `break` count as leaving. They end this turn of the loop, not the function.
+
+    Written with `if let`, the same work looks like this.
+
+    ```rust
+    if let Some((key, value)) = line.split_once('=') {
+        if let Ok(number) = value.parse::<u32>() {
+            println!("[{key}] -> {number}");
+            total += number;
+        } else {
+            println!("[{key}]: not a number");
+        }
+    } else {
+        println!("{line}: no '='");
+    }
+    ```
+
+    The behaviour is the same. What differs is the reading order. The line that prints why something failed moves away from the condition that caused it, and the main work ends up in the innermost place.

@@ -1,0 +1,126 @@
+id: destr-compile-partly-moved-ticket
+kind: compile
+title:
+  ko: 일부만 꺼낸 struct를 다시 쓰기
+  en: Using a struct again after taking part of it out
+prompt:
+  ko: |-
+    14번 줄이 `ticket`에서 `id`와 `title`을 꺼냅니다. `..`는 "나머지 field는 보지 않는다"는 뜻입니다. 그 뒤 16번과 17번 줄이 `ticket`의 field를 다시 씁니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    Line 14 takes `id` and `title` out of `ticket`. The `..` means "do not look at the other fields". After that, lines 16 and 17 use fields of `ticket` again. Does this code compile? If not, pick the line rustc points at.
+code: |
+  struct Ticket {
+      id: u32,
+      title: String,
+      tags: Vec<String>,
+  }
+
+  fn main() {
+      let ticket = Ticket {
+          id: 42,
+          title: String::from("login fails"),
+          tags: vec![String::from("bug")],
+      };
+
+      let Ticket { id, title, .. } = ticket;
+      println!("#{id} {title}");
+      println!("{} tag(s)", ticket.tags.len());
+      println!("#{} {}", ticket.id, ticket.title);
+  }
+expect:
+  compiles: false
+  error: E0382
+  line: 17
+explain:
+  ko: |-
+    컴파일되지 않습니다. 17번 줄에서 `E0382`입니다. 16번 줄은 문제가 없습니다.
+
+    ```text
+    error[E0382]: borrow of moved value: `ticket.title`
+      --> src/main.rs:17:35
+       |
+    14 |     let Ticket { id, title, .. } = ticket;
+       |                      ----- value moved here
+    ...
+    17 |     println!("#{} {}", ticket.id, ticket.title);
+       |                                   ^^^^^^^^^^^^ value borrowed here after move
+       |
+       = note: move occurs because `ticket.title` has type `String`, which does not implement the `Copy` trait
+    help: borrow this binding in the pattern to avoid moving the value
+       |
+    14 |     let Ticket { id, ref title, .. } = ticket;
+       |                      +++
+    ```
+
+    14번 줄의 오른쪽은 `ticket`, 값입니다. 값을 pattern에 맞추면 이름마다 그 field의 값이 **들어갑니다**. 4장의 규칙대로 `Copy`인 값은 복사되고, 아닌 값은 옮겨집니다.
+
+    | field | 타입 | 14번 줄에서 | 그 뒤 `ticket.`으로 쓰기 |
+    |---|---|---|---|
+    | `id` | `u32` | 복사된다 | 된다(17번 줄의 `ticket.id`) |
+    | `title` | `String` | **옮겨진다** | `E0382`(17번 줄의 `ticket.title`) |
+    | `tags` | `Vec<String>` | `..`가 건드리지 않는다 | 된다(16번 줄) |
+
+    rustc가 가리키는 것은 `ticket` 전체가 아니라 `ticket.title`입니다. Rust는 struct의 field를 따로따로 추적합니다. `title`만 옮겨진 상태를 partial move라고 부르고, 옮겨지지 않은 field는 계속 쓸 수 있습니다. 16번 줄이 되는 이유입니다.
+
+    쓸 수 없게 되는 것은 둘입니다. 옮겨진 field, 그리고 **값 전체**입니다. `archive(ticket)`처럼 `ticket`을 통째로 넘기면 이렇게 됩니다.
+
+    ```text
+    error[E0382]: use of partially moved value: `ticket`
+    ```
+
+    고치는 방법은 "꺼낸 뒤에도 `ticket`을 쓸 것인가"에 달려 있습니다.
+
+    ```rust
+    let Ticket { id, title, .. } = &ticket;      // 빌린다. title: &String, id: &u32
+    let Ticket { id, ref title, .. } = ticket;   // title만 빌린다. id: u32
+    ```
+
+    둘 다 17번 줄이 컴파일됩니다. 첫째는 reference를 pattern에 맞춰서 모든 이름을 reference로 묶는 방법이고, 요즘 코드에서 보통 쓰는 모양입니다. 둘째는 rustc가 권한 것으로, 값을 맞추면서 `ref`가 붙은 이름만 빌립니다.
+
+    반대로 `ticket`을 더 쓰지 않는다면 지금의 14번 줄이 가장 좋습니다. `title`을 복사 없이 꺼내 가기 때문입니다. struct를 쪼개서 조각들의 소유권을 넘겨받는 것은 destructuring의 주된 쓰임 가운데 하나입니다.
+  en: |-
+    It does not compile: `E0382` on line 17. Line 16 is fine.
+
+    ```text
+    error[E0382]: borrow of moved value: `ticket.title`
+      --> src/main.rs:17:35
+       |
+    14 |     let Ticket { id, title, .. } = ticket;
+       |                      ----- value moved here
+    ...
+    17 |     println!("#{} {}", ticket.id, ticket.title);
+       |                                   ^^^^^^^^^^^^ value borrowed here after move
+       |
+       = note: move occurs because `ticket.title` has type `String`, which does not implement the `Copy` trait
+    help: borrow this binding in the pattern to avoid moving the value
+       |
+    14 |     let Ticket { id, ref title, .. } = ticket;
+       |                      +++
+    ```
+
+    The right side of line 14 is `ticket`, a value. Matching a value against a pattern **puts** the value of each field into its name. By the rule of chapter 4, a `Copy` value is copied and any other is moved.
+
+    | Field | Type | On line 14 | Using it as `ticket.` afterwards |
+    |---|---|---|---|
+    | `id` | `u32` | copied | fine (`ticket.id` on line 17) |
+    | `title` | `String` | **moved** | `E0382` (`ticket.title` on line 17) |
+    | `tags` | `Vec<String>` | untouched by the `..` | fine (line 16) |
+
+    What rustc points at is not `ticket` as a whole but `ticket.title`. Rust tracks the fields of a struct one by one. The state where only `title` has been moved out is called a partial move, and the fields that were not moved can still be used. That is why line 16 works.
+
+    Two things become unusable: the moved field, and **the value as a whole**. Handing `ticket` over whole, as in `archive(ticket)`, gives this.
+
+    ```text
+    error[E0382]: use of partially moved value: `ticket`
+    ```
+
+    The fix depends on "will `ticket` be used after the pieces are taken out?".
+
+    ```rust
+    let Ticket { id, title, .. } = &ticket;      // borrow. title: &String, id: &u32
+    let Ticket { id, ref title, .. } = ticket;   // borrow title only. id: u32
+    ```
+
+    With either, line 17 compiles. The first matches a reference against the pattern, so every name is bound as a reference, and it is the shape code usually takes today. The second is what rustc suggested: a value is matched, and only the name marked `ref` borrows.
+
+    The other way round, if `ticket` is not used again, line 14 as it stands is the best, because it takes `title` out without a copy. Taking a struct apart to receive ownership of its pieces is one of the main uses of destructuring.

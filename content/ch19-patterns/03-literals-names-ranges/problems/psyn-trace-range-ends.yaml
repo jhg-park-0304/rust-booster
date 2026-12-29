@@ -1,0 +1,141 @@
+id: psyn-trace-range-ends
+kind: trace
+title:
+  ko: 무게 구간의 경계값
+  en: Boundary values of the weight bands
+prompt:
+  ko: |-
+    무게(g)에 따라 배송비를 정합니다. 요구사항은 "5kg까지는 7000원, 5kg을 넘으면 12000원"입니다. `main`은 구간의 경계에 있는 값들을 넣어 봅니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    A shipping fee is decided by weight in grams. The requirement is "7000 up to 5 kg, 12000 above 5 kg". `main` tries the values that sit on the band boundaries. Write this program's output.
+code: |
+  fn fee(grams: u32) -> u32 {
+      match grams {
+          0 => 0,
+          1..=500 => 3000,
+          501..=2000 => 4500,
+          2001..5000 => 7000,
+          _ => 12000,
+      }
+  }
+
+  fn main() {
+      for grams in [0, 500, 501, 2000, 4999, 5000] {
+          println!("{grams}g: {}", fee(grams));
+      }
+  }
+expect:
+  stdout: |
+    0g: 0
+    500g: 3000
+    501g: 4500
+    2000g: 4500
+    4999g: 7000
+    5000g: 12000
+explain:
+  ko: |-
+    ```text
+    0g: 0
+    500g: 3000
+    501g: 4500
+    2000g: 4500
+    4999g: 7000
+    5000g: 12000
+    ```
+
+    range pattern에는 끝을 쓰는 방법이 둘 있습니다.
+
+    | 모양 | 뜻 | 이 코드에서 |
+    |---|---|---|
+    | `a..=b` | `a`부터 `b`까지. `b`를 **포함**한다 | `1..=500`, `501..=2000` |
+    | `a..b` | `a`부터 `b` 앞까지. `b`는 **빠진다** | `2001..5000` |
+
+    | 값 | 맞는 arm | 이유 |
+    |---|---|---|
+    | 0 | 3번 줄 `0` | literal |
+    | 500 | 4번 줄 `1..=500` | `..=`는 끝을 포함한다 |
+    | 501 | 5번 줄 `501..=2000` | |
+    | 2000 | 5번 줄 `501..=2000` | 끝을 포함한다 |
+    | 4999 | 6번 줄 `2001..5000` | |
+    | 5000 | **7번 줄 `_`** | `..`는 끝을 뺀다. 5000은 6번 줄에 맞지 않는다 |
+
+    마지막 줄이 요구사항과 다릅니다. "5kg까지는 7000원"인데 정확히 5000g인 소포가 12000원이 됩니다. 위의 두 arm은 `..=`로 썼고 6번 줄만 `..`로 써서 생긴 일입니다.
+
+    컴파일러는 아무 말도 하지 않습니다. 이유는 7번 줄의 `_`입니다. `_`가 5000을 포함한 나머지를 전부 받으므로 `match`에는 빈틈이 없고, 5000이 어느 arm으로 가야 **맞는지**는 컴파일러가 알 수 없습니다.
+
+    rustc가 도와주는 경우도 있습니다. 구간을 모두 range로 적었을 때입니다.
+
+    ```rust
+    2001..5000 => 7000,
+    5001.. => 12000,
+    ```
+
+    ```text
+    warning: multiple ranges are one apart
+       |
+       |         2001..5000 => 7000,
+       |         ^^^^^^^^^^
+       |         |
+       |         this range doesn't match `5000_u32` because `..` is an exclusive range
+       |         help: use an inclusive range instead: `2001_u32..=5000_u32`
+    ```
+
+    이웃한 두 range 사이가 정확히 한 칸 비면 `non_contiguous_range_endpoints` 경고가 나고, 그 뒤에 `_`가 없다면 5000이 빠졌다는 `E0004`도 납니다. 끝점이 겹칠 때(`1..=500` 다음에 `500..=2000`)는 `overlapping_range_endpoints` 경고가 납니다. 두 경고 모두 **range끼리** 견줄 때만 나오고, `_`가 받아 주는 빈틈은 잡지 못합니다.
+
+    리뷰에서 구간을 나누는 `match`를 보면 두 가지를 합니다.
+
+    - 경계값을 하나씩 넣어 본다. 이 `main`이 하는 일이 그것이고, 구간 코드의 테스트는 경계값이 전부라고 해도 됩니다.
+    - 한 `match` 안에서 `..`와 `..=`가 섞여 있으면 이유를 묻는다. 대부분 이유가 없습니다.
+  en: |-
+    ```text
+    0g: 0
+    500g: 3000
+    501g: 4500
+    2000g: 4500
+    4999g: 7000
+    5000g: 12000
+    ```
+
+    A range pattern has two ways to write its end.
+
+    | Form | Meaning | In this code |
+    |---|---|---|
+    | `a..=b` | from `a` to `b`. `b` is **included** | `1..=500`, `501..=2000` |
+    | `a..b` | from `a` to just before `b`. `b` is **left out** | `2001..5000` |
+
+    | Value | Arm that matches | Why |
+    |---|---|---|
+    | 0 | line 3, `0` | a literal |
+    | 500 | line 4, `1..=500` | `..=` includes the end |
+    | 501 | line 5, `501..=2000` | |
+    | 2000 | line 5, `501..=2000` | the end is included |
+    | 4999 | line 6, `2001..5000` | |
+    | 5000 | **line 7, `_`** | `..` leaves out the end. 5000 does not match line 6 |
+
+    The last line differs from the requirement. It says "7000 up to 5 kg", yet a parcel of exactly 5000 g costs 12000. The two arms above are written with `..=` and only line 6 with `..`, and this is the result.
+
+    The compiler says nothing. The reason is the `_` on line 7. It takes everything left over, 5000 included, so the `match` has no gap, and which arm 5000 **ought** to go to is not something the compiler can know.
+
+    There is a case where rustc does help: when every band is written as a range.
+
+    ```rust
+    2001..5000 => 7000,
+    5001.. => 12000,
+    ```
+
+    ```text
+    warning: multiple ranges are one apart
+       |
+       |         2001..5000 => 7000,
+       |         ^^^^^^^^^^
+       |         |
+       |         this range doesn't match `5000_u32` because `..` is an exclusive range
+       |         help: use an inclusive range instead: `2001_u32..=5000_u32`
+    ```
+
+    When exactly one value is left between two neighbouring ranges, the `non_contiguous_range_endpoints` warning appears, and with no `_` after them there is also an `E0004` saying 5000 is missing. When the endpoints overlap (`1..=500` followed by `500..=2000`), the warning is `overlapping_range_endpoints`. Both warnings come only from comparing **range with range**, and neither can catch a gap that a `_` takes in.
+
+    When a `match` that cuts a number into bands comes up in review, do two things.
+
+    - Try the boundary values one at a time. That is what this `main` does, and it is fair to say that boundary values are the whole of testing band code.
+    - Where `..` and `..=` are mixed in one `match`, ask why. Mostly there is no reason.

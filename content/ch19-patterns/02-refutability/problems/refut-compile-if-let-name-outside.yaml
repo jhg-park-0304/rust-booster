@@ -1,0 +1,107 @@
+id: refut-compile-if-let-name-outside
+kind: compile
+title:
+  ko: if let으로 묶은 이름을 중괄호 밖에서 쓰기
+  en: Using a name bound by if let outside its braces
+prompt:
+  ko: |-
+    문자열을 숫자로 바꾸고, 바꾼 숫자를 `if let` 아래에서 다시 씁니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    A string is turned into a number, and the number is used again below the `if let`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn main() {
+      let input = "41";
+
+      if let Ok(number) = input.parse::<i32>() {
+          println!("parsed {number}");
+      }
+
+      println!("next is {}", number + 1);
+  }
+expect:
+  compiles: false
+  error: E0425
+  line: 8
+explain:
+  ko: |-
+    컴파일되지 않습니다. 8번 줄에서 `E0425`입니다.
+
+    ```text
+    error[E0425]: cannot find value `number` in this scope
+     --> src/main.rs:8:28
+      |
+    8 |     println!("next is {}", number + 1);
+      |                            ^^^^^^ not found in this scope
+    ```
+
+    `if let Ok(number) = ...`의 `number`는 4번 줄의 `{`부터 6번 줄의 `}`까지만 있습니다. 8번 줄은 그 밖입니다.
+
+    이름이 밖에서 보이지 않는 데는 이유가 있습니다. `Ok(number)`는 refutable pattern이고, parse가 실패하면 맞지 않습니다. 그 경우 `if let`은 블록을 건너뛰고 8번 줄로 내려옵니다. 그때 `number`에는 들어 있을 값이 없습니다. 그래서 이름은 "pattern이 맞았다는 것이 확실한 곳", 곧 중괄호 안에서만 보입니다.
+
+    8번 줄을 살리는 방법은 둘입니다.
+
+    ```rust
+    // 1. 쓰는 코드를 중괄호 안으로 옮긴다
+    if let Ok(number) = input.parse::<i32>() {
+        println!("parsed {number}");
+        println!("next is {}", number + 1);
+    }
+
+    // 2. let ... else로 묶는다. 이름이 아래에 남는다
+    let Ok(number) = input.parse::<i32>() else {
+        println!("not a number");
+        return;
+    };
+    println!("parsed {number}");
+    println!("next is {}", number + 1);
+    ```
+
+    2번에서 `number`가 아래에서 보여도 안전한 까닭은 `else` 블록이 반드시 떠나기 때문입니다. `return`으로 함수를 끝내므로, 그 아래 줄에 도착했다면 pattern이 맞은 것입니다.
+
+    | | 이름이 보이는 곳 | 맞지 않았을 때 그 아래 줄 |
+    |---|---|---|
+    | `if let` | 중괄호 안 | 실행된다. 그래서 이름을 쓸 수 없다 |
+    | `let ... else` | `let` 아래 전부 | 실행되지 않는다. 그래서 이름을 쓸 수 있다 |
+
+    쓰는 코드가 길어질수록 1번은 들여쓰기가 깊어지고, 확인할 것이 셋이면 세 겹이 됩니다. 2번은 실패하는 경우를 위에서 하나씩 내보내고 본론을 들여쓰기 없이 이어 갑니다.
+  en: |-
+    It does not compile: `E0425` on line 8.
+
+    ```text
+    error[E0425]: cannot find value `number` in this scope
+     --> src/main.rs:8:28
+      |
+    8 |     println!("next is {}", number + 1);
+      |                            ^^^^^^ not found in this scope
+    ```
+
+    The `number` of `if let Ok(number) = ...` exists only from the `{` on line 4 to the `}` on line 6. Line 8 is outside.
+
+    There is a reason the name is not visible outside. `Ok(number)` is a refutable pattern, and it does not match when the parse fails. In that case the `if let` skips its block and execution comes down to line 8. At that point there is no value for `number` to hold. So the name is visible only "where it is certain the pattern matched", which is inside the braces.
+
+    There are two ways to make line 8 work.
+
+    ```rust
+    // 1. move the code that uses it inside the braces
+    if let Ok(number) = input.parse::<i32>() {
+        println!("parsed {number}");
+        println!("next is {}", number + 1);
+    }
+
+    // 2. bind it with let ... else. The name stays below
+    let Ok(number) = input.parse::<i32>() else {
+        println!("not a number");
+        return;
+    };
+    println!("parsed {number}");
+    println!("next is {}", number + 1);
+    ```
+
+    In the second, `number` can safely be visible below because the `else` block has to leave. It ends the function with `return`, so arriving at the lines below means the pattern matched.
+
+    | | Where the name is visible | The lines below, when it did not match |
+    |---|---|---|
+    | `if let` | inside the braces | they run. So the name cannot be used there |
+    | `let ... else` | everything below the `let` | they do not run. So the name can be used there |
+
+    The longer the code that uses the value, the deeper the first one indents, and three things to check make three levels. The second sends each failing case away at the top and carries on with the main work unindented.

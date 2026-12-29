@@ -1,0 +1,163 @@
+id: mguard-fix-bind-the-value-the-range-tests
+kind: fix
+title:
+  ko: range로 검사한 온도 찍기
+  en: Printing the temperature a range tested
+prompt:
+  ko: |-
+    `report`는 온도를 범위로 나눠 한 줄씩 만듭니다. 8번 줄은 영하 범위인지 검사하고 그 온도를 찍으려 하지만 컴파일되지 않습니다. 8번 줄의 pattern이 범위 검사를 그대로 하면서 값에 이름도 붙이도록 `@`를 써서 고치세요.
+
+    기대하는 출력:
+
+    ```text
+    roof: freezing at -12
+    hall: normal
+    oven: check the sensor (180)
+    ```
+  en: |-
+    `report` sorts temperatures into ranges and builds a line for each. Line 8 means to test for the below-zero range and print that temperature, and it does not compile. Fix it with `@`, so that the pattern on line 8 keeps its range test and also names the value.
+
+    Expected output:
+
+    ```text
+    roof: freezing at -12
+    hall: normal
+    oven: check the sensor (180)
+    ```
+code: |
+  struct Reading {
+      sensor: &'static str,
+      celsius: i32,
+  }
+
+  fn report(reading: &Reading) -> String {
+      match reading {
+          Reading { sensor, celsius: -40..=-1 } => format!("{sensor}: freezing at {celsius}"),
+          Reading { sensor, celsius: 0..=35 } => format!("{sensor}: normal"),
+          Reading { sensor, celsius } => format!("{sensor}: check the sensor ({celsius})"),
+      }
+  }
+
+  fn main() {
+      let readings = [
+          Reading { sensor: "roof", celsius: -12 },
+          Reading { sensor: "hall", celsius: 21 },
+          Reading { sensor: "oven", celsius: 180 },
+      ];
+
+      for reading in &readings {
+          println!("{}", report(reading));
+      }
+  }
+starter:
+  error: E0425
+expect:
+  stdout: |
+    roof: freezing at -12
+    hall: normal
+    oven: check the sensor (180)
+solution: |
+  struct Reading {
+      sensor: &'static str,
+      celsius: i32,
+  }
+
+  fn report(reading: &Reading) -> String {
+      match reading {
+          Reading { sensor, celsius: celsius @ -40..=-1 } => format!("{sensor}: freezing at {celsius}"),
+          Reading { sensor, celsius: 0..=35 } => format!("{sensor}: normal"),
+          Reading { sensor, celsius } => format!("{sensor}: check the sensor ({celsius})"),
+      }
+  }
+
+  fn main() {
+      let readings = [
+          Reading { sensor: "roof", celsius: -12 },
+          Reading { sensor: "hall", celsius: 21 },
+          Reading { sensor: "oven", celsius: 180 },
+      ];
+
+      for reading in &readings {
+          println!("{}", report(reading));
+      }
+  }
+require:
+  - pattern: '@\s*\(?\s*-40\s*\.\.'
+    message:
+      ko: "8번 줄의 범위 `-40..=-1` 앞에 `이름 @`를 붙여 고치세요."
+      en: "Fix line 8 by putting `name @` in front of the range `-40..=-1`."
+explain:
+  ko: |-
+    ```text
+    error[E0425]: cannot find value `celsius` in this scope
+     --> src/main.rs:8:82
+      |
+    8 |         Reading { sensor, celsius: -40..=-1 } => format!("{sensor}: freezing at {celsius}"),
+      |                                                                                  ^^^^^^^ not found in this scope
+    ```
+
+    struct pattern에서 `field: pattern`의 왼쪽은 **field 이름**이고 변수가 아닙니다. `celsius: -40..=-1`은 "`celsius` field가 이 범위에 맞는가"를 검사할 뿐 `celsius`라는 변수를 만들지 않습니다. 변수가 생기는 것은 `celsius`만 쓰는 축약형(10번 줄)이거나 오른쪽에 이름을 쓸 때입니다.
+
+    | 쓴 것 | 풀어 쓰면 | 검사 | 생기는 변수 |
+    |---|---|---|---|
+    | `celsius` | `celsius: celsius` | 없다 | `celsius` |
+    | `celsius: -40..=-1` | | 범위 | 없다 |
+    | `celsius: c @ -40..=-1` | | 범위 | `c` |
+    | `celsius: celsius @ -40..=-1` | | 범위 | `celsius` |
+
+    고침은 범위 앞에 `이름 @`를 붙이는 것입니다.
+
+    ```rust
+    Reading { sensor, celsius: celsius @ -40..=-1 } => format!("{sensor}: freezing at {celsius}"),
+    ```
+
+    `celsius: celsius @ ...`에서 첫 `celsius`는 field 이름, 둘째는 새 변수 이름입니다. 같은 단어가 두 번 나오는 것이 어색하면 `celsius: c @ -40..=-1`처럼 다른 이름을 붙여도 됩니다.
+
+    `@` 없이 컴파일되게 만드는 방법도 있습니다.
+
+    | 고침 | 컴파일 | 평가 |
+    |---|---|---|
+    | `celsius: celsius @ -40..=-1` | 된다 | 검사와 이름이 한 자리에 있다 |
+    | `Reading { sensor, celsius } if (-40..=-1).contains(celsius)` | 된다 | 범위가 guard로 옮겨져 rustc의 range 검사에서 빠진다 |
+    | 본문에서 `reading.celsius`를 읽는다 | 된다 | pattern이 본 값을 다른 경로로 다시 읽는다. `match`의 대상이 임시값이면 쓸 수 없다 |
+
+    이 함수에서는 셋 다 같은 출력을 냅니다. 차이는 나중에 드러납니다. 범위가 pattern에 있으면, 누가 8번 줄을 `-40..=0`으로 고쳐 9번 줄의 `0..=35`와 끝이 겹쳤을 때 rustc가 경고합니다(`multiple patterns overlap on their endpoints`). guard 안에 있으면 rustc는 알 수 없습니다.
+
+    9번 줄은 검사만 하고 값을 찍지 않으므로 `@`가 필요 없습니다. `@`는 "검사도 하고 값도 쓴다"일 때만 붙입니다.
+  en: |-
+    ```text
+    error[E0425]: cannot find value `celsius` in this scope
+     --> src/main.rs:8:82
+      |
+    8 |         Reading { sensor, celsius: -40..=-1 } => format!("{sensor}: freezing at {celsius}"),
+      |                                                                                  ^^^^^^^ not found in this scope
+    ```
+
+    In a struct pattern, the left side of `field: pattern` is **the field's name** and not a variable. `celsius: -40..=-1` only tests "does the `celsius` field fit this range" and creates no variable called `celsius`. A variable comes into being with the shorthand that writes `celsius` alone (line 10), or when a name is written on the right.
+
+    | Written | In full | Tests | Variable created |
+    |---|---|---|---|
+    | `celsius` | `celsius: celsius` | nothing | `celsius` |
+    | `celsius: -40..=-1` | | the range | none |
+    | `celsius: c @ -40..=-1` | | the range | `c` |
+    | `celsius: celsius @ -40..=-1` | | the range | `celsius` |
+
+    The fix is to put `name @` in front of the range.
+
+    ```rust
+    Reading { sensor, celsius: celsius @ -40..=-1 } => format!("{sensor}: freezing at {celsius}"),
+    ```
+
+    In `celsius: celsius @ ...` the first `celsius` is the field's name and the second is the new variable's. If the same word twice reads awkwardly, give it another name, as in `celsius: c @ -40..=-1`.
+
+    There are ways to make it compile without `@` too.
+
+    | Fix | Compiles | Verdict |
+    |---|---|---|
+    | `celsius: celsius @ -40..=-1` | yes | test and name in one place |
+    | `Reading { sensor, celsius } if (-40..=-1).contains(celsius)` | yes | the range moves to a guard and drops out of rustc's range checks |
+    | read `reading.celsius` in the body | yes | reads by another path the value the pattern already looked at. Not possible when the `match` is on a temporary |
+
+    In this function all three give the same output. The difference shows later. With the range in the pattern, rustc warns when someone edits line 8 to `-40..=0` and its end overlaps the `0..=35` on line 9 (`multiple patterns overlap on their endpoints`). Inside a guard, rustc cannot know.
+
+    Line 9 only tests and does not print the value, so it needs no `@`. `@` goes on only when it is "test and also use the value".

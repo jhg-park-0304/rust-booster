@@ -1,0 +1,245 @@
+id: patlab-compare-command-parsing
+kind: compare
+title:
+  ko: 사람이 친 명령 한 줄을 읽는 세 가지 방법
+  en: Three ways to read a command line typed by a person
+prompt:
+  ko: |-
+    작은 key-value 저장소의 명령 줄을 읽는 `parse`입니다. `main`은 기존 테스트입니다. 요구사항은 다음과 같습니다.
+
+    - 줄은 사람이 직접 친다. **어떤 줄이 들어와도 panic하지 않는다.**
+    - 명령마다 단어 수가 정해져 있다(`set key value`, `get key`, `del key`). **단어가 모자라거나 남는 줄은 에러다.** 남는 단어를 조용히 버리고 실행하지 않는다.
+    - 명령은 앞으로 늘어난다.
+
+    세 구현은 지금 같은 결과를 출력합니다. 이 요구사항에 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    This is `parse`, which reads a command line for a small key-value store. `main` is the existing test. The requirements are:
+
+    - The lines are typed by a person. **No line, whatever it is, may panic.**
+    - Each command has a fixed number of words (`set key value`, `get key`, `del key`). **A line with too few or too many words is an error.** Extra words are not silently dropped and the command run anyway.
+    - More commands will be added.
+
+    The three implementations print the same result now. Pick the one that fits these requirements and say why.
+variants:
+  - id: A
+    code: |
+      use std::collections::BTreeMap;
+
+      enum Command {
+          Set(String, String),
+          Get(String),
+          Del(String),
+      }
+
+      fn parse(line: &str) -> Result<Command, String> {
+          let words: Vec<&str> = line.split_whitespace().collect();
+          match words[0] {
+              "set" => Ok(Command::Set(words[1].to_string(), words[2].to_string())),
+              "get" => Ok(Command::Get(words[1].to_string())),
+              "del" => Ok(Command::Del(words[1].to_string())),
+              _ => Err(format!("cannot parse: {line}")),
+          }
+      }
+
+      fn main() {
+          let mut store = BTreeMap::new();
+          for line in ["set theme dark", "get theme", "del theme", "get theme", "show theme"] {
+              match parse(line) {
+                  Ok(Command::Set(key, value)) => {
+                      println!("set {key} = {value}");
+                      store.insert(key, value);
+                  }
+                  Ok(Command::Get(key)) => println!("{key}: {:?}", store.get(&key)),
+                  Ok(Command::Del(key)) => println!("del {key}: {}", store.remove(&key).is_some()),
+                  Err(message) => println!("error: {message}"),
+              }
+          }
+      }
+  - id: B
+    code: |
+      use std::collections::BTreeMap;
+
+      enum Command {
+          Set(String, String),
+          Get(String),
+          Del(String),
+      }
+
+      fn parse(line: &str) -> Result<Command, String> {
+          let error = || format!("cannot parse: {line}");
+          let mut words = line.split_whitespace();
+
+          let Some(name) = words.next() else {
+              return Err(error());
+          };
+          let Some(key) = words.next() else {
+              return Err(error());
+          };
+
+          match name {
+              "set" => {
+                  let Some(value) = words.next() else {
+                      return Err(error());
+                  };
+                  Ok(Command::Set(key.to_string(), value.to_string()))
+              }
+              "get" => Ok(Command::Get(key.to_string())),
+              "del" => Ok(Command::Del(key.to_string())),
+              _ => Err(error()),
+          }
+      }
+
+      fn main() {
+          let mut store = BTreeMap::new();
+          for line in ["set theme dark", "get theme", "del theme", "get theme", "show theme"] {
+              match parse(line) {
+                  Ok(Command::Set(key, value)) => {
+                      println!("set {key} = {value}");
+                      store.insert(key, value);
+                  }
+                  Ok(Command::Get(key)) => println!("{key}: {:?}", store.get(&key)),
+                  Ok(Command::Del(key)) => println!("del {key}: {}", store.remove(&key).is_some()),
+                  Err(message) => println!("error: {message}"),
+              }
+          }
+      }
+  - id: C
+    code: |
+      use std::collections::BTreeMap;
+
+      enum Command {
+          Set(String, String),
+          Get(String),
+          Del(String),
+      }
+
+      fn parse(line: &str) -> Result<Command, String> {
+          let words: Vec<&str> = line.split_whitespace().collect();
+          match words.as_slice() {
+              ["set", key, value] => Ok(Command::Set(key.to_string(), value.to_string())),
+              ["get", key] => Ok(Command::Get(key.to_string())),
+              ["del", key] => Ok(Command::Del(key.to_string())),
+              _ => Err(format!("cannot parse: {line}")),
+          }
+      }
+
+      fn main() {
+          let mut store = BTreeMap::new();
+          for line in ["set theme dark", "get theme", "del theme", "get theme", "show theme"] {
+              match parse(line) {
+                  Ok(Command::Set(key, value)) => {
+                      println!("set {key} = {value}");
+                      store.insert(key, value);
+                  }
+                  Ok(Command::Get(key)) => println!("{key}: {:?}", store.get(&key)),
+                  Ok(Command::Del(key)) => println!("del {key}: {}", store.remove(&key).is_some()),
+                  Err(message) => println!("error: {message}"),
+              }
+          }
+      }
+expect:
+  stdout: |
+    set theme = dark
+    theme: Some("dark")
+    del theme: true
+    theme: None
+    error: cannot parse: show theme
+best: C
+rubric:
+  - id: indexing-panics-on-short-lines
+    point:
+      ko: |-
+        A는 길이를 확인하지 않고 index로 꺼낸다. 빈 줄은 11번 줄의 `words[0]`에서, `set theme`처럼 단어가 모자란 줄은 12번 줄의 `words[2]`에서 panic한다(`index out of bounds`). "어떤 줄에도 panic하지 않는다"를 어긴다.
+      en: |-
+        A takes words out by index without checking the length. An empty line panics at `words[0]` on line 11, and a line short of words, such as `set theme`, at `words[2]` on line 12 (`index out of bounds`). That breaks "no line may panic".
+  - id: pulling-words-ignores-the-rest
+    point:
+      ko: |-
+        B는 iterator에서 필요한 만큼만 `next()`로 꺼내고, 더 남았는지는 보지 않는다. `del theme now`는 `Del("theme")`가 되어 실제로 지워지고, `set a b c`는 `c`를 버리고 실행된다. panic은 없지만 "남는 단어는 에러"를 어긴다. A도 같은 줄을 받아들인다.
+      en: |-
+        B pulls only as many words as it needs from the iterator with `next()` and never looks at whether more remain. `del theme now` becomes `Del("theme")` and really deletes, and `set a b c` runs with `c` thrown away. There is no panic, but "extra words are an error" is broken. A accepts the same lines.
+  - id: slice-pattern-tests-length-and-content
+    point:
+      ko: |-
+        C의 slice pattern은 길이와 내용을 한 번에 검사한다. `["del", key]`는 단어가 정확히 둘이고 첫째가 `"del"`일 때만 맞는다. 모자란 줄도 남는 줄도 어느 arm에도 맞지 않아 `_`로 가서 에러가 된다. 길이 검사와 꺼내기가 한 pattern이라 서로 어긋날 수 없고, index가 없으니 panic할 자리가 없다.
+      en: |-
+        The slice patterns of C test length and content at once. `["del", key]` matches only when there are exactly two words and the first is `"del"`. A line that is short and a line that is long both match no arm, go to `_` and become errors. The length test and the taking-out are one pattern and cannot disagree, and with no indexing there is nowhere to panic.
+  - id: the-wildcard-here-is-right
+    point:
+      ko: |-
+        C의 마지막 `_`는 이 요구사항에서 맞는 `_`다. 문자열의 slice는 경우를 다 적을 수 없고, "아는 모양이 아니면 전부 에러"가 바로 요구사항이다. 명령을 더하는 일은 arm 한 줄(`["rename", from, to]`)이고, 그 줄이 단어 수까지 정한다.
+      en: |-
+        The final `_` of C is a `_` that is right for these requirements. The cases of a slice of strings cannot all be written out, and "anything that is not a known shape is an error" is the requirement itself. Adding a command is one arm (`["rename", from, to]`), and that line fixes the number of words too.
+  - id: b-can-be-patched-but-per-command
+    core: false
+    point:
+      ko: |-
+        B는 고칠 수 있다. 각 명령의 끝에 `if words.next().is_some() { return Err(...) }`를 더하면 된다. 하지만 그 검사는 명령마다 따로 써야 하고, 새 명령에서 빠뜨려도 컴파일러는 모른다. C에서는 pattern을 쓰는 것이 곧 검사다.
+      en: |-
+        B can be fixed: add `if words.next().is_some() { return Err(...) }` at the end of each command. But that check has to be written for every command separately, and the compiler does not notice when a new command leaves it out. In C, writing the pattern is the check.
+  - id: collecting-costs-nothing-that-matters
+    core: false
+    point:
+      ko: |-
+        C는 단어를 `Vec`으로 모으므로 줄마다 할당이 한 번 있다. 사람이 친 한 줄을 처리하는 자리에서는 문제가 되지 않는다. B가 할당이 없다는 것은 이 요구사항에서 고를 이유가 못 된다.
+      en: |-
+        C collects the words into a `Vec`, which is one allocation per line. That does not matter where a line typed by a person is being handled. That B allocates nothing is no reason to pick it under these requirements.
+explain:
+  ko: |-
+    **C가 맞습니다.**
+
+    기존 테스트는 모양이 맞는 줄과 모르는 명령 하나만 넣습니다. 세 구현에 테스트가 넣지 않은 줄을 넣어 봤습니다.
+
+    | 입력 | A index | B `next()` | C slice pattern |
+    |---|---|---|---|
+    | 빈 줄 | **panic.** `index out of bounds: the len is 0 but the index is 0` | 에러 | 에러 |
+    | `set theme` | **panic.** `the len is 2 but the index is 2` | 에러 | 에러 |
+    | `get` | **panic.** `the len is 1 but the index is 1` | 에러 | 에러 |
+    | `del theme now` | `theme`를 지운다 | **`theme`를 지운다** | 에러 |
+    | `set a b c` | `a = b`로 저장한다 | **`a = b`로 저장한다** | 에러 |
+
+    **A가 놓친 것.** `words[1]`은 "둘째 단어가 있다"는 가정이고, 그 가정을 확인하는 코드가 없습니다. 11번 줄의 `match`는 첫 단어만 보고 갈라지므로 arm 안에서는 길이를 모릅니다. 고치려면 arm마다 `if words.len() != 3`을 넣어야 하고, 그 숫자와 index가 따로 놉니다.
+
+    **B가 놓친 것.** B는 panic을 없애는 데까지 갔습니다. `let ... else`로 단어가 모자란 경우를 하나씩 막았습니다. 그런데 `next()`는 "하나 더 있는가"만 묻고 "이것이 마지막인가"는 묻지 않습니다. `del theme now`는 사용자가 잘못 친 줄일 가능성이 높은데 B는 그대로 실행합니다. 삭제처럼 되돌릴 수 없는 명령에서는 특히 나쁩니다.
+
+    **C가 하는 일.** `["del", key]`라는 pattern은 세 가지를 한 번에 말합니다. 단어가 둘이다, 첫째가 `"del"`이다, 둘째를 `key`라 한다. 이 셋이 한 자리에 있어서 하나만 고쳐지는 일이 없습니다. `key`라는 이름이 있다는 것이 곧 그 자리에 값이 있다는 뜻이므로 index도 `unwrap`도 필요 없습니다.
+
+    | | A | B | C |
+    |---|---|---|---|
+    | 길이 검사 | 없다 | 모자란 쪽만 | 양쪽 다. pattern에 들어 있다 |
+    | 값 꺼내기 | index | `next()` | pattern의 이름 |
+    | 둘이 어긋날 수 있는가 | 그렇다 | 그렇다 | 아니다 |
+    | 명령 하나 더하기 | arm 한 줄. 길이 검사는 따로 | `let ... else`를 단어 수만큼 | arm 한 줄 |
+
+    **`_`에 대해.** 이 장에서 `_`를 여러 번 의심했지만 C의 `_`는 맞는 자리에 있습니다. enum이나 정수 범위는 경우를 다 적을 수 있어서 `_`가 검사를 끄지만, 단어들의 slice는 경우가 끝이 없습니다. "아는 모양 셋이 아니면 전부 에러"가 요구사항이고 `_`가 그것을 그대로 씁니다. 에러 메시지를 나누고 싶으면 `["set" | "get" | "del", ..]`(아는 명령인데 단어 수가 틀림)과 `[other, ..]`(모르는 명령), `[]`(빈 줄)로 풀어 쓸 수 있습니다.
+
+    slice pattern은 Book의 19장에는 없고 Rust Reference의 pattern 장에 있습니다. 길이를 확인한 뒤 index로 꺼내는 코드를 보면 slice pattern으로 바꿀 수 있는지 먼저 봅니다.
+  en: |-
+    **C is right.**
+
+    The existing test feeds only well-formed lines and one unknown command. The three implementations were given lines the test does not try.
+
+    | Input | A indexing | B `next()` | C slice patterns |
+    |---|---|---|---|
+    | an empty line | **panic:** `index out of bounds: the len is 0 but the index is 0` | error | error |
+    | `set theme` | **panic:** `the len is 2 but the index is 2` | error | error |
+    | `get` | **panic:** `the len is 1 but the index is 1` | error | error |
+    | `del theme now` | deletes `theme` | **deletes `theme`** | error |
+    | `set a b c` | stores `a = b` | **stores `a = b`** | error |
+
+    **What A missed.** `words[1]` is an assumption that "there is a second word", and no code checks it. The `match` on line 11 branches on the first word alone, so inside an arm the length is unknown. Fixing it means an `if words.len() != 3` in every arm, with that number and the indexes kept in step by hand.
+
+    **What B missed.** B got as far as removing the panics: `let ... else` stops each case of a missing word. But `next()` asks only "is there one more" and never "is this the last". `del theme now` is most likely a line the user typed wrong, and B runs it as it is. For a command that cannot be undone, such as a delete, that is especially bad.
+
+    **What C does.** The pattern `["del", key]` says three things at once: there are two words, the first is `"del"`, and the second is called `key`. The three are in one place, so one cannot be changed without the others. That the name `key` exists is itself the fact that a value is in that position, so neither an index nor an `unwrap` is needed.
+
+    | | A | B | C |
+    |---|---|---|---|
+    | Length check | none | the short side only | both sides. It is in the pattern |
+    | Taking values out | index | `next()` | the pattern's names |
+    | Can the two disagree | yes | yes | no |
+    | Adding a command | one arm. The length check is separate | one `let ... else` per word | one arm |
+
+    **About the `_`.** This chapter has been suspicious of `_` several times, and the `_` of C is in a right place. The cases of an enum or an integer range can all be written out, so a `_` there turns a check off; a slice of words has endless cases. "Anything but the three known shapes is an error" is the requirement, and `_` writes exactly that. To split the error messages, it can be written out as `["set" | "get" | "del", ..]` (a known command with the wrong number of words), `[other, ..]` (an unknown command) and `[]` (an empty line).
+
+    Slice patterns are not in chapter 19 of the Book; they are in the patterns chapter of the Rust Reference. On seeing code that checks a length and then indexes, first see whether a slice pattern could replace it.

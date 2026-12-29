@@ -1,0 +1,97 @@
+id: mguard-probe-guard-covers-every-alternative
+kind: trace
+title:
+  ko: "1 | 2 | 3 if express"
+  en: "1 | 2 | 3 if express"
+prompt:
+  ko: |-
+    `shipping`은 배송 구역과 빠른 배송 여부로 요금을 정합니다. 3번 줄에는 `|`와 `if`가 함께 있습니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    `shipping` sets a fee from the delivery zone and whether delivery is express. Line 3 has a `|` and an `if` together. Write this program's output.
+code: |
+  fn shipping(zone: u8, express: bool) -> u32 {
+      match zone {
+          1 | 2 | 3 if express => 900,
+          1 | 2 | 3 => 400,
+          _ if express => 2500,
+          _ => 1200,
+      }
+  }
+
+  fn main() {
+      println!("{}", shipping(1, false));
+      println!("{}", shipping(3, false));
+      println!("{}", shipping(2, true));
+      println!("{}", shipping(8, true));
+      println!("{}", shipping(8, false));
+  }
+expect:
+  stdout: |
+    400
+    400
+    900
+    2500
+    1200
+explain:
+  ko: |-
+    ```text
+    400
+    400
+    900
+    2500
+    1200
+    ```
+
+    arm 뒤의 `if`를 **match guard**라고 합니다. pattern이 맞은 뒤에 한 번 더 묻는 조건입니다. 3번 줄은 이렇게 읽습니다.
+
+    ```text
+    (1 | 2 | 3) if express        맞다
+    1 | 2 | (3 if express)        틀리다
+    ```
+
+    guard는 pattern의 일부가 아니라 arm에 붙는 것이라서 `|`로 이은 **모든 alternative에 걸립니다.**
+
+    | 호출 | 3번 줄 | 4번 줄 | 5번 줄 | 결과 |
+    |---|---|---|---|---|
+    | `shipping(1, false)` | pattern은 맞고 guard가 거짓 | 맞다 | | 400 |
+    | `shipping(3, false)` | pattern은 맞고 guard가 거짓 | 맞다 | | 400 |
+    | `shipping(2, true)` | pattern도 guard도 참 | | | 900 |
+    | `shipping(8, true)` | pattern이 안 맞는다 | 안 맞는다 | `_`가 맞고 guard가 참 | 2500 |
+    | `shipping(8, false)` | pattern이 안 맞는다 | 안 맞는다 | guard가 거짓 | 1200 (6번 줄) |
+
+    guard가 `3`에만 걸린다고 읽으면 첫 줄이 900이 됩니다. 1은 조건 없이 3번 줄에 맞는다고 보게 되기 때문입니다.
+
+    또 하나 볼 것은 **guard가 거짓일 때**입니다. 그 arm은 건너뛰고 다음 arm으로 내려갑니다. `shipping(1, false)`는 3번 줄에서 pattern이 맞았지만 guard에서 떨어져 4번 줄로 갑니다. 그래서 3번과 4번 줄처럼 같은 pattern을 guard 있는 것, 없는 것 순서로 쓰는 일이 흔합니다. 순서를 바꿔 4번 줄을 위에 두면 3번 줄에는 아무것도 오지 않습니다. 이때 rustc는 `unreachable pattern` 경고를 냅니다. 위 arm에 guard가 없어서 rustc가 겹침을 알 수 있기 때문입니다.
+
+    5번 줄의 `_ if express`도 같은 구조입니다. `_`는 무엇이든 맞지만 guard가 붙었으므로 "나머지 전부"가 아닙니다. guard 없는 6번 줄이 있어야 `match`가 완성됩니다.
+  en: |-
+    ```text
+    400
+    400
+    900
+    2500
+    1200
+    ```
+
+    The `if` after an arm's pattern is a **match guard**: a condition asked once more after the pattern has matched. Line 3 reads like this.
+
+    ```text
+    (1 | 2 | 3) if express        right
+    1 | 2 | (3 if express)        wrong
+    ```
+
+    A guard is not part of the pattern but attached to the arm, so it **applies to every alternative** joined by `|`.
+
+    | Call | Line 3 | Line 4 | Line 5 | Result |
+    |---|---|---|---|---|
+    | `shipping(1, false)` | the pattern matches, the guard is false | matches | | 400 |
+    | `shipping(3, false)` | the pattern matches, the guard is false | matches | | 400 |
+    | `shipping(2, true)` | pattern and guard both true | | | 900 |
+    | `shipping(8, true)` | the pattern does not match | does not match | `_` matches and the guard is true | 2500 |
+    | `shipping(8, false)` | the pattern does not match | does not match | the guard is false | 1200 (line 6) |
+
+    Read the guard as applying to the `3` alone and the first line comes out as 900, because 1 would then match line 3 unconditionally.
+
+    The other thing to see is **what happens when a guard is false**. That arm is skipped and matching moves down to the next. `shipping(1, false)` matched the pattern on line 3, fell at the guard, and went on to line 4. That is why the same pattern is so often written twice, with the guard and then without, as on lines 3 and 4. Swap them so that line 4 comes first, and nothing ever reaches line 3. rustc then gives an `unreachable pattern` warning, since the upper arm has no guard and rustc can see the overlap.
+
+    The `_ if express` on line 5 has the same structure. `_` matches anything, but with a guard on it, it is not "everything else". The `match` is complete only because of line 6, which has no guard.

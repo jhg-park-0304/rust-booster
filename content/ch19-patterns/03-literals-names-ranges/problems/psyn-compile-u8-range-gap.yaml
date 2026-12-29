@@ -1,0 +1,128 @@
+id: psyn-compile-u8-range-gap
+kind: compile
+title:
+  ko: 0부터 100까지를 모두 적은 match
+  en: A match that writes out everything from 0 to 100
+prompt:
+  ko: |-
+    점수(`u8`)를 등급으로 바꿉니다. 점수는 0점부터 100점까지이고, 네 arm이 그 범위를 빈틈없이 덮습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    A score (a `u8`) is turned into a grade. Scores go from 0 to 100, and the four arms cover that range without a gap. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn grade(score: u8) -> char {
+      match score {
+          90..=100 => 'A',
+          80..=89 => 'B',
+          70..=79 => 'C',
+          0..=69 => 'F',
+      }
+  }
+
+  fn main() {
+      for score in [95, 80, 79, 12] {
+          println!("{score}: {}", grade(score));
+      }
+  }
+expect:
+  compiles: false
+  error: E0004
+  line: 2
+explain:
+  ko: |-
+    컴파일되지 않습니다. 2번 줄에서 `E0004`입니다.
+
+    ```text
+    error[E0004]: non-exhaustive patterns: `101_u8..=u8::MAX` not covered
+     --> src/main.rs:2:11
+      |
+    2 |     match score {
+      |           ^^^^^ pattern `101_u8..=u8::MAX` not covered
+      |
+      = note: the matched value is of type `u8`
+    help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern or an explicit pattern as shown
+      |
+    6 ~         0..=69 => 'F',
+    7 ~         101_u8..=u8::MAX => todo!(),
+    ```
+
+    "점수는 0부터 100까지"는 사람이 아는 사실이고, 컴파일러가 아는 것은 `score`의 타입이 `u8`이라는 것뿐입니다. `u8`의 값은 0부터 255까지이고, 네 arm은 0부터 100까지만 덮습니다. 101부터 255까지가 남고, rustc는 그 범위를 그대로 적어 줍니다.
+
+    정수에 대한 `match`도 enum과 같이 **타입의 모든 값**을 다뤄야 합니다. 컴파일러는 range들을 실제로 계산해서 빈 곳을 찾습니다.
+
+    | arm | 덮는 값 |
+    |---|---|
+    | `0..=69` | 0 ~ 69 |
+    | `70..=79` | 70 ~ 79 |
+    | `80..=89` | 80 ~ 89 |
+    | `90..=100` | 90 ~ 100 |
+    | (없음) | **101 ~ 255** |
+
+    arm의 순서는 상관없습니다. 이 코드처럼 큰 쪽부터 적어도 겹치지 않으면 결과가 같습니다.
+
+    고치는 방법은 "101 이상이 들어오면 무엇을 할 것인가"의 답입니다.
+
+    ```rust
+    101.. => '?',                    // 남은 범위를 적는다
+    _ => '?',                        // 나머지 전부
+    101..=u8::MAX => unreachable!(), // 올 수 없다고 믿는다. 오면 panic한다
+    ```
+
+    셋 다 컴파일됩니다. 차이는 나중에 드러납니다. `70..=79`를 실수로 `71..=79`로 고쳤다고 합시다.
+
+    | 마지막 arm | 70점 |
+    |---|---|
+    | `101.. =>` | `E0004`: pattern `70_u8` not covered |
+    | `_ =>` | 컴파일된다. 70점이 `?`가 된다 |
+
+    마지막 arm을 범위로 적어 두면 컴파일러가 위쪽 range들의 빈틈을 계속 확인해 줍니다. `_`는 그 확인을 끕니다.
+
+    더 근본적인 고침은 "0부터 100까지"를 타입으로 만드는 것입니다. 9장에서 본 `Guess`처럼 범위를 생성자에서 확인하는 타입을 두면, 그 타입을 받는 함수는 101 이상을 걱정하지 않아도 됩니다. 다만 그 타입 안의 `u8`을 `match`할 때는 여전히 255까지를 적어야 합니다. 컴파일러는 값의 범위가 아니라 타입을 봅니다.
+  en: |-
+    It does not compile: `E0004` on line 2.
+
+    ```text
+    error[E0004]: non-exhaustive patterns: `101_u8..=u8::MAX` not covered
+     --> src/main.rs:2:11
+      |
+    2 |     match score {
+      |           ^^^^^ pattern `101_u8..=u8::MAX` not covered
+      |
+      = note: the matched value is of type `u8`
+    help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern or an explicit pattern as shown
+      |
+    6 ~         0..=69 => 'F',
+    7 ~         101_u8..=u8::MAX => todo!(),
+    ```
+
+    "Scores go from 0 to 100" is something a person knows. All the compiler knows is that `score` is a `u8`. A `u8` runs from 0 to 255, and the four arms cover 0 to 100 only. 101 to 255 is left, and rustc writes that range out.
+
+    A `match` on an integer, like one on an enum, has to handle **every value of the type**. The compiler really does the arithmetic on the ranges to find what is empty.
+
+    | Arm | Values covered |
+    |---|---|
+    | `0..=69` | 0 to 69 |
+    | `70..=79` | 70 to 79 |
+    | `80..=89` | 80 to 89 |
+    | `90..=100` | 90 to 100 |
+    | (none) | **101 to 255** |
+
+    The order of the arms does not matter. Written from the top down as here, the result is the same as long as they do not overlap.
+
+    The fix is the answer to "what should happen when 101 or more arrives?".
+
+    ```rust
+    101.. => '?',                    // write the remaining range
+    _ => '?',                        // everything else
+    101..=u8::MAX => unreachable!(), // trust it cannot arrive. Panic if it does
+    ```
+
+    All three compile. The difference shows later. Suppose `70..=79` is edited to `71..=79` by mistake.
+
+    | Last arm | A score of 70 |
+    |---|---|
+    | `101.. =>` | `E0004`: pattern `70_u8` not covered |
+    | `_ =>` | compiles. 70 becomes `?` |
+
+    With the last arm written as a range, the compiler keeps checking the ranges above for gaps. A `_` turns that check off.
+
+    A deeper fix is to make "0 to 100" a type. With a type that checks the range in its constructor, like the `Guess` of chapter 9, a function that takes that type need not worry about 101 and above. But a `match` on the `u8` inside it still has to write everything up to 255. The compiler looks at the type, not at the range of values.

@@ -1,0 +1,16 @@
+id: ch19
+number: 19
+title:
+  ko: Pattern과 matching
+  en: "Patterns and Matching"
+summary:
+  ko: pattern이 `match` 밖에서 쓰이는 자리(`let`, `if let`, `while let`, `for`, parameter)를 읽고, 맞지 않을 수 있는 pattern과 그럴 수 없는 pattern을 구분한다. 이름이 값을 비교하는지 새로 묶는지, range의 경계가 어디인지, destructuring이 값을 옮기는지 빌리는지, `_`와 `_x`와 `..`가 무엇을 버리는지, match guard와 `@`가 무엇을 확인하는지 예측하고, `_`와 `..`가 컴파일러의 확인을 끄는 자리를 리뷰에서 찾아낸다.
+  en: Read the places a pattern is used outside `match` (`let`, `if let`, `while let`, `for`, parameters), and tell a pattern that can fail to match from one that cannot. Predict whether a name compares a value or binds a new one, where the ends of a range are, whether destructuring moves or borrows, what `_`, `_x` and `..` throw away, and what a match guard and `@` check, and find in review the places where `_` and `..` switch the compiler's checks off.
+lessons:
+  - 01-where-patterns-go
+  - 02-refutability
+  - 03-literals-names-ranges
+  - 04-destructuring
+  - 05-ignoring-values
+  - 06-guards-and-bindings
+  - 07-review-lab

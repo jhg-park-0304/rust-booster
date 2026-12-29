@@ -1,0 +1,102 @@
+id: destr-trace-pattern-on-a-mut-reference
+kind: trace
+title:
+  ko: "&mut Player에 맞춘 pattern"
+  en: "A pattern matched against a &mut Player"
+prompt:
+  ko: |-
+    `hit`은 방패가 있으면 방패가, 없으면 체력이 피해를 받게 합니다. `main`은 두 명을 한 번씩 때리고 첫 번째 사람을 한 번 더 때립니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    `hit` makes the shield take the damage when there is one, and the health otherwise. `main` hits both players once and then the first one again. Write this program's output.
+code: |
+  struct Player {
+      name: String,
+      hp: i32,
+      shield: Option<i32>,
+  }
+
+  fn hit(player: &mut Player, damage: i32) {
+      match player {
+          Player { shield: Some(points), .. } => *points -= damage,
+          Player { hp, .. } => *hp -= damage,
+      }
+  }
+
+  fn main() {
+      let mut team = vec![
+          Player { name: String::from("ana"), hp: 30, shield: Some(5) },
+          Player { name: String::from("bo"), hp: 20, shield: None },
+      ];
+
+      for player in &mut team {
+          hit(player, 8);
+      }
+      hit(&mut team[0], 8);
+
+      for Player { name, hp, shield } in &team {
+          println!("{name}: hp {hp}, shield {shield:?}");
+      }
+  }
+expect:
+  stdout: |
+    ana: hp 30, shield Some(-11)
+    bo: hp 12, shield None
+explain:
+  ko: |-
+    ```text
+    ana: hp 30, shield Some(-11)
+    bo: hp 12, shield None
+    ```
+
+    **이름이 `&mut`로 묶입니다.** `hit`의 `player`는 `&mut Player`이고 8번 줄의 `match`는 그 reference를 `&` 없는 pattern에 맞춥니다. Rust가 reference를 따라 들어가고, 안의 이름들은 `&mut`로 묶입니다. `points`는 `&mut i32`, `hp`도 `&mut i32`입니다. 그래서 `*points -= damage`와 `*hp -= damage`는 복사본이 아니라 **`team` 안의 값**을 바꿉니다.
+
+    | 맞춘 것 | 이름의 타입 | 이름으로 원본을 바꿀 수 있나 |
+    |---|---|---|
+    | `Player` (값) | `i32` | 없다. 복사본이다 |
+    | `&Player` | `&i32` | 없다. 읽기만 한다 |
+    | `&mut Player` | `&mut i32` | 있다. `*`를 붙여 쓴다 |
+
+    **호출을 따라갑니다.**
+
+    | 호출 | 호출 전 | 맞는 arm | 호출 후 |
+    |---|---|---|---|
+    | `hit(ana, 8)` | hp 30, shield `Some(5)` | 9번 줄 | shield `Some(-3)` |
+    | `hit(bo, 8)` | hp 20, shield `None` | 10번 줄 | hp 12 |
+    | `hit(ana, 8)` | hp 30, shield `Some(-3)` | **9번 줄** | shield `Some(-11)` |
+
+    마지막 줄이 버그입니다. 방패가 5뿐인데 피해 16을 전부 방패가 받았고, 체력은 30 그대로입니다. 방패 값이 음수가 됐는데도 계속 방패 노릇을 합니다.
+
+    `Some(points)`는 "방패가 **있다**"만 확인합니다. 안의 숫자가 양수인지는 묻지 않습니다. `Some(-3)`도 `Some`입니다. pattern은 모양을 확인하고, 값에 대한 조건은 따로 적어야 합니다. "남은 방패가 있을 때만"을 pattern으로 쓰려면 `Some(1..)`처럼 range를 넣거나 다음다음 단원의 match guard를 쓰고, 방패가 다 닳으면 `None`으로 바꾸는 코드도 필요합니다.
+
+    **10번 줄은 catch-all입니다.** `Player { hp, .. }`는 irrefutable이라 9번 줄에 맞지 않은 모든 `Player`를 받습니다. 지금은 "방패가 `None`인 경우"와 같은 뜻이지만, 그렇게 적혀 있지는 않습니다. `Player { shield: None, hp, .. }`라고 쓰면 의도가 코드에 남습니다.
+
+    **25번 줄의 `for`.** `for Player { name, hp, shield } in &team`은 `for` 자리에 struct pattern을 쓴 것입니다. `&team`을 돌므로 세 이름은 reference이고, `team`은 loop 뒤에도 남습니다. `..` 없이 세 field를 모두 적었으므로, `Player`에 field가 늘면 이 줄이 컴파일 에러(`E0027`)로 알려 줍니다.
+  en: |-
+    ```text
+    ana: hp 30, shield Some(-11)
+    bo: hp 12, shield None
+    ```
+
+    **The names are bound as `&mut`.** The `player` of `hit` is a `&mut Player`, and the `match` on line 8 puts that reference against patterns without a `&`. Rust follows the reference, and the names inside are bound as `&mut`. `points` is a `&mut i32`, and so is `hp`. So `*points -= damage` and `*hp -= damage` change not copies but **the values inside `team`**.
+
+    | Matched | Type of the names | Can the original be changed through a name? |
+    |---|---|---|
+    | `Player` (a value) | `i32` | no. It is a copy |
+    | `&Player` | `&i32` | no. Read only |
+    | `&mut Player` | `&mut i32` | yes. Written with a `*` |
+
+    **Follow the calls.**
+
+    | Call | Before | Arm that matches | After |
+    |---|---|---|---|
+    | `hit(ana, 8)` | hp 30, shield `Some(5)` | line 9 | shield `Some(-3)` |
+    | `hit(bo, 8)` | hp 20, shield `None` | line 10 | hp 12 |
+    | `hit(ana, 8)` | hp 30, shield `Some(-3)` | **line 9** | shield `Some(-11)` |
+
+    The last row is a bug. The shield was only 5, yet it took all 16 of the damage, and the health is still 30. The shield value went negative and goes on acting as a shield.
+
+    `Some(points)` checks only "there **is** a shield". It does not ask whether the number inside is positive. `Some(-3)` is a `Some` too. A pattern checks shape, and a condition on the value has to be written separately. To say "only while some shield is left" in a pattern, put a range inside, as in `Some(1..)`, or use the match guard of a later lesson, and code that turns a worn-out shield into `None` is needed as well.
+
+    **Line 10 is a catch-all.** `Player { hp, .. }` is irrefutable, so it takes every `Player` that did not match line 9. Today that means the same as "the shield is `None`", but that is not what is written. `Player { shield: None, hp, .. }` would leave the intent in the code.
+
+    **The `for` on line 25.** `for Player { name, hp, shield } in &team` puts a struct pattern in the `for` position. It loops over `&team`, so the three names are references and `team` remains after the loop. All three fields are written and there is no `..`, so when `Player` gains a field this line will report it as a compile error (`E0027`).

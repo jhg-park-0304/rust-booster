@@ -1,0 +1,130 @@
+id: psyn-trace-const-compares-name-binds
+kind: trace
+title:
+  ko: const와 parameter, 같은 자리에 쓴 두 이름
+  en: A const and a parameter, two names in the same position
+prompt:
+  ko: |-
+    `plan`은 무료 한도를 `const`로 두었고, `plan_for`는 한도를 parameter로 받도록 바꾼 버전입니다. 두 함수의 `match`는 거의 같습니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    `plan` keeps the free limit in a `const`, and `plan_for` is a version changed to take the limit as a parameter. The `match` of the two functions is nearly the same. Write this program's output.
+code: |
+  const FREE_LIMIT: u32 = 3;
+
+  fn plan(used: u32) -> String {
+      match used {
+          0 => String::from("unused"),
+          FREE_LIMIT => String::from("at the free limit"),
+          n => format!("{n} used"),
+      }
+  }
+
+  fn plan_for(used: u32, limit: u32) -> String {
+      let label = match used {
+          0 => String::from("unused"),
+          limit => format!("at the limit {limit}"),
+      };
+      format!("{label} (limit {limit})")
+  }
+
+  fn main() {
+      println!("{}", plan(3));
+      println!("{}", plan(5));
+      println!("{}", plan_for(10, 10));
+      println!("{}", plan_for(4, 10));
+      println!("{}", plan_for(0, 10));
+  }
+expect:
+  stdout: |
+    at the free limit
+    5 used
+    at the limit 10 (limit 10)
+    at the limit 4 (limit 10)
+    unused (limit 10)
+explain:
+  ko: |-
+    ```text
+    at the free limit
+    5 used
+    at the limit 10 (limit 10)
+    at the limit 4 (limit 10)
+    unused (limit 10)
+    ```
+
+    넷째 줄이 문제입니다. 4를 썼고 한도는 10인데 "한도에 도달했다"고 나옵니다.
+
+    6번 줄과 14번 줄은 같은 자리에 이름 하나를 쓴 것인데 뜻이 다릅니다.
+
+    | 줄 | pattern | 그 이름은 | 하는 일 |
+    |---|---|---|---|
+    | 6 | `FREE_LIMIT` | 1번 줄의 `const` | 값 3과 **비교**한다 |
+    | 14 | `limit` | 변수 이름 | 비교하지 않는다. 남은 값을 모두 **받는다** |
+
+    rustc는 pattern에서 이름을 만나면 그 이름이 `const`나 enum variant, unit struct로 정의되어 있는지 봅니다. 있으면 그 값과 비교하고, 없으면 새 변수를 만듭니다. parameter와 `let`으로 만든 변수는 "값으로 정의된 이름"에 들어가지 않습니다.
+
+    그래서 14번 줄의 `limit`은 parameter `limit`과 상관없는 새 변수이고, 0이 아닌 모든 `used`를 받습니다.
+
+    | 호출 | 13번 줄 `0` | 14번 줄 `limit` | 새 `limit` | 16번 줄의 `limit` |
+    |---|---|---|---|---|
+    | `plan_for(10, 10)` | 안 맞음 | 맞음 | 10 | parameter, 10 |
+    | `plan_for(4, 10)` | 안 맞음 | 맞음 | **4** | parameter, 10 |
+    | `plan_for(0, 10)` | 맞음 | | | parameter, 10 |
+
+    첫 호출은 우연히 맞는 답을 냅니다. `used`가 한도와 같아서 새 `limit`도 10이기 때문입니다. 한도와 같은 값으로만 테스트했다면 통과합니다.
+
+    16번 줄의 `{limit}`은 `match` 밖이라 parameter를 읽습니다. 그래서 한 줄에 `4`와 `10`이 함께 나옵니다. 그 줄이 parameter를 쓰고 있어서 rustc는 "쓰지 않는 변수" 경고도 내지 않습니다. 16번 줄이 없었다면 parameter `limit`에 대한 `unused_variables` 경고가 유일한 단서였을 것입니다.
+
+    `const`를 parameter로 바꾸는 리팩터링은 흔하고, 그때 `match`의 그 줄은 한 글자도 바뀌지 않은 채 뜻이 바뀝니다. 고친 코드는 guard를 씁니다.
+
+    ```rust
+    let label = match used {
+        0 => String::from("unused"),
+        n if n == limit => format!("at the limit {limit}"),
+        n => format!("{n} used"),
+    };
+    ```
+
+    관례가 이 실수를 줄여 줍니다. `const`는 `FREE_LIMIT`처럼 대문자로, 변수는 소문자로 쓰므로 pattern에서 **대문자 이름은 비교, 소문자 이름은 새 변수**라고 읽으면 대부분 맞습니다. rustc가 강제하는 것은 아니고 정의가 기준이지만, 이 관례를 어기면 경고(`non_upper_case_globals`, `non_snake_case`)가 납니다.
+  en: |-
+    ```text
+    at the free limit
+    5 used
+    at the limit 10 (limit 10)
+    at the limit 4 (limit 10)
+    unused (limit 10)
+    ```
+
+    The fourth line is the problem. 4 were used, the limit is 10, and it says "at the limit".
+
+    Lines 6 and 14 each put one name in the same position, and the two mean different things.
+
+    | Line | Pattern | That name is | What it does |
+    |---|---|---|---|
+    | 6 | `FREE_LIMIT` | the `const` of line 1 | **compares** with the value 3 |
+    | 14 | `limit` | a variable name | does not compare. **Takes** every remaining value |
+
+    When rustc meets a name in a pattern, it looks whether that name is defined as a `const`, an enum variant or a unit struct. If so, it compares with that value. If not, it makes a new variable. Parameters and variables made with `let` do not count as "a name defined as a value".
+
+    So the `limit` on line 14 is a new variable unrelated to the parameter `limit`, and it takes every `used` that is not 0.
+
+    | Call | Line 13, `0` | Line 14, `limit` | New `limit` | `limit` on line 16 |
+    |---|---|---|---|---|
+    | `plan_for(10, 10)` | no match | matches | 10 | the parameter, 10 |
+    | `plan_for(4, 10)` | no match | matches | **4** | the parameter, 10 |
+    | `plan_for(0, 10)` | matches | | | the parameter, 10 |
+
+    The first call gives the right answer by luck: `used` equals the limit, so the new `limit` is 10 too. A test that only uses a value equal to the limit passes.
+
+    `{limit}` on line 16 is outside the `match` and reads the parameter. That is how `4` and `10` come out on one line. Because that line uses the parameter, rustc gives no "unused variable" warning either. Without line 16, an `unused_variables` warning about the parameter `limit` would have been the only clue.
+
+    Turning a `const` into a parameter is a common refactoring, and when it happens that line of the `match` changes meaning without a single character changing. The fixed code uses a guard.
+
+    ```rust
+    let label = match used {
+        0 => String::from("unused"),
+        n if n == limit => format!("at the limit {limit}"),
+        n => format!("{n} used"),
+    };
+    ```
+
+    Convention makes this mistake rarer. A `const` is written in capitals, like `FREE_LIMIT`, and a variable in lowercase, so reading a pattern as **an uppercase name compares, a lowercase name is a new variable** is right most of the time. rustc does not enforce it, since the definition is what counts, but breaking the convention draws warnings (`non_upper_case_globals`, `non_snake_case`).

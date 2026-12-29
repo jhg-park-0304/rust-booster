@@ -1,0 +1,121 @@
+id: refut-compile-for-over-options
+kind: compile
+title:
+  ko: for의 pattern에 쓴 Some
+  en: Some in the pattern of a for
+prompt:
+  ko: |-
+    답안 목록에는 채점된 것(`Some`)과 아직 안 된 것(`None`)이 섞여 있습니다. 채점된 점수만 더하려고 `for`의 pattern에 `Some(points)`를 썼습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    The list of answers mixes graded ones (`Some`) with ones not graded yet (`None`). To add up only the graded scores, the pattern after `for` is written `Some(points)`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn main() {
+      let answers = vec![Some(3), None, Some(5)];
+      let mut total = 0;
+
+      for Some(points) in answers {
+          total += points;
+      }
+      println!("{total}");
+  }
+expect:
+  compiles: false
+  error: E0005
+  line: 5
+explain:
+  ko: |-
+    컴파일되지 않습니다. 5번 줄에서 `E0005`입니다.
+
+    ```text
+    error[E0005]: refutable pattern in `for` loop binding
+     --> src/main.rs:5:9
+      |
+    5 |     for Some(points) in answers {
+      |         ^^^^^^^^^^^^ pattern `None` not covered
+      |
+      = note: the matched value is of type `Option<i32>`
+    ```
+
+    `for`의 pattern은 "맞는 것만 골라 도는" 필터가 아닙니다. `for`는 iterator가 내는 **모든** 원소에 대해 본문을 한 번씩 실행하고, pattern은 그 원소에 이름을 붙이는 방법일 뿐입니다. `None`이 나왔을 때 `points`에 넣을 값이 없으므로 `for`는 `let`과 같이 irrefutable pattern만 받습니다.
+
+    | 자리 | refutable pattern |
+    |---|---|
+    | `let` | `E0005`. "refutable pattern in local binding" |
+    | `for` | `E0005`. "refutable pattern in `for` loop binding" |
+    | 함수 parameter | `E0005`. "refutable pattern in function argument" |
+    | closure parameter | `E0005`. "refutable pattern in closure argument" |
+
+    걸러 내는 일은 따로 적어야 하고, 방법에 따라 `None`을 어떻게 대하는지가 드러납니다.
+
+    ```rust
+    // None은 조용히 건너뛴다
+    for answer in &answers {
+        if let Some(points) = answer {
+            total += points;
+        }
+    }
+
+    // None을 센다
+    for answer in &answers {
+        let Some(points) = answer else {
+            missing += 1;
+            continue;
+        };
+        total += points;
+    }
+
+    // Option은 원소가 0개 또는 1개인 iterator다. flatten이 Some의 안쪽만 남긴다
+    let total: i32 = answers.iter().flatten().sum();
+    ```
+
+    세 방법 모두 합은 8입니다.
+
+    `while let`과 헷갈리기 쉽습니다. `while let`은 refutable pattern을 받고, 맞지 않으면 **loop를 끝냅니다**. 이 목록에 `while let Some(Some(points)) = iter.next()`라고 썼다면 둘째 원소 `None`에서 멈추고 `Some(5)`는 보지도 않습니다. 합은 3이 됩니다. "맞지 않는 것은 건너뛰고 계속"이라는 뜻의 loop 문법은 Rust에 없고, 본문에 `if let`이나 `let ... else { continue }`로 적습니다.
+  en: |-
+    It does not compile: `E0005` on line 5.
+
+    ```text
+    error[E0005]: refutable pattern in `for` loop binding
+     --> src/main.rs:5:9
+      |
+    5 |     for Some(points) in answers {
+      |         ^^^^^^^^^^^^ pattern `None` not covered
+      |
+      = note: the matched value is of type `Option<i32>`
+    ```
+
+    The pattern of a `for` is not a filter that "loops over the ones that match". A `for` runs its body once for **every** item the iterator yields, and the pattern is only the way that item gets its names. When a `None` comes out there is no value for `points`, so a `for`, like a `let`, accepts irrefutable patterns only.
+
+    | Place | A refutable pattern |
+    |---|---|
+    | `let` | `E0005`. "refutable pattern in local binding" |
+    | `for` | `E0005`. "refutable pattern in `for` loop binding" |
+    | Function parameter | `E0005`. "refutable pattern in function argument" |
+    | Closure parameter | `E0005`. "refutable pattern in closure argument" |
+
+    The filtering has to be written separately, and the way it is written shows how a `None` is treated.
+
+    ```rust
+    // a None is skipped silently
+    for answer in &answers {
+        if let Some(points) = answer {
+            total += points;
+        }
+    }
+
+    // a None is counted
+    for answer in &answers {
+        let Some(points) = answer else {
+            missing += 1;
+            continue;
+        };
+        total += points;
+    }
+
+    // an Option is an iterator of zero or one item. flatten keeps the inside of each Some
+    let total: i32 = answers.iter().flatten().sum();
+    ```
+
+    All three give a sum of 8.
+
+    This is easy to confuse with `while let`. A `while let` accepts a refutable pattern, and when it does not match it **ends the loop**. Written over this list as `while let Some(Some(points)) = iter.next()`, it would stop at the second item, the `None`, and never see `Some(5)`. The sum would be 3. Rust has no loop syntax that means "skip what does not match and keep going". That is written in the body, with `if let` or `let ... else { continue }`.

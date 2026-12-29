@@ -1,0 +1,219 @@
+id: patlab-design-every-field-considered
+kind: design
+title:
+  ko: 모든 field를 고려해야 하는 함수가 field를 읽는 방법
+  en: How a function that must consider every field reads the fields
+prompt:
+  ko: |-
+    설정 화면에서 저장을 누르면 `changed(old, new)`가 **바뀐 field의 이름들**을 돌려주고, 그 이름들이 audit log에 남습니다. 요구사항은 다음과 같습니다.
+
+    - audit log에는 **어느 field가 바뀌었는지**가 남아야 한다. "설정이 바뀌었다"만으로는 부족하다.
+    - `Settings`에는 field가 계속 더해진다. field를 더한 사람이 `changed`를 고치는 것을 잊으면 그 field의 변경은 audit log에 남지 않는다. **그런 상태로는 컴파일되지 않아야 한다.**
+    - 어떤 field는 일부러 audit하지 않을 수 있다(예: 마지막으로 연 시각). 그 결정은 `changed` 안에 적혀 있어야 한다.
+
+    `changed`의 모양으로 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    When save is pressed on the settings screen, `changed(old, new)` returns **the names of the fields that changed**, and those names go into the audit log. The requirements are:
+
+    - The audit log has to say **which field changed**. "The settings changed" is not enough.
+    - Fields keep being added to `Settings`. If the person adding a field forgets to update `changed`, changes to that field are not in the audit log. **The code must not compile in that state.**
+    - Some field may deliberately not be audited (the time last opened, say). That decision has to be written inside `changed`.
+
+    Pick the right shape for `changed`, and say why.
+options:
+  - id: A
+    title:
+      ko: "pattern 없이 `old.field`와 `new.field`를 하나씩 비교한다"
+      en: "No pattern: `old.field` and `new.field` compared one by one"
+    code: |
+      struct Settings {
+          volume: u32,
+          muted: bool,
+          theme: String,
+      }
+
+      fn changed(old: &Settings, new: &Settings) -> Vec<&'static str> {
+          let mut names = Vec::new();
+          if old.volume != new.volume {
+              names.push("volume");
+          }
+          if old.muted != new.muted {
+              names.push("muted");
+          }
+          if old.theme != new.theme {
+              names.push("theme");
+          }
+          names
+      }
+  - id: B
+    title:
+      ko: "`old`를 destructuring하되, 나중에 더해질 field에 대비해 `..`를 붙인다"
+      en: "Destructure `old`, with a `..` added in case fields are added later"
+    code: |
+      struct Settings {
+          volume: u32,
+          muted: bool,
+          theme: String,
+      }
+
+      fn changed(old: &Settings, new: &Settings) -> Vec<&'static str> {
+          let Settings { volume, muted, theme, .. } = old;
+
+          let mut names = Vec::new();
+          if *volume != new.volume {
+              names.push("volume");
+          }
+          if *muted != new.muted {
+              names.push("muted");
+          }
+          if *theme != new.theme {
+              names.push("theme");
+          }
+          names
+      }
+  - id: C
+    title:
+      ko: "`old`를 `..` 없이 모든 field 이름으로 destructuring한다"
+      en: "Destructure `old` by every field name, with no `..`"
+    code: |
+      struct Settings {
+          volume: u32,
+          muted: bool,
+          theme: String,
+      }
+
+      fn changed(old: &Settings, new: &Settings) -> Vec<&'static str> {
+          let Settings { volume, muted, theme } = old;
+
+          let mut names = Vec::new();
+          if *volume != new.volume {
+              names.push("volume");
+          }
+          if *muted != new.muted {
+              names.push("muted");
+          }
+          if *theme != new.theme {
+              names.push("theme");
+          }
+          names
+      }
+  - id: D
+    title:
+      ko: "`PartialEq`를 derive하고 `old == new`로 비교한다"
+      en: "Derive `PartialEq` and compare with `old == new`"
+    code: |
+      #[derive(PartialEq)]
+      struct Settings {
+          volume: u32,
+          muted: bool,
+          theme: String,
+      }
+
+      fn changed(old: &Settings, new: &Settings) -> Vec<&'static str> {
+          if old == new { Vec::new() } else { vec!["settings"] }
+      }
+best: C
+rubric:
+  - id: full-pattern-stops-the-compile-on-a-new-field
+    point:
+      ko: |-
+        C의 `let Settings { volume, muted, theme } = old;`에는 `..`가 없다. `..` 없는 struct pattern은 모든 field를 언급해야 하므로, `Settings`에 field를 더하면 이 줄에서 `E0027`(pattern does not mention field)로 컴파일이 멈춘다. field를 더한 사람은 `changed`를 열어 그 field를 어떻게 할지 정해야만 다음으로 갈 수 있다. 두 번째 요구사항이 바라는 것이 이것이다.
+      en: |-
+        The `let Settings { volume, muted, theme } = old;` of C has no `..`. A struct pattern without `..` has to mention every field, so adding a field to `Settings` stops the compile on this line with `E0027` (pattern does not mention field). The person adding the field can only go on after opening `changed` and deciding what to do with it. That is what the second requirement asks for.
+  - id: field-access-is-silent-about-new-fields
+    point:
+      ko: |-
+        A는 field를 하나씩 접근해서 비교한다. `Settings`에 `font_size`를 더해도 `changed`는 그대로 컴파일되고 경고도 없다. 글자 크기만 바꾸면 `changed`가 빈 목록을 돌려주어 audit log에 아무것도 남지 않는다. field 접근은 "이 struct에 다른 field가 더 있는가"를 묻지 않는다.
+      en: |-
+        A compares by accessing the fields one at a time. Add `font_size` to `Settings`, and `changed` compiles as it was, with no warning. Change only the font size and `changed` returns an empty list, leaving nothing in the audit log. Field access never asks "does this struct have other fields".
+  - id: rest-pattern-opts-out-of-the-check
+    point:
+      ko: |-
+        B는 C와 한 군데만 다르다. pattern 끝의 `..`다. `..`는 "적지 않은 field는 무시한다. 앞으로 더해질 것도"라는 뜻이라서, `font_size`를 더해도 조용히 컴파일되고 결과는 A와 같다. "나중에 field가 더해져도 깨지지 않게"라는 의도가 바로 요구사항이 막으려는 것이다. 이 함수는 깨져야 한다.
+      en: |-
+        B differs from C in one place: the `..` at the end of the pattern. `..` means "fields not written are ignored, future ones too", so adding `font_size` compiles quietly and the result is the same as A. The intent of "so that it does not break when fields are added later" is exactly what the requirement is trying to stop. This function ought to break.
+  - id: equality-cannot-name-the-field
+    point:
+      ko: |-
+        D의 `derive(PartialEq)`는 모든 field를 자동으로 비교하므로 새 field를 놓치지는 않는다. 하지만 `==`의 결과는 같다, 다르다 둘뿐이라서 어느 field가 바뀌었는지 알 수 없고 `["settings"]`만 돌려준다. 첫 번째 요구사항을 어긴다. 일부러 audit하지 않을 field를 빼는 방법도 없다.
+      en: |-
+        The `derive(PartialEq)` of D compares every field automatically, so it does not miss a new field. But the result of `==` is only same or different, so there is no knowing which field changed, and it returns just `["settings"]`. That breaks the first requirement. Nor is there a way to leave out a field that is deliberately not audited.
+  - id: deliberate-skip-is-written-as-field-underscore
+    core: false
+    point:
+      ko: |-
+        C에서 일부러 audit하지 않는 field는 `last_opened: _`로 적는다. "이 field를 보았고, 비교하지 않기로 했다"가 코드에 남고, 그 다음에 더해지는 field는 다시 `E0027`을 낸다. `..`와 달리 결정이 field 하나에만 적용된다. 세 번째 요구사항에 맞는 것은 이 모양이다.
+      en: |-
+        In C, a field that is deliberately not audited is written `last_opened: _`. "This field was seen and it was decided not to compare it" stays in the code, and the next field to be added gives `E0027` again. Unlike `..`, the decision applies to that one field. This is the shape that fits the third requirement.
+  - id: unused-binding-warns-about-a-half-finished-edit
+    core: false
+    point:
+      ko: |-
+        C에는 그물이 하나 더 있다. field를 pattern에만 더하고 비교하는 `if`를 빠뜨리면 rustc가 `unused variable` 경고를 낸다. pattern에 적은 이름은 지역 변수이기 때문이다. A에서 비교 하나를 빠뜨리면 아무 경고도 없다.
+      en: |-
+        C has one more net. Add the field to the pattern and leave out the `if` that compares it, and rustc gives an `unused variable` warning, because a name written in a pattern is a local variable. Leave a comparison out in A and there is no warning at all.
+explain:
+  ko: |-
+    **C가 맞습니다.**
+
+    지금은 네 구현 모두 볼륨과 테마를 바꾸면 그것을 알아챕니다(A, B, C는 `["volume", "theme"]`, D는 `["settings"]`). 요구사항이 묻는 것은 다음 변경입니다. 네 구현의 `Settings`에 `font_size: u32`를 더하고, `changed`는 건드리지 않은 채, 글자 크기만 14에서 18로 바꿔 봤습니다.
+
+    | 구현 | 컴파일 | `changed`의 결과 |
+    |---|---|---|
+    | A field 접근 | 경고 없이 통과 | `[]`. **audit log에 남지 않는다** |
+    | B pattern과 `..` | 경고 없이 통과 | `[]`. **audit log에 남지 않는다** |
+    | C `..` 없는 pattern | **`E0027`: pattern does not mention field `font_size`** | 컴파일되지 않는다 |
+    | D `==` | 통과 | `["settings"]`. 무엇이 바뀌었는지는 모른다 |
+
+    C의 에러에는 help가 셋 붙습니다. field를 pattern에 더하라, `font_size: _`로 무시하라, `..`로 항상 무시하라. 앞의 둘은 **결정을 적는 것**이고 마지막은 **질문을 끄는 것**입니다. 이 함수에서는 앞의 둘 가운데 하나를 고릅니다.
+
+    **A와 B는 같은 코드입니다.** B는 destructuring을 썼으니 더 안전해 보이지만, `..`가 붙는 순간 A와 같아집니다. "새 field가 생겨도 컴파일이 깨지지 않게 `..`를 붙여 둔다"는 습관은 field 몇 개만 읽는 함수에서는 맞습니다. 제목만 찍는 함수가 새 field마다 깨지면 소음입니다. 그런데 이 함수의 일은 **모든 field를 고려하는 것**이고, 여기서는 깨지는 것이 기능입니다.
+
+    | 함수가 하는 일 | 맞는 모양 |
+    |---|---|
+    | 몇 field만 읽는다 | field 접근, 또는 `..`가 있는 pattern |
+    | 모든 field를 고려해야 한다 (비교, 변경 추적, 저장, 검증, 복사) | `..` 없는 pattern. 뺄 field는 `field: _` |
+
+    **D는 다른 질문에 답합니다.** `derive(PartialEq)`는 "같은가"에 대한 가장 좋은 답입니다. 새 field도 자동으로 들어갑니다. 요구사항이 "바뀌었는지만 알면 된다"였다면 D가 맞습니다. 여기서는 field의 이름이 필요하고, 그것은 `==`가 줄 수 없습니다.
+
+    **일부러 빼는 field.** 세 번째 요구사항은 C에서 이렇게 씁니다.
+
+    ```rust
+    let Settings { volume, muted, theme, font_size, last_opened: _ } = old;
+    ```
+
+    `last_opened: _`는 "보았고, 비교하지 않는다"입니다. 다음에 더해지는 field는 다시 `E0027`을 냅니다. 그리고 `font_size`를 pattern에만 적고 비교를 빠뜨리면 `unused variable: font_size` 경고가 나옵니다. pattern에 이름을 적는 것이 그 field에 대한 숙제를 만드는 셈입니다.
+
+    이 방법은 struct의 field를 볼 수 있는 곳(같은 module, 또는 field가 `pub`인 경우)에서 씁니다. 리뷰에서 "모든 field를"이라는 요구사항을 보면 그 함수가 field를 pattern으로 받는지, 그 pattern에 `..`가 있는지를 확인합니다.
+  en: |-
+    **C is right.**
+
+    Today all four notice a change to the volume and the theme (`["volume", "theme"]` from A, B and C, `["settings"]` from D). What the requirements ask about is the next change. `font_size: u32` was added to the `Settings` of all four, `changed` was left untouched, and only the font size was changed, from 14 to 18.
+
+    | Implementation | Compile | Result of `changed` |
+    |---|---|---|
+    | A field access | passes with no warning | `[]`. **Nothing in the audit log** |
+    | B a pattern with `..` | passes with no warning | `[]`. **Nothing in the audit log** |
+    | C a pattern without `..` | **`E0027`: pattern does not mention field `font_size`** | does not compile |
+    | D `==` | passes | `["settings"]`. What changed is not known |
+
+    The error in C comes with three helps: add the field to the pattern, ignore it with `font_size: _`, or always ignore with `..`. The first two **write a decision down** and the last **turns the question off**. In this function, pick one of the first two.
+
+    **A and B are the same code.** B destructures and so looks safer, but the moment `..` is added it becomes A. The habit of "adding `..` so the compile does not break when a field appears" is right in a function that reads a few fields. A function that prints the title and breaks for every new field is noise. But the job of this function is **to consider every field**, and here breaking is the feature.
+
+    | What the function does | The right shape |
+    |---|---|
+    | reads a few fields | field access, or a pattern with `..` |
+    | must consider every field (comparing, tracking changes, saving, validating, copying) | a pattern without `..`. A field to leave out is `field: _` |
+
+    **D answers a different question.** `derive(PartialEq)` is the best answer to "are they equal". New fields are included automatically. Had the requirement been "knowing whether anything changed is enough", D would be right. Here the name of the field is needed, and `==` cannot give that.
+
+    **A field left out on purpose.** The third requirement is written in C like this.
+
+    ```rust
+    let Settings { volume, muted, theme, font_size, last_opened: _ } = old;
+    ```
+
+    `last_opened: _` is "seen, and not compared". The next field to be added gives `E0027` again. And if `font_size` is written in the pattern while its comparison is left out, there is an `unused variable: font_size` warning. Writing a name in the pattern amounts to setting homework for that field.
+
+    This method is for places that can see the struct's fields (the same module, or `pub` fields). On meeting a requirement that says "every field" in review, check whether the function receives the fields through a pattern, and whether that pattern has a `..`.

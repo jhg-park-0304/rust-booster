@@ -1,0 +1,152 @@
+id: destr-trace-nested-commands
+kind: trace
+title:
+  ko: 겹친 enum을 한 pattern으로 풀기
+  en: Taking nested enums apart with one pattern
+prompt:
+  ko: |-
+    `Command`에는 네 가지 variant가 있고, `Paint`는 안에 `Color` enum을 담습니다. `run`은 명령 하나를 실행하고 한 일을 문자열로 돌려줍니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    `Command` has four variants, and `Paint` holds a `Color` enum inside. `run` executes one command and returns what it did as a string. Write this program's output.
+code: |
+  enum Color {
+      Rgb(u8, u8, u8),
+      Gray(u8),
+  }
+
+  enum Command {
+      Quit,
+      Move { dx: i32, dy: i32 },
+      Write(String),
+      Paint(Color),
+  }
+
+  fn run(command: &Command, position: &mut (i32, i32)) -> String {
+      match command {
+          Command::Quit => String::from("quit"),
+          Command::Move { dx, dy: 0 } => {
+              position.0 += dx;
+              format!("slide to {}", position.0)
+          }
+          Command::Move { dx: right, dy: down } => {
+              position.0 += right;
+              position.1 += down;
+              format!("move to {},{}", position.0, position.1)
+          }
+          Command::Write(text) => format!("write {} chars", text.len()),
+          Command::Paint(Color::Gray(level)) => format!("gray {level}"),
+          Command::Paint(Color::Rgb(r, _, 0)) => format!("no blue, red {r}"),
+          Command::Paint(Color::Rgb(r, g, b)) => format!("rgb {r} {g} {b}"),
+      }
+  }
+
+  fn main() {
+      let commands = [
+          Command::Move { dx: 2, dy: 0 },
+          Command::Move { dx: 1, dy: 3 },
+          Command::Paint(Color::Rgb(10, 20, 0)),
+          Command::Paint(Color::Rgb(0, 160, 255)),
+          Command::Write(String::from("hello")),
+          Command::Paint(Color::Gray(7)),
+          Command::Quit,
+      ];
+
+      let mut position = (0, 0);
+      for command in &commands {
+          println!("{}", run(command, &mut position));
+      }
+  }
+expect:
+  stdout: |
+    slide to 2
+    move to 3,3
+    no blue, red 10
+    rgb 0 160 255
+    write 5 chars
+    gray 7
+    quit
+explain:
+  ko: |-
+    ```text
+    slide to 2
+    move to 3,3
+    no blue, red 10
+    rgb 0 160 255
+    write 5 chars
+    gray 7
+    quit
+    ```
+
+    variant의 모양마다 pattern의 모양이 정해져 있습니다. 값을 만들 때 쓴 모양과 같습니다.
+
+    | variant | 만들 때 | pattern |
+    |---|---|---|
+    | `Quit` | `Command::Quit` | `Command::Quit`. 꺼낼 것이 없다 |
+    | `Move { dx, dy }` | `Command::Move { dx: 2, dy: 0 }` | 중괄호와 field 이름 |
+    | `Write(String)` | `Command::Write(String::from("hello"))` | 괄호와 자리 순서 |
+    | `Paint(Color)` | `Command::Paint(Color::Gray(7))` | 괄호 안에 `Color`의 pattern을 또 쓴다 |
+
+    **`Move`의 두 arm.** 16번 줄 `Command::Move { dx, dy: 0 }`은 `dy`가 0일 때만 맞고 `dx`만 꺼냅니다. 20번 줄 `Command::Move { dx: right, dy: down }`은 모든 `Move`에 맞고 field를 다른 이름으로 꺼냅니다.
+
+    | 명령 | 맞는 arm | `position` | 출력 |
+    |---|---|---|---|
+    | `Move { dx: 2, dy: 0 }` | 16번 줄 | `(2, 0)` | `slide to 2` |
+    | `Move { dx: 1, dy: 3 }` | 20번 줄 | `(3, 3)` | `move to 3,3` |
+
+    둘째 명령은 `dy`가 3이라 16번 줄에 맞지 않고 20번 줄로 갑니다. `position`은 호출 사이에 유지되므로 x는 2 + 1 = 3입니다.
+
+    **`Paint`의 세 arm.** `Command::Paint(Color::Rgb(r, _, 0))`은 두 겹을 한 번에 풉니다. 바깥이 `Paint`이고, 안이 `Rgb`이고, 셋째 값이 0이어야 맞습니다.
+
+    | 명령 | 26번 줄 `Gray(level)` | 27번 줄 `Rgb(r, _, 0)` | 28번 줄 `Rgb(r, g, b)` |
+    |---|---|---|---|
+    | `Paint(Rgb(10, 20, 0))` | 안 맞음 | **맞음**. 파랑이 0 | |
+    | `Paint(Rgb(0, 160, 255))` | 안 맞음 | 파랑이 255. 안 맞음 | 맞음 |
+    | `Paint(Gray(7))` | 맞음 | | |
+
+    27번 줄의 `_`는 초록 자리를 이름 없이 건너뜁니다. tuple 모양에서는 자리 수가 맞아야 하므로 쓰지 않는 자리도 `_`로 채웁니다.
+
+    **`match`에 `_` arm이 없습니다.** `Command`의 네 variant와 `Color`의 두 variant가 모두 다뤄졌기 때문입니다. 컴파일러는 겹친 pattern까지 따져서 확인합니다. 28번 줄을 지우면 "`Rgb`인데 파랑이 0이 아닌 경우"가 빠졌다는 `E0004`가 납니다.
+
+    **reference를 맞추고 있습니다.** `command`는 `&Command`이고 pattern에는 `&`가 없습니다. 그래서 `dx`, `text`, `level`, `r` 같은 이름은 모두 reference로 묶입니다. `text`가 `&String`이므로 `Write` 안의 `String`은 옮겨지지 않고, `main`의 `commands` 배열은 loop가 끝난 뒤에도 그대로입니다. `position.0 += dx`는 `i32`에 `&i32`를 더하는 연산이라 `*` 없이 됩니다.
+  en: |-
+    ```text
+    slide to 2
+    move to 3,3
+    no blue, red 10
+    rgb 0 160 255
+    write 5 chars
+    gray 7
+    quit
+    ```
+
+    Each shape of variant has its shape of pattern, the same shape used to build the value.
+
+    | Variant | Building it | Pattern |
+    |---|---|---|
+    | `Quit` | `Command::Quit` | `Command::Quit`. Nothing to take out |
+    | `Move { dx, dy }` | `Command::Move { dx: 2, dy: 0 }` | braces and field names |
+    | `Write(String)` | `Command::Write(String::from("hello"))` | parentheses, by position |
+    | `Paint(Color)` | `Command::Paint(Color::Gray(7))` | a pattern for `Color` written inside the parentheses |
+
+    **The two arms for `Move`.** `Command::Move { dx, dy: 0 }` on line 16 matches only when `dy` is 0 and takes out `dx` alone. `Command::Move { dx: right, dy: down }` on line 20 matches every `Move` and takes the fields out under other names.
+
+    | Command | Arm that matches | `position` | Output |
+    |---|---|---|---|
+    | `Move { dx: 2, dy: 0 }` | line 16 | `(2, 0)` | `slide to 2` |
+    | `Move { dx: 1, dy: 3 }` | line 20 | `(3, 3)` | `move to 3,3` |
+
+    The second command has a `dy` of 3, so it does not match line 16 and goes to line 20. `position` is kept between calls, so x is 2 + 1 = 3.
+
+    **The three arms for `Paint`.** `Command::Paint(Color::Rgb(r, _, 0))` takes two layers apart at once. The outside has to be a `Paint`, the inside an `Rgb`, and the third value 0.
+
+    | Command | Line 26, `Gray(level)` | Line 27, `Rgb(r, _, 0)` | Line 28, `Rgb(r, g, b)` |
+    |---|---|---|---|
+    | `Paint(Rgb(10, 20, 0))` | no match | **matches**. Blue is 0 | |
+    | `Paint(Rgb(0, 160, 255))` | no match | blue is 255. No match | matches |
+    | `Paint(Gray(7))` | matches | | |
+
+    The `_` on line 27 skips the green position without naming it. In a tuple-like shape the number of positions has to agree, so a position you do not use is still filled with a `_`.
+
+    **The `match` has no `_` arm.** All four variants of `Command` and both variants of `Color` are handled. The compiler checks this through the nested patterns too. Delete line 28 and there is an `E0004` saying "an `Rgb` whose blue is not 0" is missing.
+
+    **A reference is being matched.** `command` is a `&Command`, and the patterns have no `&`. So names like `dx`, `text`, `level` and `r` are all bound as references. `text` is a `&String`, so the `String` inside `Write` is not moved, and the `commands` array of `main` is intact after the loop. `position.0 += dx` adds a `&i32` to an `i32`, which works without a `*`.

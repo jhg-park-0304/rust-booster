@@ -1,0 +1,16 @@
+id: ch19-refutability
+title:
+  ko: "refutability: 맞지 않을 수 있는 pattern"
+  en: "Refutability: patterns that can fail to match"
+book:
+  section: "19.2"
+  url: https://doc.rust-lang.org/book/ch19-02-refutability.html
+probes:
+  - refut-probe-let-some-from-a-map
+problems:
+  - refut-compile-if-let-name-outside
+  - refut-trace-let-else-skips-lines
+  - refut-compile-let-else-must-leave
+  - refut-compile-one-variant-enum-in-let
+  - refut-compile-for-over-options
+  - refut-fix-first-word-or-return

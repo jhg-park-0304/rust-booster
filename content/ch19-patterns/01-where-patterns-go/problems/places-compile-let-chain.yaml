@@ -1,0 +1,143 @@
+id: places-compile-let-chain
+kind: compile
+title:
+  ko: if let 뒤에 &&로 조건 잇기
+  en: Joining a condition to an if let with &&
+prompt:
+  ko: |-
+    4번 줄은 `if let`으로 `age`를 꺼내면서 같은 줄에서 그 `age`를 비교합니다. 6번 줄은 `bool` 조건 뒤에 `let`을 이었습니다. 이 프로젝트는 edition 2024입니다. 이 코드는 컴파일될까요? 된다면 출력을 쓰세요.
+  en: |-
+    Line 4 takes `age` out with `if let` and compares that `age` on the same line. Line 6 joins a `let` after a `bool` condition. This project is edition 2024. Does this code compile? If it does, write its output.
+code: |
+  fn discount(age: &str, is_member: bool) -> u32 {
+      let age: Result<u8, _> = age.parse();
+
+      if let Ok(age) = age && age >= 65 {
+          30
+      } else if is_member && let Ok(age) = age && age < 20 {
+          20
+      } else {
+          0
+      }
+  }
+
+  fn main() {
+      println!("{}", discount("70", false));
+      println!("{}", discount("17", true));
+      println!("{}", discount("17", false));
+      println!("{}", discount("old", true));
+  }
+expect:
+  compiles: true
+  stdout: |
+    30
+    20
+    0
+    0
+explain:
+  ko: |-
+    컴파일됩니다.
+
+    ```text
+    30
+    20
+    0
+    0
+    ```
+
+    `if`나 `while`의 조건에서 `let`과 다른 조건을 `&&`로 잇는 문법을 let chain이라고 부릅니다. Rust 1.88부터, edition 2024에서 쓸 수 있습니다. Book의 19.1은 이 둘을 합칠 수 없어서 비교를 중괄호 안에 써야 한다고 설명하는데, 그 설명은 이 문법이 들어오기 전의 것입니다. 같은 파일을 edition 2021로 컴파일하면 이렇게 나옵니다.
+
+    ```text
+    error: let chains are only allowed in Rust 2024 or later
+     --> src/main.rs:4:8
+      |
+    4 |     if let Ok(age) = age && age >= 65 {
+      |        ^^^^^^^^^^^^^^^^^
+    ```
+
+    규칙은 둘입니다.
+
+    - **왼쪽부터 차례로 보고, 하나라도 맞지 않으면 거기서 멈춥니다.** `&&`의 평소 동작과 같습니다.
+    - **`let`으로 묶은 이름은 그 오른쪽 조건과 본문에서 보입니다.** 4번 줄의 `age >= 65`에서 `age`는 `u8`입니다.
+
+    | 호출 | 4번 줄 | 6번 줄 | 결과 |
+    |---|---|---|---|
+    | `("70", false)` | `Ok(70)`이고 `70 >= 65` | 보지 않는다 | `30` |
+    | `("17", true)` | `Ok(17)`이지만 `17 >= 65`가 거짓 | 회원이고 `Ok(17)`이고 `17 < 20` | `20` |
+    | `("17", false)` | 거짓 | `is_member`가 거짓. 뒤는 보지 않는다 | `0` |
+    | `("old", true)` | `Err`라서 pattern이 맞지 않는다 | 회원이지만 `Err` | `0` |
+
+    둘째 줄에서 볼 것은 4번 줄이 "반쯤 맞고" 실패했다는 점입니다. `let Ok(age) = age`는 맞았지만 `age >= 65`가 거짓이라 가지 전체가 거짓이 되고, 다음 `else if`로 넘어갑니다. 4번 줄에서 묶인 `age`는 6번 줄에서 보이지 않습니다. 6번 줄은 `Result`인 바깥 `age`를 다시 봅니다.
+
+    let chain이 없을 때는 같은 일을 이렇게 써야 했습니다.
+
+    ```rust
+    if let Ok(age) = age {
+        if age >= 65 {
+            return 30;
+        }
+    }
+    ```
+
+    안쪽 `if`가 거짓일 때 바깥의 `else if`로 갈 수 없어서, 이어 쓴 가지를 유지하려면 구조를 바꿔야 했습니다. let chain은 그 한 단계의 들여쓰기를 없앱니다.
+
+    쓸 수 없는 것도 있습니다. `||`로는 이을 수 없습니다. 왼쪽이 참이면 오른쪽의 `let`이 실행되지 않으므로 이름이 묶였는지 알 수 없기 때문입니다.
+
+    ```text
+    error: `||` operators are not supported in let chain conditions
+    ```
+
+    리뷰에서는 let chain의 순서를 봅니다. 값이 싼 조건이나 자주 거짓인 조건을 앞에 두면 뒤의 계산을 건너뜁니다. 그리고 묶인 이름이 **그 가지 안에서만** 보인다는 것은 그대로입니다.
+  en: |-
+    It compiles.
+
+    ```text
+    30
+    20
+    0
+    0
+    ```
+
+    Joining a `let` to other conditions with `&&` in the condition of an `if` or a `while` is called a let chain. It is available from Rust 1.88, in edition 2024. Section 19.1 of the Book explains that the two cannot be combined and that the comparison has to go inside the braces, but that explanation predates this syntax. Compiling the same file as edition 2021 gives this.
+
+    ```text
+    error: let chains are only allowed in Rust 2024 or later
+     --> src/main.rs:4:8
+      |
+    4 |     if let Ok(age) = age && age >= 65 {
+      |        ^^^^^^^^^^^^^^^^^
+    ```
+
+    There are two rules.
+
+    - **The parts are tried from the left, and it stops at the first one that fails.** This is how `&&` always behaves.
+    - **A name bound by a `let` is visible in the conditions to its right and in the body.** In `age >= 65` on line 4, `age` is a `u8`.
+
+    | Call | Line 4 | Line 6 | Result |
+    |---|---|---|---|
+    | `("70", false)` | `Ok(70)` and `70 >= 65` | not looked at | `30` |
+    | `("17", true)` | `Ok(17)`, but `17 >= 65` is false | a member, `Ok(17)`, and `17 < 20` | `20` |
+    | `("17", false)` | false | `is_member` is false. The rest is not looked at | `0` |
+    | `("old", true)` | an `Err`, so the pattern does not match | a member, but `Err` | `0` |
+
+    The thing to see in the second row is that line 4 failed "halfway". `let Ok(age) = age` matched, but `age >= 65` is false, so the whole branch is false and the next `else if` is tried. The `age` bound on line 4 is not visible on line 6. Line 6 looks again at the outer `age`, the `Result`.
+
+    Without let chains the same work had to be written like this.
+
+    ```rust
+    if let Ok(age) = age {
+        if age >= 65 {
+            return 30;
+        }
+    }
+    ```
+
+    When the inner `if` is false there is no way to reach the outer `else if`, so keeping a chain of branches meant restructuring the code. A let chain removes that level of nesting.
+
+    There is something it cannot do: joining with `||`. If the left side is true the `let` on the right does not run, so nobody could say whether the name is bound.
+
+    ```text
+    error: `||` operators are not supported in let chain conditions
+    ```
+
+    In review, look at the order of a let chain. A cheap condition, or one that is often false, placed first skips the computation after it. And it stays true that a bound name is visible **only inside that branch**.

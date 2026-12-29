@@ -1,0 +1,91 @@
+id: places-compile-enumerate-shape
+kind: compile
+title:
+  ko: enumerate가 내는 값의 모양
+  en: The shape of what enumerate yields
+prompt:
+  ko: |-
+    점수 목록에 순위를 붙여 찍으려고 합니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    The idea is to print a list of scores with their ranks. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn main() {
+      let scores = vec![("mina", 82), ("joon", 95)];
+
+      for (rank, name, score) in scores.iter().enumerate() {
+          println!("{}. {name} {score}", rank + 1);
+      }
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 4
+explain:
+  ko: |-
+    컴파일되지 않습니다. 4번 줄에서 `E0308`입니다.
+
+    ```text
+    error[E0308]: mismatched types
+     --> src/main.rs:4:9
+      |
+    4 |     for (rank, name, score) in scores.iter().enumerate() {
+      |         ^^^^^^^^^^^^^^^^^^^    ------------------------- this is an iterator with items of type `(usize, &(&str, {integer}))`
+      |         |
+      |         expected a tuple with 2 elements, found one with 3 elements
+    ```
+
+    `for` 뒤에 오는 것은 pattern이고, pattern의 모양은 iterator가 내는 값의 모양과 같아야 합니다. rustc가 그 타입을 그대로 적어 줍니다.
+
+    ```text
+    (usize, &(&str, {integer}))
+    ```
+
+    바깥은 원소가 **둘**인 tuple입니다. 순번 하나와 원소 하나입니다. 원소가 다시 tuple이라는 사실은 바깥의 개수를 바꾸지 않습니다. `(rank, name, score)`는 원소가 셋인 tuple의 모양이라 맞지 않습니다.
+
+    값의 모양대로 괄호를 한 번 더 씁니다.
+
+    ```rust
+    for (rank, (name, score)) in scores.iter().enumerate() {
+        println!("{}. {name} {score}", rank + 1);
+    }
+    ```
+
+    안쪽 `(name, score)`는 `&(&str, i32)`에 겹쳐지고, `&`를 쓰지 않았으므로 `name`과 `score`는 reference로 묶입니다. 찍는 데는 문제가 없습니다.
+
+    Python에서는 `for rank, name, score in enumerate(scores)`가 문법으로는 통과하고, 첫 원소를 꺼낼 때 `ValueError`가 납니다. Rust에서는 tuple의 길이와 중첩이 타입에 들어 있어서 loop가 한 번도 돌기 전에, 컴파일할 때 걸립니다.
+
+    에러 메시지를 읽는 순서를 정해 두면 편합니다. rustc가 "this is an iterator with items of type ..."으로 알려 주는 타입을 먼저 읽고, 그 타입의 괄호와 `&`를 pattern에 옮겨 적습니다.
+  en: |-
+    It does not compile: `E0308` on line 4.
+
+    ```text
+    error[E0308]: mismatched types
+     --> src/main.rs:4:9
+      |
+    4 |     for (rank, name, score) in scores.iter().enumerate() {
+      |         ^^^^^^^^^^^^^^^^^^^    ------------------------- this is an iterator with items of type `(usize, &(&str, {integer}))`
+      |         |
+      |         expected a tuple with 2 elements, found one with 3 elements
+    ```
+
+    What follows `for` is a pattern, and its shape has to be the shape of what the iterator yields. rustc writes that type out.
+
+    ```text
+    (usize, &(&str, {integer}))
+    ```
+
+    The outside is a tuple of **two**: one index and one item. That the item is itself a tuple does not change the count on the outside. `(rank, name, score)` is the shape of a tuple of three and does not fit.
+
+    Follow the shape of the value and write one more pair of parentheses.
+
+    ```rust
+    for (rank, (name, score)) in scores.iter().enumerate() {
+        println!("{}. {name} {score}", rank + 1);
+    }
+    ```
+
+    The inner `(name, score)` is laid over a `&(&str, i32)`, and since no `&` is written, `name` and `score` are bound as references. Printing them works.
+
+    In Python, `for rank, name, score in enumerate(scores)` passes as syntax and raises a `ValueError` when the first item is taken. In Rust the length and the nesting of a tuple are in the type, so it is caught at compile time, before the loop has run even once.
+
+    It helps to fix an order for reading the message. First read the type rustc gives after "this is an iterator with items of type ...", then copy the parentheses and `&` of that type into the pattern.

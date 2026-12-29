@@ -1,0 +1,122 @@
+id: refut-probe-let-some-from-a-map
+kind: compile
+title:
+  ko: HashMap에서 꺼낸 값을 let Some으로 받기
+  en: Receiving a value from a HashMap with let Some
+prompt:
+  ko: |-
+    재고 `HashMap`에서 `"cake"`의 수량을 꺼내 찍으려고 합니다. `get`은 `Option`을 돌려줍니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    The idea is to take the quantity of `"cake"` from a stock `HashMap` and print it. `get` returns an `Option`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  use std::collections::HashMap;
+
+  fn main() {
+      let mut stock = HashMap::new();
+      stock.insert("tea", 12);
+      stock.insert("jam", 0);
+
+      let Some(count) = stock.get("cake");
+      println!("cake: {count}");
+  }
+expect:
+  compiles: false
+  error: E0005
+  line: 8
+explain:
+  ko: |-
+    컴파일되지 않습니다. 8번 줄에서 `E0005`입니다.
+
+    ```text
+    error[E0005]: refutable pattern in local binding
+     --> src/main.rs:8:9
+      |
+    8 |     let Some(count) = stock.get("cake");
+      |         ^^^^^^^^^^^ pattern `None` not covered
+      |
+      = note: `let` bindings require an "irrefutable pattern", like a `struct` or an `enum` with only one variant
+      = note: for more information, visit https://doc.rust-lang.org/book/ch19-02-refutability.html
+      = note: the matched value is of type `Option<&i32>`
+    help: you might want to use `let...else` to handle the variant that isn't matched
+      |
+    8 |     let Some(count) = stock.get("cake") else { todo!() };
+      |                                         ++++++++++++++++
+    ```
+
+    `Some(count)`는 `None`에는 맞지 않는 pattern입니다. 이런 pattern을 refutable(맞지 않을 수 있는) pattern이라고 부릅니다. `let`은 맞지 않았을 때 할 일을 적을 자리가 없어서, **어떤 값이 와도 맞는** irrefutable pattern만 받습니다.
+
+    이 프로그램에서 `"cake"`는 실제로 `HashMap`에 없습니다. 컴파일이 됐다면 9번 줄의 `count`에 들어갈 값이 없었을 것입니다. 하지만 rustc는 `HashMap`의 내용을 보고 판단한 것이 아닙니다. `"tea"`를 꺼냈어도 같은 에러입니다. `get`의 반환 타입이 `Option`이고 `Option`에는 `None`이 있다는 것, 타입만 봅니다.
+
+    에러 메시지가 이 단원의 내용을 거의 다 적어 줍니다.
+
+    - `pattern None not covered`: 맞지 않는 경우가 무엇인지.
+    - `let bindings require an "irrefutable pattern"`: 이 자리가 받는 종류가 무엇인지.
+    - `help: ... let...else`: 고치는 방법.
+
+    고치는 길은 "`None`일 때 무엇을 할 것인가"에 따라 갈립니다.
+
+    ```rust
+    // 없으면 여기서 끝낸다. count는 아래에서 계속 쓴다
+    let Some(count) = stock.get("cake") else {
+        println!("no cake");
+        return;
+    };
+
+    // 있을 때만 한 가지 일을 한다
+    if let Some(count) = stock.get("cake") {
+        println!("cake: {count}");
+    }
+
+    // 없으면 0으로 친다
+    let count = stock.get("cake").copied().unwrap_or(0);
+    ```
+
+    `stock.get("cake").unwrap()`도 컴파일은 됩니다. 그것은 "`None`일 때는 panic한다"고 적는 것입니다. 없는 것이 버그인 자리에서만 맞는 답입니다.
+  en: |-
+    It does not compile: `E0005` on line 8.
+
+    ```text
+    error[E0005]: refutable pattern in local binding
+     --> src/main.rs:8:9
+      |
+    8 |     let Some(count) = stock.get("cake");
+      |         ^^^^^^^^^^^ pattern `None` not covered
+      |
+      = note: `let` bindings require an "irrefutable pattern", like a `struct` or an `enum` with only one variant
+      = note: for more information, visit https://doc.rust-lang.org/book/ch19-02-refutability.html
+      = note: the matched value is of type `Option<&i32>`
+    help: you might want to use `let...else` to handle the variant that isn't matched
+      |
+    8 |     let Some(count) = stock.get("cake") else { todo!() };
+      |                                         ++++++++++++++++
+    ```
+
+    `Some(count)` is a pattern that does not match a `None`. Such a pattern is called refutable (it can fail to match). A `let` has nowhere to write what to do when the pattern fails, so it accepts only irrefutable patterns, ones that match **whatever value arrives**.
+
+    In this program `"cake"` really is absent from the `HashMap`. Had it compiled, there would have been no value for the `count` of line 9. But rustc did not decide by looking at the contents of the map. Asking for `"tea"` gives the same error. It looks only at the type: `get` returns an `Option`, and an `Option` has a `None`.
+
+    The error message spells out nearly all of this lesson.
+
+    - `pattern None not covered`: which case does not match.
+    - `let bindings require an "irrefutable pattern"`: which kind this place accepts.
+    - `help: ... let...else`: how to fix it.
+
+    The fix depends on "what should happen for a `None`?".
+
+    ```rust
+    // stop here when it is missing. count is used below
+    let Some(count) = stock.get("cake") else {
+        println!("no cake");
+        return;
+    };
+
+    // do one thing, only when it is there
+    if let Some(count) = stock.get("cake") {
+        println!("cake: {count}");
+    }
+
+    // count a missing one as 0
+    let count = stock.get("cake").copied().unwrap_or(0);
+    ```
+
+    `stock.get("cake").unwrap()` compiles too. It writes "panic on a `None`". That is the right answer only where a missing value is a bug.

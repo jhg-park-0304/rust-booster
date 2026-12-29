@@ -1,0 +1,16 @@
+id: ch19-guards-and-bindings
+title:
+  ko: "match guard와 @ binding"
+  en: "Match guards and @ bindings"
+book:
+  section: "19.3"
+  url: https://doc.rust-lang.org/book/ch19-03-pattern-syntax.html#adding-conditionals-with-match-guards
+probes:
+  - mguard-probe-guard-covers-every-alternative
+problems:
+  - mguard-compile-guards-do-not-count
+  - mguard-trace-failed-guard-falls-through
+  - mguard-trace-at-binds-what-it-tests
+  - mguard-trace-slice-patterns-with-rest
+  - mguard-compile-whole-and-part-both-move
+  - mguard-fix-bind-the-value-the-range-tests

@@ -1,0 +1,146 @@
+id: mguard-compile-whole-and-part-both-move
+kind: compile
+title:
+  ko: "전체에 @, 안에서는 field 꺼내기"
+  en: "@ on the whole, a field taken out inside"
+prompt:
+  ko: |-
+    세 번 이상 실패한 job은 이름을 찍고 `archive`로 넘기려 합니다. 14번 줄은 job 전체를 `failed`로 받으면서 `name`도 꺼냅니다. `archive`는 `Job`을 값으로 받습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    A job that has failed three times or more is to have its name printed and be handed to `archive`. Line 14 receives the whole job as `failed` and takes out `name` as well. `archive` takes a `Job` by value. Does this code compile? If not, pick the line rustc points at.
+code: |
+  struct Job {
+      name: String,
+      retries: u32,
+  }
+
+  fn archive(job: Job) {
+      println!("archived {} after {} retries", job.name, job.retries);
+  }
+
+  fn main() {
+      let job = Job { name: String::from("backup"), retries: 3 };
+
+      match job {
+          failed @ Job { name, retries: 3.. } => {
+              println!("giving up on {name}");
+              archive(failed);
+          }
+          Job { name, .. } => println!("retrying {name}"),
+      }
+  }
+expect:
+  compiles: false
+  error: E0382
+  line: 14
+explain:
+  ko: |-
+    컴파일되지 않습니다. 14번 줄에서 `E0382`입니다.
+
+    ```text
+    error[E0382]: use of partially moved value: `job`
+      --> src/main.rs:14:9
+       |
+    14 |         failed @ Job { name, retries: 3.. } => {
+       |         ^^^^^^         ---- value partially moved here
+       |         |
+       |         value used here after partial move
+       |
+       = note: partial move occurs because `job.name` has type `String`, which does not implement the `Copy` trait
+    help: borrow this binding in the pattern to avoid moving the value
+       |
+    14 |         ref failed @ Job { ref name, retries: 3.. } => {
+       |         +++                +++
+    ```
+
+    `failed @ Job { name, .. }`는 두 가지를 동시에 요구합니다.
+
+    | binding | 가져가려는 것 |
+    |---|---|
+    | `failed` | `job` 전체. 그 안에 `name`이 들어 있다 |
+    | `name` | `job.name` |
+
+    `job`을 값으로 `match`하므로 두 binding 모두 옮기려 합니다. `String` 하나의 주인이 둘이 될 수는 없습니다. 에러는 "`name`을 옮긴 뒤 `job` 전체를 쓰려 한다"고 말합니다.
+
+    rustc의 help(`ref`를 둘 다 붙이기)는 이 에러는 없애지만 이 코드에는 맞지 않습니다. `failed`가 `&Job`이 되어 16번 줄에서 `archive(failed)`가 `E0308`(expected `Job`, found `&Job`)입니다. `archive`는 job을 가져가야 합니다.
+
+    이 arm이 필요한 것을 다시 보면 이렇습니다.
+
+    - `retries`가 3 이상인지 **검사**한다.
+    - 이름을 **읽는다**.
+    - job 전체를 **넘긴다**.
+
+    꺼내야 하는 것은 없습니다. pattern은 검사만 하고, 이름은 `failed`를 통해 읽습니다.
+
+    ```rust
+    failed @ Job { retries: 3.., .. } => {
+        println!("giving up on {}", failed.name);
+        archive(failed);
+    }
+    ```
+
+    `retries: 3..`는 값을 묶지 않고 `..`는 `name`을 건드리지 않으므로 옮겨지는 것은 `failed` 하나입니다. `giving up on backup`과 `archived backup after 3 retries`가 찍힙니다.
+
+    `@`로 전체를 받으면서 안쪽에서도 값을 꺼낼 수 있는 경우는 둘입니다.
+
+    | 경우 | 예 | 이유 |
+    |---|---|---|
+    | 꺼내는 부분이 `Copy` | `whole @ (x, _)`, `x`가 정수 | 부분은 복사된다 |
+    | reference를 match | `match &job { failed @ Job { name, .. } => ... }` | 전체도 부분도 빌린다 |
+
+    둘 다 아니면 "전체냐 부분이냐"를 골라야 합니다. 리뷰에서 `whole @ Struct { field, .. }`를 보면 field를 정말 꺼내야 하는지 먼저 묻습니다. 검사만 하면 되는 경우가 대부분이고, 그때는 `whole.field`로 읽으면 됩니다.
+  en: |-
+    It does not compile: `E0382` on line 14.
+
+    ```text
+    error[E0382]: use of partially moved value: `job`
+      --> src/main.rs:14:9
+       |
+    14 |         failed @ Job { name, retries: 3.. } => {
+       |         ^^^^^^         ---- value partially moved here
+       |         |
+       |         value used here after partial move
+       |
+       = note: partial move occurs because `job.name` has type `String`, which does not implement the `Copy` trait
+    help: borrow this binding in the pattern to avoid moving the value
+       |
+    14 |         ref failed @ Job { ref name, retries: 3.. } => {
+       |         +++                +++
+    ```
+
+    `failed @ Job { name, .. }` asks for two things at once.
+
+    | Binding | What it wants to take |
+    |---|---|
+    | `failed` | the whole `job`, which contains `name` |
+    | `name` | `job.name` |
+
+    The `match` is on `job` by value, so both bindings try to move. One `String` cannot have two owners. The error says "after `name` was moved, the whole `job` is being used".
+
+    rustc's help (a `ref` on both) removes this error and does not fit this code. `failed` becomes a `&Job`, and `archive(failed)` on line 16 is `E0308` (expected `Job`, found `&Job`). `archive` has to take the job.
+
+    Look again at what this arm needs.
+
+    - **Test** whether `retries` is 3 or more.
+    - **Read** the name.
+    - **Hand over** the whole job.
+
+    Nothing needs taking out. The pattern only tests, and the name is read through `failed`.
+
+    ```rust
+    failed @ Job { retries: 3.., .. } => {
+        println!("giving up on {}", failed.name);
+        archive(failed);
+    }
+    ```
+
+    `retries: 3..` binds no value and `..` leaves `name` alone, so the only thing moved is `failed`. It prints `giving up on backup` and `archived backup after 3 retries`.
+
+    There are two cases where `@` can receive the whole while values are taken out inside.
+
+    | Case | Example | Why |
+    |---|---|---|
+    | the part taken out is `Copy` | `whole @ (x, _)` with `x` an integer | the part is copied |
+    | matching on a reference | `match &job { failed @ Job { name, .. } => ... }` | whole and part are both borrowed |
+
+    Otherwise it is a choice between the whole and the part. On seeing `whole @ Struct { field, .. }` in review, first ask whether the field really has to be taken out. Mostly a test is all that is needed, and then the field is read as `whole.field`.

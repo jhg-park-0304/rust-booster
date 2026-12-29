@@ -1,0 +1,120 @@
+id: psyn-compile-unqualified-variant
+kind: compile
+title:
+  ko: enum 이름을 빼고 쓴 variant
+  en: A variant written without the enum name
+prompt:
+  ko: |-
+    방향마다 이동량을 돌려주는 함수입니다. 12번 줄은 `Direction::` 없이 `Left`라고만 썼고, `Right`를 다루는 arm은 없습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    A function that returns the movement for each direction. Line 12 says just `Left`, without `Direction::`, and there is no arm for `Right`. Does this code compile? If not, pick the line rustc points at.
+code: |
+  enum Direction {
+      Up,
+      Down,
+      Left,
+      Right,
+  }
+
+  fn step(direction: Direction) -> (i32, i32) {
+      match direction {
+          Direction::Up => (0, -1),
+          Direction::Down => (0, 1),
+          Left => (-1, 0),
+      }
+  }
+
+  fn main() {
+      let moves = [Direction::Up, Direction::Left, Direction::Right, Direction::Down];
+      for direction in moves {
+          let (dx, dy) = step(direction);
+          println!("{dx} {dy}");
+      }
+  }
+expect:
+  compiles: false
+  error: E0170
+  line: 12
+explain:
+  ko: |-
+    컴파일되지 않습니다. 12번 줄에서 `E0170`입니다.
+
+    ```text
+    error[E0170]: pattern binding `Left` is named the same as one of the variants of the type `Direction`
+      --> src/main.rs:12:9
+       |
+    12 |         Left => (-1, 0),
+       |         ^^^^ help: to match on the variant, qualify the path: `Direction::Left`
+       |
+       = note: `#[deny(bindings_with_variant_name)]` on by default
+    ```
+
+    이 파일에는 `Left`라는 이름이 scope에 없습니다. variant의 전체 이름은 `Direction::Left`이고, `use Direction::*;`나 `use Direction::Left;`를 쓰지 않았습니다. 그래서 12번 줄의 `Left`는 variant가 아니라 **`Left`라는 이름의 새 변수**로 읽힙니다. 무엇이든 받는 pattern입니다.
+
+    눈여겨볼 것은 나오지 **않은** 에러입니다. `Right`를 다루는 arm이 없는데도 `E0004`(non-exhaustive)가 나지 않았습니다. `Left`가 모든 값을 받는 catch-all이 되어 `match`가 "빠짐없이 다뤘다"고 판정됐기 때문입니다. `E0170`이 없었다면 이 프로그램은 컴파일되고 이렇게 동작합니다.
+
+    | 호출 | 의도 | 실제 |
+    |---|---|---|
+    | `step(Direction::Left)` | `(-1, 0)` | `(-1, 0)` |
+    | `step(Direction::Right)` | 컴파일 에러로 빠진 arm을 알려 준다 | `(-1, 0)`. 오른쪽으로 가라는데 왼쪽으로 간다 |
+
+    이 실수가 워낙 위험해서 rustc는 "변수 이름이 그 타입의 variant 이름과 같다"는 것을 lint로 잡고, 기본 설정이 경고가 아니라 에러(`deny`)입니다. 함께 나오는 경고 둘도 같은 것을 가리킵니다.
+
+    ```text
+    warning: unused variable: `Left`
+    warning: variable `Left` should have a snake case name
+    ```
+
+    변수 이름은 소문자로 쓰는 것이 관례이므로, 대문자로 시작하는 "변수"는 variant나 상수를 쓰려다 실패한 것일 가능성이 높습니다.
+
+    고친 코드는 이렇습니다.
+
+    ```rust
+    Direction::Left => (-1, 0),
+    Direction::Right => (1, 0),
+    ```
+
+    `Direction::Left`로 고치고 나면 그제야 `Right`가 빠졌다는 `E0004`가 나옵니다. catch-all이 사라져서 컴파일러의 확인이 다시 켜진 것입니다.
+
+    이 lint가 막아 주는 것은 **그 타입의 variant와 이름이 같은 경우**뿐입니다. 상수 이름을 틀리게 썼거나(`FREE_LIMT`), 다른 enum의 variant 이름을 썼다면 그냥 새 변수가 되고, 남는 단서는 `unused_variables`와 `non_snake_case` 경고, 그리고 뒤에 arm이 더 있을 때의 `unreachable_patterns` 경고입니다. `match`에 관한 경고를 읽지 않고 넘기면 안 되는 이유입니다.
+  en: |-
+    It does not compile: `E0170` on line 12.
+
+    ```text
+    error[E0170]: pattern binding `Left` is named the same as one of the variants of the type `Direction`
+      --> src/main.rs:12:9
+       |
+    12 |         Left => (-1, 0),
+       |         ^^^^ help: to match on the variant, qualify the path: `Direction::Left`
+       |
+       = note: `#[deny(bindings_with_variant_name)]` on by default
+    ```
+
+    This file has no name `Left` in scope. The variant's full name is `Direction::Left`, and there is no `use Direction::*;` or `use Direction::Left;`. So the `Left` on line 12 is read not as the variant but as **a new variable called `Left`**: a pattern that takes anything.
+
+    The thing to notice is the error that did **not** appear. There is no arm for `Right`, and still no `E0004` (non-exhaustive). `Left` became a catch-all that takes every value, so the `match` was judged to "handle everything". Without `E0170` this program would compile and behave like this.
+
+    | Call | Intent | Actual |
+    |---|---|---|
+    | `step(Direction::Left)` | `(-1, 0)` | `(-1, 0)` |
+    | `step(Direction::Right)` | a compile error that points out the missing arm | `(-1, 0)`. Told to go right, it goes left |
+
+    The mistake is dangerous enough that rustc has a lint for "a variable is named like a variant of that type", and its default level is not a warning but an error (`deny`). The two warnings that come with it point at the same thing.
+
+    ```text
+    warning: unused variable: `Left`
+    warning: variable `Left` should have a snake case name
+    ```
+
+    Variables are lowercase by convention, so a "variable" that starts with a capital is very likely a failed attempt to name a variant or a constant.
+
+    The fixed code:
+
+    ```rust
+    Direction::Left => (-1, 0),
+    Direction::Right => (1, 0),
+    ```
+
+    Only after changing it to `Direction::Left` does the `E0004` about the missing `Right` appear. The catch-all is gone, so the compiler's check is back on.
+
+    This lint covers **only a name equal to a variant of that type**. A misspelled constant (`FREE_LIMT`), or the name of a variant of some other enum, simply becomes a new variable, and the clues left are the `unused_variables` and `non_snake_case` warnings, plus `unreachable_patterns` when more arms follow. That is why warnings about a `match` are not to be skipped.

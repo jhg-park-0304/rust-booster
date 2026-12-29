@@ -1,0 +1,134 @@
+id: destr-compile-take-title-from-a-reference
+kind: compile
+title:
+  ko: reference를 벗겨서 struct 쪼개기
+  en: Taking a struct apart after removing the reference
+prompt:
+  ko: |-
+    가장 긴 곡을 찾아 그 제목을 돌려줍니다. `best`는 `&Song`이고, 13번 줄은 `*best`를 pattern에 맞춰 `title`을 꺼냅니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    The longest song is found and its title returned. `best` is a `&Song`, and line 13 matches `*best` against a pattern to take `title` out. Does this code compile? If not, pick the line rustc points at.
+code: |
+  struct Song {
+      title: String,
+      seconds: u32,
+  }
+
+  fn longest_title(songs: &[Song]) -> String {
+      let mut best = &songs[0];
+      for song in songs {
+          if song.seconds > best.seconds {
+              best = song;
+          }
+      }
+      let Song { title, .. } = *best;
+      title
+  }
+
+  fn main() {
+      let songs = vec![
+          Song { title: String::from("intro"), seconds: 40 },
+          Song { title: String::from("finale"), seconds: 310 },
+      ];
+      println!("{}", longest_title(&songs));
+      println!("{} songs", songs.len());
+  }
+expect:
+  compiles: false
+  error: E0507
+  line: 13
+explain:
+  ko: |-
+    컴파일되지 않습니다. 13번 줄에서 `E0507`입니다.
+
+    ```text
+    error[E0507]: cannot move out of `best.title` which is behind a shared reference
+      --> src/main.rs:13:30
+       |
+    13 |     let Song { title, .. } = *best;
+       |                -----         ^^^^^
+       |                |
+       |                data moved here because `title` has type `String`, which does not implement the `Copy` trait
+       |
+    help: consider removing the dereference here
+       |
+    13 -     let Song { title, .. } = *best;
+    13 +     let Song { title, .. } = best;
+    ```
+
+    `*best`는 `Song` 값 그 자체를 가리킵니다. 값을 pattern에 맞추면 이름에 field의 값이 들어가므로, `title`은 `String`을 **옮겨 받으려** 합니다. 그런데 그 `Song`의 주인은 `main`의 `songs`이고, 이 함수는 `&[Song]`으로 빌려 봤을 뿐입니다. 빌린 것에서 값을 꺼내 갈 수는 없습니다.
+
+    한 글자 차이로 뜻이 갈립니다.
+
+    | 오른쪽 | 맞추는 것 | `title`의 타입 | 결과 |
+    |---|---|---|---|
+    | `*best` | `Song` 값 | `String` | `E0507`. 옮길 수 없다 |
+    | `best` | `&Song` | `&String` | 된다. 빌린다 |
+
+    rustc의 help대로 `*`를 빼면 `title`은 `&String`이 됩니다. 그러면 이번에는 14번 줄이 맞지 않습니다. 함수가 `String`을 돌려준다고 했는데 `title`은 reference이기 때문입니다. 여기서 정할 것이 생깁니다.
+
+    ```rust
+    // 제목을 빌려준다. 복사가 없다. 받는 쪽은 songs가 살아 있는 동안만 쓸 수 있다
+    fn longest_title(songs: &[Song]) -> &str {
+        ...
+        let Song { title, .. } = best;
+        title
+    }
+
+    // 제목을 복사해서 준다. 받는 쪽이 주인이 된다
+    fn longest_title(songs: &[Song]) -> String {
+        ...
+        best.title.clone()
+    }
+    ```
+
+    `E0507`은 "이 함수는 제목의 주인이 될 수 없다"는 사실을 알려 준 것이고, 그 사실 앞에서 빌려줄지 복사할지는 설계의 문제입니다. `*`를 붙였다 뗐다 하며 컴파일러를 달래는 것으로는 답이 나오지 않습니다.
+
+    이 줄에서 `u32`인 `seconds`만 꺼냈다면 에러가 없었을 것입니다. `let Song { seconds, .. } = *best;`는 컴파일됩니다. `Copy`인 값은 옮기는 것이 아니라 복사하기 때문입니다. 그래서 같은 모양의 코드가 field 타입에 따라 되기도 하고 안 되기도 합니다. `*`로 벗겨서 쪼개는 코드를 리뷰에서 보면, 꺼내는 이름마다 `Copy`인지 확인합니다.
+  en: |-
+    It does not compile: `E0507` on line 13.
+
+    ```text
+    error[E0507]: cannot move out of `best.title` which is behind a shared reference
+      --> src/main.rs:13:30
+       |
+    13 |     let Song { title, .. } = *best;
+       |                -----         ^^^^^
+       |                |
+       |                data moved here because `title` has type `String`, which does not implement the `Copy` trait
+       |
+    help: consider removing the dereference here
+       |
+    13 -     let Song { title, .. } = *best;
+    13 +     let Song { title, .. } = best;
+    ```
+
+    `*best` names the `Song` value itself. Matching a value against a pattern puts the field's value into the name, so `title` tries to **take** the `String`. But that `Song` is owned by the `songs` of `main`, and this function only borrowed it as a `&[Song]`. A value cannot be taken out of something borrowed.
+
+    One character decides the meaning.
+
+    | Right side | What is matched | Type of `title` | Result |
+    |---|---|---|---|
+    | `*best` | a `Song` value | `String` | `E0507`. Cannot be moved |
+    | `best` | a `&Song` | `&String` | works. It borrows |
+
+    Remove the `*`, as rustc's help says, and `title` is a `&String`. Then line 14 no longer fits: the function promised a `String` and `title` is a reference. Here a decision has to be made.
+
+    ```rust
+    // lend the title. No copy. The caller can use it only while songs is alive
+    fn longest_title(songs: &[Song]) -> &str {
+        ...
+        let Song { title, .. } = best;
+        title
+    }
+
+    // hand over a copy of the title. The caller becomes its owner
+    fn longest_title(songs: &[Song]) -> String {
+        ...
+        best.title.clone()
+    }
+    ```
+
+    `E0507` reported a fact, "this function cannot become the owner of the title", and given that fact, lending or copying is a design question. Adding and removing `*` to calm the compiler does not answer it.
+
+    Had this line taken out only `seconds`, a `u32`, there would have been no error. `let Song { seconds, .. } = *best;` compiles, because a `Copy` value is copied, not moved. So code of the same shape works or fails depending on the types of the fields. When code that takes a value apart through a `*` comes up in review, check for each name taken out whether it is `Copy`.

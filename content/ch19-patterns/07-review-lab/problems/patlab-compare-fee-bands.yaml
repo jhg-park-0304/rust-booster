@@ -1,0 +1,204 @@
+id: patlab-compare-fee-bands
+kind: compare
+title:
+  ko: 무게 구간별 요금표를 쓰는 세 가지 방법
+  en: Three ways to write a fee table by weight band
+prompt:
+  ko: |-
+    택배 요금을 무게(g)로 정하는 `fee`입니다. `main`은 기존 테스트이고 각 구간의 경계값을 넣습니다. 요구사항은 다음과 같습니다.
+
+    - 0g은 접수하지 않는다. 1~500g은 3000, 501~2000g은 4500, 2001~10000g은 7000이고, 그보다 무거우면 접수하지 않는다.
+    - **요금표는 해마다 바뀐다.** 구간을 쪼개거나 경계를 옮기는 수정이 반복된다.
+    - 수정하다가 **어느 구간에도 들지 않는 무게**가 생기거나 **한 번도 선택되지 않는 줄**이 생기면, 배포 전에 컴파일 단계에서 드러나야 한다.
+
+    세 구현은 지금 같은 결과를 출력합니다. 이 요구사항에 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    This is `fee`, which sets a parcel fee from the weight in grams. `main` is the existing test and feeds the boundary values of every band. The requirements are:
+
+    - 0g is not accepted. 1 to 500g is 3000, 501 to 2000g is 4500, 2001 to 10000g is 7000, and anything heavier is not accepted.
+    - **The fee table changes every year.** Edits that split a band or move a boundary keep coming.
+    - If an edit leaves **a weight that falls in no band**, or **a line that is never chosen**, that has to show at compile time, before deployment.
+
+    The three implementations print the same result now. Pick the one that fits these requirements and say why.
+variants:
+  - id: A
+    code: |
+      fn fee(grams: u32) -> Result<u32, String> {
+          match grams {
+              0 => Err(String::from("nothing to send")),
+              1..=500 => Ok(3000),
+              501..=2000 => Ok(4500),
+              2001..=10_000 => Ok(7000),
+              _ => Err(String::from("too heavy")),
+          }
+      }
+
+      fn main() {
+          for grams in [0, 1, 500, 501, 2000, 2001, 10_000, 10_001] {
+              match fee(grams) {
+                  Ok(won) => println!("{grams}g: {won}"),
+                  Err(message) => println!("{grams}g: {message}"),
+              }
+          }
+      }
+  - id: B
+    code: |
+      fn fee(grams: u32) -> Result<u32, String> {
+          match grams {
+              0 => Err(String::from("nothing to send")),
+              1..=500 => Ok(3000),
+              501..=2000 => Ok(4500),
+              2001..=10_000 => Ok(7000),
+              10_001.. => Err(String::from("too heavy")),
+          }
+      }
+
+      fn main() {
+          for grams in [0, 1, 500, 501, 2000, 2001, 10_000, 10_001] {
+              match fee(grams) {
+                  Ok(won) => println!("{grams}g: {won}"),
+                  Err(message) => println!("{grams}g: {message}"),
+              }
+          }
+      }
+  - id: C
+    code: |
+      fn fee(grams: u32) -> Result<u32, String> {
+          match grams {
+              0 => Err(String::from("nothing to send")),
+              g if g <= 500 => Ok(3000),
+              g if g <= 2000 => Ok(4500),
+              g if g <= 10_000 => Ok(7000),
+              _ => Err(String::from("too heavy")),
+          }
+      }
+
+      fn main() {
+          for grams in [0, 1, 500, 501, 2000, 2001, 10_000, 10_001] {
+              match fee(grams) {
+                  Ok(won) => println!("{grams}g: {won}"),
+                  Err(message) => println!("{grams}g: {message}"),
+              }
+          }
+      }
+expect:
+  stdout: |
+    0g: nothing to send
+    1g: 3000
+    500g: 3000
+    501g: 4500
+    2000g: 4500
+    2001g: 7000
+    10000g: 7000
+    10001g: too heavy
+best: B
+rubric:
+  - id: wildcard-swallows-a-gap
+    point:
+      ko: |-
+        A는 구간을 range pattern으로 썼지만 마지막이 `_`다. 수정하다 빈틈이 생기면(예: `501..=2000`을 `1001..=2000`으로 줄이고 `501..=1000` 줄을 빠뜨림) 그 무게들은 `_`로 떨어져 `too heavy`가 된다. 700g 소포가 "너무 무겁다"로 거절되는데 컴파일은 조용히 통과한다. "어느 구간에도 들지 않는 무게가 드러난다"를 만족하지 못한다.
+      en: |-
+        A writes the bands as range patterns, but its last arm is `_`. When an edit leaves a gap (say `501..=2000` is cut to `1001..=2000` and the `501..=1000` line is forgotten), those weights fall to `_` and become `too heavy`. A 700g parcel is refused as "too heavy", and the compile passes quietly. That fails "a weight that falls in no band shows".
+  - id: exhaustive-ranges-show-the-gap
+    point:
+      ko: |-
+        B는 마지막 구간도 range(`10_001..`)로 썼고 `_`가 없다. rustc가 다섯 pattern이 `u32` 전체를 덮는지 계산하므로, 같은 수정에서 `E0004`가 빠진 구간(`501_u32..=1000_u32`)을 짚는다. "너무 무겁다"가 `_`("나머지 전부")가 아니라 `10_001..`("10001 이상")이라는 구체적인 구간으로 적혀 있어서 빈틈이 숨을 곳이 없다.
+      en: |-
+        B writes the last band as a range too (`10_001..`) and has no `_`. rustc calculates whether the five patterns cover all of `u32`, so for the same edit `E0004` names the missing band (`501_u32..=1000_u32`). "Too heavy" is written not as `_` ("everything else") but as the specific band `10_001..` ("10001 and up"), so a gap has nowhere to hide.
+  - id: guards-are-not-analysed
+    point:
+      ko: |-
+        C는 구간을 guard(`g if g <= 500`)로 썼다. rustc는 guard의 식을 계산하지 않으므로 guard끼리의 관계를 모른다. 새 구간 `g if g <= 1000 => Ok(3800)`을 `g <= 2000` 줄 아래에 넣으면 그 줄은 한 번도 선택되지 않는데 경고가 없다. "한 번도 선택되지 않는 줄이 컴파일 단계에서 드러난다"를 만족하지 못한다.
+      en: |-
+        C writes the bands as guards (`g if g <= 500`). rustc does not evaluate a guard's expression, so it knows nothing about how guards relate. Put a new band `g if g <= 1000 => Ok(3800)` below the `g <= 2000` line and that line is never chosen, with no warning. That fails "a line that is never chosen shows at compile time".
+  - id: ranges-get-the-unreachable-warning
+    point:
+      ko: |-
+        range pattern(A와 B)에서는 가려진 줄도 드러난다. `501..=1000`을 `501..=2000` 아래에 넣으면 `unreachable pattern` 경고가 나온다. 끝점이 맞닿아 겹치면(`1..=501`과 `501..=2000`) `overlapping_range_endpoints` 경고가 나온다. 같은 실수를 C의 guard로 하면 아무 말도 없다.
+      en: |-
+        With range patterns (A and B) a shadowed line shows as well. Put `501..=1000` below `501..=2000` and there is an `unreachable pattern` warning. When endpoints touch and overlap (`1..=501` and `501..=2000`) there is an `overlapping_range_endpoints` warning. Make the same mistakes with the guards of C and nothing is said.
+  - id: partial-overlap-is-not-reported
+    core: false
+    point:
+      ko: |-
+        range pattern도 모든 겹침을 잡지는 않는다. `1..=600`과 `501..=2000`처럼 일부만 겹치면 B에서도 경고가 없고 위 arm이 이긴다(550g은 3000). 잡히는 것은 빈틈, 완전히 가려진 arm, 끝점 하나가 겹치는 경우다. 경계값 테스트는 여전히 필요하다.
+      en: |-
+        Range patterns do not catch every overlap either. A partial overlap such as `1..=600` and `501..=2000` gives no warning in B too, and the upper arm wins (550g is 3000). What is caught is a gap, a fully shadowed arm, and an overlap of one endpoint. Boundary-value tests are still needed.
+  - id: guard-chain-has-no-gaps-by-construction
+    core: false
+    point:
+      ko: |-
+        C에도 장점은 있다. `<=`로 이어진 guard는 각 구간의 아래 끝을 적지 않으므로 빈틈이 구조적으로 생기지 않는다. 대신 순서에 전적으로 의존하고, 순서가 틀려도 컴파일러가 모른다. 구간을 계산해야 하는 경우(한도가 설정값이나 변수일 때)에는 pattern으로 쓸 수 없으므로 guard나 `if`가 맞다.
+      en: |-
+        C has a merit too. Guards chained with `<=` do not write the lower end of each band, so a gap cannot arise by construction. In return everything hangs on the order, and the compiler does not know when the order is wrong. When the bands have to be computed (the limits are config values or variables), they cannot be written as patterns, and guards or `if` are right.
+explain:
+  ko: |-
+    **B가 맞습니다.**
+
+    기존 테스트는 지금의 경계값 여덟 개를 넣고, 셋 다 통과합니다. 요구사항이 말하는 것은 지금의 표가 아니라 **표를 고칠 때 무슨 일이 일어나는가**입니다. 세 구현에 같은 종류의 수정 실수를 해 봤습니다.
+
+    **실수 1: 구간을 쪼개다가 한 줄을 빠뜨린다.** 501~1000g에 새 요금 3800을 넣으려고 `501..=2000`을 `1001..=2000`으로 줄였는데, `501..=1000` 줄을 넣는 것을 잊었습니다.
+
+    | 구현 | 컴파일 | 700g |
+    |---|---|---|
+    | A range와 `_` | 경고 없이 통과 | **`too heavy`** |
+    | B range만 | **`E0004`: `501_u32..=1000_u32` not covered** | 컴파일되지 않는다 |
+
+    C에는 아래 끝이 적혀 있지 않아서 이 실수를 그대로 할 수는 없습니다.
+
+    **실수 2: 새 구간을 이미 덮인 자리 아래에 넣는다.** 3800 줄을 2000 줄 아래에 넣었습니다.
+
+    | 구현 | 컴파일 | 700g |
+    |---|---|---|
+    | A range와 `_` | 경고: `unreachable pattern` | 4500 |
+    | B range만 | 경고: `unreachable pattern` | 4500 |
+    | C guard | **경고 없이 통과** | 4500. 새 요금이 적용되지 않는다 |
+
+    정리하면 이렇습니다.
+
+    | | 빈틈 | 가려진 줄 |
+    |---|---|---|
+    | A range와 `_` | **`_`가 삼킨다** | 경고 |
+    | B range만 | `E0004` | 경고 |
+    | C guard | 구조상 안 생긴다 | **드러나지 않는다** |
+
+    **A와 B는 한 줄 차이입니다.** `_ => "too heavy"`와 `10_001.. => "too heavy"`는 지금 같은 값들을 받습니다. 차이는 그 줄이 말하는 것입니다. `_`는 "위에서 안 받은 전부"이고, 위에 빈틈이 생기면 그것까지 받습니다. `10_001..`는 "10001 이상"만 받고, 빈틈은 받지 않으므로 rustc가 찾아냅니다. "너무 무겁다"는 원래 특정한 범위에 대한 판정이므로 그 범위를 적는 것이 뜻에도 맞습니다.
+
+    **C가 틀린 코드는 아닙니다.** `<=`를 이어 쓴 guard는 `if`/`else if`와 같은 구조이고, 아래 끝을 적지 않으므로 빈틈이 생길 수 없습니다. 다만 모든 것이 순서에 달려 있고, rustc는 guard를 계산하지 않으므로 순서가 틀려도 알려 주지 못합니다. 구간의 한도가 상수가 아니라 설정에서 읽는 값이라면 pattern으로 쓸 수 없으니 C의 모양이 맞습니다. 이 문제에서는 한도가 모두 상수라서 pattern으로 쓸 수 있고, 그러면 검사를 받습니다.
+
+    **range pattern의 한계.** `1..=600`과 `501..=2000`처럼 일부만 겹치게 고치면 B에서도 경고가 없습니다. 위 arm이 이겨서 550g이 3000이 됩니다. rustc가 알려 주는 것은 빈틈, 완전히 가려진 arm, 끝점 하나가 겹치는 경우입니다. 경계값을 넣는 테스트는 B에서도 남겨 둡니다.
+  en: |-
+    **B is right.**
+
+    The existing test feeds today's eight boundary values, and all three pass. What the requirements talk about is not today's table but **what happens when the table is edited**. The same kinds of editing mistake were made in the three implementations.
+
+    **Mistake 1: a line is forgotten while splitting a band.** To give 501 to 1000g a new fee of 3800, `501..=2000` was cut to `1001..=2000`, and adding the `501..=1000` line was forgotten.
+
+    | Implementation | Compile | 700g |
+    |---|---|---|
+    | A ranges and `_` | passes with no warning | **`too heavy`** |
+    | B ranges only | **`E0004`: `501_u32..=1000_u32` not covered** | does not compile |
+
+    C has no lower ends written down, so this exact mistake cannot be made there.
+
+    **Mistake 2: the new band is put below a place that already covers it.** The 3800 line went under the 2000 line.
+
+    | Implementation | Compile | 700g |
+    |---|---|---|
+    | A ranges and `_` | warning: `unreachable pattern` | 4500 |
+    | B ranges only | warning: `unreachable pattern` | 4500 |
+    | C guards | **passes with no warning** | 4500. The new fee is not applied |
+
+    In summary:
+
+    | | Gap | Shadowed line |
+    |---|---|---|
+    | A ranges and `_` | **swallowed by `_`** | warning |
+    | B ranges only | `E0004` | warning |
+    | C guards | cannot arise by construction | **does not show** |
+
+    **A and B differ by one line.** `_ => "too heavy"` and `10_001.. => "too heavy"` receive the same values today. The difference is what the line says. `_` is "everything not taken above", and when a gap opens above, it takes that too. `10_001..` takes "10001 and up" only, does not take a gap, and so rustc finds it. "Too heavy" was always a verdict on a particular range, and writing that range fits the meaning as well.
+
+    **C is not wrong code.** Guards chained with `<=` have the structure of `if`/`else if`, and with no lower ends written, a gap cannot arise. But everything depends on the order, and since rustc does not evaluate guards, it cannot say when the order is wrong. If the limits of the bands were not constants but values read from a config, they could not be patterns and the shape of C would be right. In this problem the limits are all constants, so they can be patterns, and then they get checked.
+
+    **The limit of range patterns.** Edit the bands into a partial overlap such as `1..=600` and `501..=2000`, and B gives no warning either. The upper arm wins and 550g becomes 3000. What rustc reports is a gap, a fully shadowed arm, and an overlap of one endpoint. Keep the boundary-value test with B too.

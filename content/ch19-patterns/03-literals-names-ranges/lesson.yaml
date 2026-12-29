@@ -1,0 +1,17 @@
+id: ch19-literals-names-ranges
+title:
+  ko: "값 맞추기: literal, 이름, |, range"
+  en: "Matching values: literals, names, | and ranges"
+book:
+  section: "19.3"
+  url: https://doc.rust-lang.org/book/ch19-03-pattern-syntax.html#matching-literals
+probes:
+  - psyn-probe-name-in-arm-shadows
+problems:
+  - psyn-trace-const-compares-name-binds
+  - psyn-compile-unqualified-variant
+  - psyn-trace-vowels-before-letters
+  - psyn-trace-range-ends
+  - psyn-compile-u8-range-gap
+  - psyn-compile-range-of-strings
+  - psyn-fix-name-the-rest-of-the-range

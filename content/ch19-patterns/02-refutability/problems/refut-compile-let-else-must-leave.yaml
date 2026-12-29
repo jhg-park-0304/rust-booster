@@ -1,0 +1,131 @@
+id: refut-compile-let-else-must-leave
+kind: compile
+title:
+  ko: 기본값을 내는 let ... else
+  en: A let ... else that produces a default value
+prompt:
+  ko: |-
+    port 번호를 parse하고, 숫자가 아니면 기본값 `8080`을 쓰려고 합니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    A port number is parsed, and the default `8080` is meant to be used when the text is not a number. Does this code compile? If not, pick the line rustc points at.
+code: |
+  fn port(text: &str) -> u16 {
+      let Ok(port) = text.parse::<u16>() else {
+          8080
+      };
+      port
+  }
+
+  fn main() {
+      println!("{}", port("3000"));
+      println!("{}", port("http"));
+  }
+expect:
+  compiles: false
+  error: E0308
+  line: 2
+explain:
+  ko: |-
+    컴파일되지 않습니다. 2번 줄에서 `E0308`입니다.
+
+    ```text
+    error[E0308]: `else` clause of `let...else` does not diverge
+     --> src/main.rs:2:45
+      |
+    2 |       let Ok(port) = text.parse::<u16>() else {
+      |  _____________________________________________^
+    3 | |         8080
+    4 | |     };
+      | |_____^ expected `!`, found integer
+      |
+      = note: expected type `!`
+                 found type `{integer}`
+      = help: try adding a diverging expression, such as `return` or `panic!(..)`
+      = help: ...or use `match` instead of `let...else`
+    ```
+
+    `let ... else`의 `else` 블록은 값을 내는 자리가 아닙니다. **떠나는** 자리입니다. rustc가 기대한 타입 `!`는 "돌아오지 않는다"는 뜻이고, `return`, `break`, `continue`, `panic!`이 그 타입입니다. `8080`은 정수라서 맞지 않습니다.
+
+    왜 값을 낼 수 없는지는 pattern을 보면 알 수 있습니다. `else`가 값 `8080`을 냈다고 합시다. 그 값이 `Ok(port)`라는 pattern의 어디로 들어가야 하는지 정해져 있지 않습니다. 여기서는 이름이 `port` 하나지만 `Some((key, value))`처럼 이름이 둘이면 더 분명합니다. `else`는 pattern이 **맞지 않은** 쪽의 코드이므로 이름에 값을 줄 수 없고, 이름이 비어 있는 채로 아래 줄에 가면 안 되므로 떠나야 합니다.
+
+    "실패하면 기본값"은 다른 도구의 일입니다.
+
+    ```rust
+    // 이 함수에서는 가장 짧다
+    fn port(text: &str) -> u16 {
+        text.parse::<u16>().unwrap_or(8080)
+    }
+
+    // match: 두 경우가 각각 값을 낸다
+    let port = match text.parse::<u16>() {
+        Ok(port) => port,
+        Err(_) => 8080,
+    };
+
+    // let ... else로 쓰려면 else가 함수를 끝내야 한다
+    let Ok(port) = text.parse::<u16>() else {
+        return 8080;
+    };
+    ```
+
+    셋 다 `port("3000")`은 `3000`, `port("http")`는 `8080`입니다.
+
+    | 맞지 않을 때 하고 싶은 일 | 도구 |
+    |---|---|
+    | 여기서 끝낸다(`return`, `continue`, `break`) | `let ... else` |
+    | 다른 값을 쓴다 | `unwrap_or`, `match`, `if let ... else` |
+    | 한 가지 일을 건너뛴다 | `else` 없는 `if let` |
+
+    `if let ... else`는 양쪽 블록이 모두 값을 낼 수 있습니다. `let ... else`와 이름이 비슷해서 헷갈리기 쉬운데, `else`의 역할이 반대입니다. 한쪽은 "대신 이 값", 다른 쪽은 "여기서 나간다"입니다.
+  en: |-
+    It does not compile: `E0308` on line 2.
+
+    ```text
+    error[E0308]: `else` clause of `let...else` does not diverge
+     --> src/main.rs:2:45
+      |
+    2 |       let Ok(port) = text.parse::<u16>() else {
+      |  _____________________________________________^
+    3 | |         8080
+    4 | |     };
+      | |_____^ expected `!`, found integer
+      |
+      = note: expected type `!`
+                 found type `{integer}`
+      = help: try adding a diverging expression, such as `return` or `panic!(..)`
+      = help: ...or use `match` instead of `let...else`
+    ```
+
+    The `else` block of a `let ... else` is not a place that produces a value. It is a place that **leaves**. The type rustc expected, `!`, means "does not come back", and `return`, `break`, `continue` and `panic!` have that type. `8080` is an integer and does not fit.
+
+    The pattern shows why a value cannot be produced. Suppose the `else` did produce `8080`. Nothing says where in the pattern `Ok(port)` that value should go. Here there is the single name `port`, but with two names, as in `Some((key, value))`, it is plainer still. The `else` is the code for when the pattern did **not** match, so it cannot give the names a value, and since execution must not reach the lines below with the names empty, it has to leave.
+
+    "A default on failure" is a job for other tools.
+
+    ```rust
+    // the shortest for this function
+    fn port(text: &str) -> u16 {
+        text.parse::<u16>().unwrap_or(8080)
+    }
+
+    // match: each of the two cases produces a value
+    let port = match text.parse::<u16>() {
+        Ok(port) => port,
+        Err(_) => 8080,
+    };
+
+    // to write it with let ... else, the else has to end the function
+    let Ok(port) = text.parse::<u16>() else {
+        return 8080;
+    };
+    ```
+
+    With all three, `port("3000")` is `3000` and `port("http")` is `8080`.
+
+    | What you want when it does not match | Tool |
+    |---|---|
+    | Stop here (`return`, `continue`, `break`) | `let ... else` |
+    | Use another value | `unwrap_or`, `match`, `if let ... else` |
+    | Skip one piece of work | `if let` without `else` |
+
+    In `if let ... else` both blocks can produce a value. The name is close to `let ... else` and the two are easy to mix up, but the `else` plays opposite roles: in one it is "this value instead", in the other "leave from here".

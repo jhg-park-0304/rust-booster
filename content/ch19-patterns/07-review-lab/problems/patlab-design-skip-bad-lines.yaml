@@ -1,0 +1,252 @@
+id: patlab-design-skip-bad-lines
+kind: design
+title:
+  ko: 단계마다 실패할 수 있는 줄 읽기를 어떤 모양으로 쓸 것인가
+  en: What shape to give line reading where every step can fail
+prompt:
+  ko: |-
+    광고 자리의 크기를 적은 설정 줄들을 읽습니다. 한 줄은 `banner=300x250` 모양이고, `Size`는 `struct Size { name: String, width: u32, height: u32 }`입니다. `load`는 읽은 크기들과, 건너뛴 줄에 대한 기록을 함께 돌려줍니다. 요구사항은 다음과 같습니다.
+
+    - 설정 파일은 사람이 손으로 고친다. **잘못된 줄이 있어도 panic하지 않고, 그 줄만 건너뛰고 나머지를 계속 읽는다.**
+    - 건너뛴 줄마다 **어느 단계에서 실패했는지**를 남긴다(`=`가 없다, 크기에 `x`가 없다, 폭이 숫자가 아니다, 높이가 숫자가 아니다). 운영자가 그 기록을 보고 파일을 고친다.
+    - **단계는 앞으로 늘어난다**(단위, 여백). 성공하는 흐름이 위에서 아래로 읽혀야 하고, 각 단계의 실패 처리는 그 단계 옆에 있어야 한다.
+
+    `load`의 모양으로 맞는 것을 고르고 이유를 쓰세요.
+  en: |-
+    Config lines giving the sizes of ad slots are being read. A line looks like `banner=300x250`, and `Size` is `struct Size { name: String, width: u32, height: u32 }`. `load` returns the sizes it read together with a record of the lines it skipped. The requirements are:
+
+    - The config file is edited by hand. **A bad line must not panic; that line alone is skipped and the rest are read.**
+    - For every skipped line, **which step failed** is recorded (no `=`, no `x` in the size, the width is not a number, the height is not a number). An operator reads that record and fixes the file.
+    - **More steps will be added** (units, margins). The successful flow has to read from top to bottom, with the handling of each step's failure next to that step.
+
+    Pick the right shape for `load`, and say why.
+options:
+  - id: A
+    title:
+      ko: "`if let`을 단계마다 한 겹씩 안으로 넣는다"
+      en: "One `if let` nested inside another for each step"
+    code: |
+      fn load(lines: &[&str]) -> (Vec<Size>, Vec<String>) {
+          let mut sizes = Vec::new();
+          let mut skipped = Vec::new();
+
+          for line in lines {
+              if let Some((name, rest)) = line.split_once('=') {
+                  if let Some((width, height)) = rest.split_once('x') {
+                      if let Ok(width) = width.parse() {
+                          if let Ok(height) = height.parse() {
+                              sizes.push(Size { name: name.to_string(), width, height });
+                          } else {
+                              skipped.push(format!("{line}: height is not a number"));
+                          }
+                      } else {
+                          skipped.push(format!("{line}: width is not a number"));
+                      }
+                  } else {
+                      skipped.push(format!("{line}: no 'x' in the size"));
+                  }
+              } else {
+                  skipped.push(format!("{line}: no '='"));
+              }
+          }
+
+          (sizes, skipped)
+      }
+  - id: B
+    title:
+      ko: "let chain 하나에 네 단계를 `&&`로 잇는다"
+      en: "The four steps joined with `&&` in one let chain"
+    code: |
+      fn load(lines: &[&str]) -> (Vec<Size>, Vec<String>) {
+          let mut sizes = Vec::new();
+          let mut skipped = Vec::new();
+
+          for line in lines {
+              if let Some((name, rest)) = line.split_once('=')
+                  && let Some((width, height)) = rest.split_once('x')
+                  && let Ok(width) = width.parse()
+                  && let Ok(height) = height.parse()
+              {
+                  sizes.push(Size { name: name.to_string(), width, height });
+              } else {
+                  skipped.push(format!("{line}: bad line"));
+              }
+          }
+
+          (sizes, skipped)
+      }
+  - id: C
+    title:
+      ko: "단계마다 `unwrap()`으로 꺼낸다"
+      en: "Each step taken out with `unwrap()`"
+    code: |
+      fn load(lines: &[&str]) -> (Vec<Size>, Vec<String>) {
+          let mut sizes = Vec::new();
+          let skipped = Vec::new();
+
+          for line in lines {
+              let (name, rest) = line.split_once('=').unwrap();
+              let (width, height) = rest.split_once('x').unwrap();
+              let width = width.parse().unwrap();
+              let height = height.parse().unwrap();
+              sizes.push(Size { name: name.to_string(), width, height });
+          }
+
+          (sizes, skipped)
+      }
+  - id: D
+    title:
+      ko: "단계마다 `let ... else`로 꺼내고, 실패하면 기록한 뒤 `continue`한다"
+      en: "Each step taken out with `let ... else`, recording and `continue`-ing on failure"
+    code: |
+      fn load(lines: &[&str]) -> (Vec<Size>, Vec<String>) {
+          let mut sizes = Vec::new();
+          let mut skipped = Vec::new();
+
+          for line in lines {
+              let Some((name, rest)) = line.split_once('=') else {
+                  skipped.push(format!("{line}: no '='"));
+                  continue;
+              };
+              let Some((width, height)) = rest.split_once('x') else {
+                  skipped.push(format!("{line}: no 'x' in the size"));
+                  continue;
+              };
+              let Ok(width) = width.parse() else {
+                  skipped.push(format!("{line}: width is not a number"));
+                  continue;
+              };
+              let Ok(height) = height.parse() else {
+                  skipped.push(format!("{line}: height is not a number"));
+                  continue;
+              };
+              sizes.push(Size { name: name.to_string(), width, height });
+          }
+
+          (sizes, skipped)
+      }
+best: D
+rubric:
+  - id: let-else-puts-each-failure-beside-its-step
+    point:
+      ko: |-
+        D는 단계마다 `let PATTERN = 식 else { 기록; continue; };`다. pattern과 그 실패 처리가 한 문장 안에 붙어 있어서 "어느 단계에서 왜"를 단계마다 다르게 쓸 수 있다. 성공하면 묶인 이름(`name`, `rest`, `width`)이 바깥 scope에 남아 다음 줄에서 그대로 쓰이므로, 성공 흐름이 들여쓰기 없이 위에서 아래로 읽힌다. 단계를 더하는 일은 문장 하나를 끼워 넣는 것이다.
+      en: |-
+        D is, for each step, `let PATTERN = expr else { record; continue; };`. The pattern and the handling of its failure sit in one statement, so "which step and why" can be written differently for each step. On success the bound names (`name`, `rest`, `width`) stay in the enclosing scope for the next line to use, so the successful flow reads from top to bottom with no indentation. Adding a step is inserting one statement.
+  - id: let-chain-has-a-single-else
+    point:
+      ko: |-
+        B의 let chain은 네 pattern이 `else` 하나를 나눠 쓴다. 넷 중 어느 것이 실패했는지 `else` 안에서는 알 수 없어서 모든 줄이 `bad line`으로 기록된다. panic하지 않고 건너뛰기는 하지만 "어느 단계에서 실패했는지"를 남기지 못한다.
+      en: |-
+        The let chain of B has four patterns sharing one `else`. Inside that `else` there is no telling which of the four failed, so every line is recorded as `bad line`. It does not panic and it does skip, but it cannot record "which step failed".
+  - id: unwrap-stops-at-the-first-bad-line
+    point:
+      ko: |-
+        C는 첫 번째 잘못된 줄에서 panic한다(`called Option::unwrap() on a None value`). 그 뒤의 멀쩡한 줄들도 읽히지 않고, 이유도 남지 않는다. 첫 두 요구사항을 모두 어긴다.
+      en: |-
+        C panics at the first bad line (`called Option::unwrap() on a None value`). The good lines after it are not read either, and no reason is recorded. It breaks both of the first two requirements.
+  - id: nesting-pulls-failure-away-from-its-step
+    point:
+      ko: |-
+        A는 동작이 D와 같다. 이유도 단계별로 남고 panic도 없다. 문제는 모양이다. 단계마다 한 겹씩 안으로 들어가고, 첫 단계(`=`)의 실패 처리가 맨 아래에, 조건과 가장 먼 곳에 온다. `else`들이 단계의 역순으로 쌓여서 어느 `else`가 어느 `if let`의 것인지 중괄호를 세어야 한다. 단계를 더하려면 안쪽 전체를 한 겹 더 감싸야 한다. 세 번째 요구사항에 맞지 않는다.
+      en: |-
+        A behaves the same as D: reasons are recorded per step and nothing panics. The trouble is the shape. Each step goes one level further in, and the handling of the first step's failure (`=`) comes at the very bottom, furthest from its condition. The `else`s pile up in the reverse order of the steps, so telling which `else` belongs to which `if let` means counting braces. Adding a step means wrapping everything inside one level deeper. It does not fit the third requirement.
+  - id: the-else-must-leave
+    core: false
+    point:
+      ko: |-
+        `let ... else`의 `else` block은 반드시 빠져나가야 한다(`continue`, `return`, `break`, panic). `continue`를 빠뜨리면 `E0308`로 컴파일되지 않는다. "실패를 기록만 하고 아래로 흘러가는" 실수를 컴파일러가 막아 준다. A의 `else`에는 그런 보호가 없지만 구조상 흘러갈 곳도 없다.
+      en: |-
+        The `else` block of a `let ... else` has to leave (`continue`, `return`, `break`, a panic). Forget the `continue` and it fails to compile with `E0308`. The compiler stops the mistake of "recording the failure and then flowing on down". The `else`s of A have no such protection, though by their structure they have nowhere to flow either.
+  - id: let-chain-fits-a-single-fallback
+    core: false
+    point:
+      ko: |-
+        let chain이 나쁜 도구인 것은 아니다. 실패의 이유를 나눌 필요가 없고 "하나라도 안 맞으면 같은 처리"가 요구사항이라면 B가 가장 짧고 분명하다. 이 문제에서 B가 틀린 것은 요구사항이 단계별 이유를 바라기 때문이다.
+      en: |-
+        A let chain is not a bad tool. Where the reasons for failure need not be told apart, and "the same handling if any one does not match" is the requirement, B is the shortest and clearest. B is wrong in this problem because the requirements want a reason per step.
+explain:
+  ko: |-
+    **D가 맞습니다.**
+
+    같은 여섯 줄을 네 구현에 넣었습니다. `banner=300x250`, `sidebar 160x600`, `hero=1200`, `footer=widex90`, `icon=32xtall`, `logo=64x64`입니다.
+
+    | 구현 | 읽은 것 | 건너뛴 줄의 기록 |
+    |---|---|---|
+    | A 겹친 `if let` | `banner`, `logo` | 줄마다 다른 이유 넷 |
+    | B let chain | `banner`, `logo` | 네 줄 모두 `bad line` |
+    | C `unwrap` | 없다 | **둘째 줄에서 panic** |
+    | D `let ... else` | `banner`, `logo` | 줄마다 다른 이유 넷 |
+
+    A와 D의 출력은 같습니다.
+
+    ```text
+    banner: 300 by 250
+    logo: 64 by 64
+    skipped sidebar 160x600: no '='
+    skipped hero=1200: no 'x' in the size
+    skipped footer=widex90: width is not a number
+    skipped icon=32xtall: height is not a number
+    ```
+
+    **C는 요구사항 밖입니다.** `unwrap`은 "여기서 `None`은 있을 수 없다"고 말하는 것인데, 사람이 고치는 파일에서는 있을 수 있습니다.
+
+    **B는 이유를 잃습니다.** let chain은 "전부 맞을 때만"을 한 문장으로 쓰는 문법이고, 그 대가로 실패가 하나로 합쳐집니다. 실패를 구분하지 않아도 되는 자리에서는 가장 좋은 모양입니다. 여기서는 운영자가 `bad line`만 보고 파일의 어디를 고칠지 알 수 없습니다.
+
+    **A와 D는 모양으로 갈립니다.** 둘을 나란히 보면 이렇습니다.
+
+    | | A 겹친 `if let` | D `let ... else` |
+    |---|---|---|
+    | 성공 흐름의 들여쓰기 | 단계마다 한 겹 | 없다 |
+    | 첫 단계의 실패 처리가 있는 곳 | 맨 아래 | 그 단계 바로 아래 |
+    | 실패 처리의 순서 | 단계의 역순 | 단계 순서 |
+    | 단계 하나 더하기 | 안쪽 전체를 감싼다 | 문장 하나를 끼워 넣는다 |
+    | 묶인 이름이 사는 곳 | 그 `if let`의 block 안 | 바깥 scope. 다음 줄에서 쓴다 |
+
+    `if let`은 pattern이 맞았을 때 할 일이 block 안에 있고, 이름도 그 안에서만 삽니다. 그래서 다음 단계는 안으로 들어갈 수밖에 없습니다. `let ... else`는 반대입니다. **안 맞았을 때 할 일이 block 안에** 있고, 맞았을 때의 이름은 밖에 남습니다. "실패하면 빠져나가고, 성공하면 계속한다"는 흐름에는 뒤쪽이 맞습니다.
+
+    `else`가 반드시 빠져나가야 한다는 규칙도 여기서 값을 합니다. `continue`를 빠뜨리면 `width`가 묶이지 않은 채 다음 줄로 갈 수는 없으므로 rustc가 `E0308`로 막습니다.
+
+    **`?`는 어떤가.** 줄 하나를 읽는 일을 `fn parse_line(line: &str) -> Result<Size, String>`으로 떼어 내고 `line.split_once('=').ok_or("no '='")?`처럼 쓰면 같은 정도로 평평합니다. 그것도 좋은 답입니다. 다만 `?`는 함수에서 `return`하는 것만 할 수 있어서, loop 안에서 `continue`나 `break`로 빠져나가야 하는 이 모양에는 직접 쓸 수 없습니다. `let ... else`는 `else` 안에 무엇이든 쓸 수 있습니다. 기록하고 `continue`하기, 기본값으로 `return`하기, `break`하기가 모두 됩니다.
+  en: |-
+    **D is right.**
+
+    The same six lines were fed to the four implementations: `banner=300x250`, `sidebar 160x600`, `hero=1200`, `footer=widex90`, `icon=32xtall` and `logo=64x64`.
+
+    | Implementation | What it read | The record of skipped lines |
+    |---|---|---|
+    | A nested `if let` | `banner`, `logo` | four different reasons, one per line |
+    | B let chain | `banner`, `logo` | `bad line` for all four |
+    | C `unwrap` | nothing | **a panic on the second line** |
+    | D `let ... else` | `banner`, `logo` | four different reasons, one per line |
+
+    A and D print the same.
+
+    ```text
+    banner: 300 by 250
+    logo: 64 by 64
+    skipped sidebar 160x600: no '='
+    skipped hero=1200: no 'x' in the size
+    skipped footer=widex90: width is not a number
+    skipped icon=32xtall: height is not a number
+    ```
+
+    **C is outside the requirements.** `unwrap` says "a `None` cannot be here", and in a file edited by people it can.
+
+    **B loses the reason.** A let chain is syntax for writing "only when all match" as one statement, and the price is that the failures merge into one. Where failures need not be told apart it is the best shape. Here an operator looking at `bad line` cannot know what to fix in the file.
+
+    **A and D part on shape.** Side by side:
+
+    | | A nested `if let` | D `let ... else` |
+    |---|---|---|
+    | Indentation of the successful flow | one level per step | none |
+    | Where the first step's failure is handled | at the very bottom | right under that step |
+    | Order of the failure handling | reverse of the steps | the order of the steps |
+    | Adding a step | wrap everything inside | insert one statement |
+    | Where the bound names live | inside that `if let`'s block | the enclosing scope. The next line uses them |
+
+    With `if let`, what to do when the pattern matches is inside the block, and the names live only in there. So the next step has no choice but to go inside. `let ... else` is the other way round: **what to do when it does not match is inside the block**, and the names from a match stay outside. For a flow of "leave on failure, carry on with success", the latter fits.
+
+    The rule that the `else` must leave earns its keep here too. Forget the `continue`, and since execution cannot go on to the next line with `width` unbound, rustc stops it with `E0308`.
+
+    **What about `?`.** Move the reading of one line out into `fn parse_line(line: &str) -> Result<Size, String>` and write `line.split_once('=').ok_or("no '='")?`, and it is just as flat. That is a good answer too. But `?` can only `return` from a function, so it cannot be used directly in this shape, which has to leave with `continue` or `break` inside a loop. A `let ... else` can have anything in its `else`: record and `continue`, `return` a default, `break`.

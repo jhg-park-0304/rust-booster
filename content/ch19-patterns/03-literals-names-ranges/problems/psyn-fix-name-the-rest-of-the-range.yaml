@@ -1,0 +1,155 @@
+id: psyn-fix-name-the-rest-of-the-range
+kind: fix
+title:
+  ko: 남은 범위를 적어서 match 완성하기
+  en: Completing a match by writing the remaining range
+prompt:
+  ko: |-
+    배터리 잔량(`u8`, 퍼센트)을 단계로 바꿉니다. 100을 넘는 값은 센서 오류이고 `invalid`라고 해야 합니다. 지금은 컴파일되지 않습니다. `_`를 쓰지 말고 남은 범위를 range로 적어서 고치세요. 그래야 나중에 위의 구간을 잘못 고쳤을 때 컴파일러가 빈틈을 알려 줍니다.
+
+    기대하는 출력:
+
+    ```text
+    0: empty
+    20: low
+    21: ok
+    80: full
+    100: full
+    130: invalid
+    ```
+  en: |-
+    A battery level (a `u8`, in percent) is turned into a label. A value above 100 is a sensor fault and has to be called `invalid`. Right now it does not compile. Fix it by writing the remaining range as a range, without `_`. That way the compiler will point out a gap if a band above is edited wrongly later.
+
+    Expected output:
+
+    ```text
+    0: empty
+    20: low
+    21: ok
+    80: full
+    100: full
+    130: invalid
+    ```
+code: |
+  fn level(battery: u8) -> &'static str {
+      match battery {
+          0 => "empty",
+          1..=20 => "low",
+          21..=79 => "ok",
+          80..=100 => "full",
+      }
+  }
+
+  fn main() {
+      for battery in [0, 20, 21, 80, 100, 130] {
+          println!("{battery}: {}", level(battery));
+      }
+  }
+starter:
+  error: E0004
+expect:
+  stdout: |
+    0: empty
+    20: low
+    21: ok
+    80: full
+    100: full
+    130: invalid
+solution: |
+  fn level(battery: u8) -> &'static str {
+      match battery {
+          0 => "empty",
+          1..=20 => "low",
+          21..=79 => "ok",
+          80..=100 => "full",
+          101.. => "invalid",
+      }
+  }
+
+  fn main() {
+      for battery in [0, 20, 21, 80, 100, 130] {
+          println!("{battery}: {}", level(battery));
+      }
+  }
+forbid:
+  - pattern: '(^|[\s|(])_\s*(=>|if\b)'
+    message:
+      ko: "`_`는 위쪽 구간의 빈틈까지 받아 버립니다. `101..`처럼 남은 범위를 적으세요."
+      en: "A `_` would also swallow a gap in the bands above. Write the remaining range, as in `101..`."
+explain:
+  ko: |-
+    ```text
+    error[E0004]: non-exhaustive patterns: `101_u8..=u8::MAX` not covered
+     --> src/main.rs:2:11
+      |
+    2 |     match battery {
+      |           ^^^^^^^ pattern `101_u8..=u8::MAX` not covered
+      |
+      = note: the matched value is of type `u8`
+    ```
+
+    `u8`은 255까지인데 arm들은 100까지만 덮습니다. rustc가 빠진 범위를 알려 주므로 그것을 arm으로 적습니다.
+
+    ```rust
+    80..=100 => "full",
+    101.. => "invalid",
+    ```
+
+    `101..`은 "101부터 그 타입의 끝까지"입니다. `101..=u8::MAX`나 `101..=255`라고 써도 같습니다.
+
+    `_ => "invalid"`도 같은 출력을 내지만 이 문제에서는 받지 않습니다. 이유는 다음 변경에서 드러납니다. 누군가 `21..=79`를 `22..=79`로 잘못 고쳤다고 합시다.
+
+    | 마지막 arm | 21% | 알게 되는 때 |
+    |---|---|---|
+    | `_ => "invalid"` | `invalid`가 된다 | 누군가 21%에서 오류 표시를 봤을 때 |
+    | `101.. => "invalid"` | `E0004`: pattern `21_u8` not covered | 컴파일할 때 |
+
+    `_`의 뜻은 "101 이상"이 아니라 "위에서 받지 않은 전부"입니다. 지금은 둘이 같지만, 위의 arm이 바뀌면 달라집니다. 범위를 적어 두면 "이 arm이 받는 것은 101 이상뿐"이라는 사실이 코드에 남고, 컴파일러가 그것을 계속 확인합니다.
+
+    정리하면 이렇습니다.
+
+    | 상황 | 마지막 arm |
+    |---|---|
+    | 남은 값이 한 덩어리의 범위다 | 그 범위를 적는다(`101..`) |
+    | 남은 값이 흩어져 있고, 정말로 "그 밖의 전부"를 한 가지로 다룬다 | `_` |
+    | 남은 값이 올 수 없다고 믿는다 | 범위를 적고 `unreachable!()` |
+
+    enum에서 `_` 대신 variant를 모두 적는 것과 같은 이유입니다. 정수에서는 range가 그 일을 합니다.
+  en: |-
+    ```text
+    error[E0004]: non-exhaustive patterns: `101_u8..=u8::MAX` not covered
+     --> src/main.rs:2:11
+      |
+    2 |     match battery {
+      |           ^^^^^^^ pattern `101_u8..=u8::MAX` not covered
+      |
+      = note: the matched value is of type `u8`
+    ```
+
+    A `u8` goes up to 255 and the arms cover only up to 100. rustc names the missing range, so write it as an arm.
+
+    ```rust
+    80..=100 => "full",
+    101.. => "invalid",
+    ```
+
+    `101..` is "from 101 to the end of the type". Writing `101..=u8::MAX` or `101..=255` is the same.
+
+    `_ => "invalid"` gives the same output, but this problem does not accept it. The reason shows at the next change. Suppose someone edits `21..=79` to `22..=79` by mistake.
+
+    | Last arm | 21% | When it is found |
+    |---|---|---|
+    | `_ => "invalid"` | becomes `invalid` | when someone sees a fault shown at 21% |
+    | `101.. => "invalid"` | `E0004`: pattern `21_u8` not covered | at compile time |
+
+    A `_` does not mean "101 and above". It means "everything not taken above". Today the two are the same, and they stop being the same when an arm above changes. With the range written out, the fact that "this arm takes 101 and above, nothing else" stays in the code, and the compiler keeps checking it.
+
+    In short:
+
+    | Situation | Last arm |
+    |---|---|
+    | What is left is one contiguous range | write that range (`101..`) |
+    | What is left is scattered, and "everything else" really is treated as one thing | `_` |
+    | You believe what is left cannot arrive | write the range, with `unreachable!()` |
+
+    It is the same reason as naming every variant of an enum in place of a `_`. For integers, ranges do that job.

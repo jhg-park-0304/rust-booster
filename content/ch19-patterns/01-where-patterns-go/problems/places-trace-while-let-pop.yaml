@@ -1,0 +1,108 @@
+id: places-trace-while-let-pop
+kind: trace
+title:
+  ko: while let과 도는 동안 늘어나는 Vec
+  en: while let and a Vec that grows while the loop runs
+prompt:
+  ko: |-
+    작업 목록을 뒤에서부터 꺼내 실행합니다. tuple의 둘째 값은 "앞으로 몇 번 더 실패하는가"입니다. 실패한 작업은 목록의 맨 앞에 다시 넣습니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    Jobs are taken from the back of a list and run. The second value of each tuple is "how many more times it will fail". A failed job is put back at the front of the list. Write this program's output.
+code: |
+  fn main() {
+      let mut jobs = vec![("report", 0), ("backup", 2), ("email", 1)];
+      let mut done = Vec::new();
+
+      while let Some((name, failures_left)) = jobs.pop() {
+          if failures_left > 0 {
+              println!("{name} failed, retry");
+              jobs.insert(0, (name, failures_left - 1));
+          } else {
+              println!("{name} ok");
+              done.push(name);
+          }
+      }
+      println!("{done:?}");
+  }
+expect:
+  stdout: |
+    email failed, retry
+    backup failed, retry
+    report ok
+    email ok
+    backup failed, retry
+    backup ok
+    ["report", "email", "backup"]
+explain:
+  ko: |-
+    ```text
+    email failed, retry
+    backup failed, retry
+    report ok
+    email ok
+    backup failed, retry
+    backup ok
+    ["report", "email", "backup"]
+    ```
+
+    `while let Some((name, failures_left)) = jobs.pop()`은 한 바퀴 돌 때마다 `jobs.pop()`을 **다시** 부릅니다. `pop()`은 맨 뒤의 원소를 `Some`으로 돌려주고, 비어 있으면 `None`을 돌려줍니다. pattern이 맞는 동안 loop가 돌고, `None`이 나오면 끝납니다.
+
+    | 바퀴 | 꺼내기 전의 `jobs` | 꺼낸 것 | 한 일 |
+    |---|---|---|---|
+    | 1 | `report 0, backup 2, email 1` | `email 1` | 실패. `email 0`을 맨 앞에 |
+    | 2 | `email 0, report 0, backup 2` | `backup 2` | 실패. `backup 1`을 맨 앞에 |
+    | 3 | `backup 1, email 0, report 0` | `report 0` | 성공 |
+    | 4 | `backup 1, email 0` | `email 0` | 성공 |
+    | 5 | `backup 1` | `backup 1` | 실패. `backup 0`을 맨 앞에 |
+    | 6 | `backup 0` | `backup 0` | 성공 |
+    | 7 | 비어 있음 | `None` | loop가 끝난다 |
+
+    원소는 셋이지만 loop는 여섯 바퀴를 돕니다. 본문이 넣은 것을 조건이 다음 바퀴에 꺼내기 때문입니다.
+
+    pattern `Some((name, failures_left))`는 두 가지를 한 번에 합니다. 바깥의 `Some(..)`이 "값이 있는가"를 확인하고, 안의 `(name, failures_left)`가 tuple을 풉니다. 괄호가 두 겹인 이유입니다.
+
+    **`for`로는 이 loop를 쓸 수 없습니다.** `for job in &jobs`는 loop가 끝날 때까지 `jobs`를 빌리고 있어서, 본문에서 `jobs.insert(..)`를 부르면 `E0502`입니다. `while let`은 조건을 계산하는 순간에만 `jobs`를 쓰고 본문에서는 놓아 주므로 본문이 `jobs`를 바꿀 수 있습니다.
+
+    | | `for job in &jobs` | `while let Some(job) = jobs.pop()` |
+    |---|---|---|
+    | 도는 횟수 | 시작할 때 정해진다 | 본문이 정한다 |
+    | 본문에서 `jobs` 바꾸기 | `E0502` | 된다 |
+    | 끝난 뒤의 `jobs` | 그대로 | 비어 있다 |
+
+    그 대가로 `while let`은 끝난다는 보장이 없습니다. 이 코드가 끝나는 것은 다시 넣을 때마다 `failures_left`가 1씩 줄기 때문입니다. 8번 줄이 `failures_left`를 그대로 넣었다면 영원히 돕니다. 리뷰에서 `while let`을 보면 "본문이 넣는 것이 꺼내는 것보다 줄어드는가"를 확인합니다.
+  en: |-
+    ```text
+    email failed, retry
+    backup failed, retry
+    report ok
+    email ok
+    backup failed, retry
+    backup ok
+    ["report", "email", "backup"]
+    ```
+
+    `while let Some((name, failures_left)) = jobs.pop()` calls `jobs.pop()` **again** every time round. `pop()` returns the last element as a `Some`, or `None` when the vector is empty. The loop runs while the pattern matches and ends when a `None` comes out.
+
+    | Turn | `jobs` before the pop | Popped | What happens |
+    |---|---|---|---|
+    | 1 | `report 0, backup 2, email 1` | `email 1` | fails. `email 0` goes to the front |
+    | 2 | `email 0, report 0, backup 2` | `backup 2` | fails. `backup 1` goes to the front |
+    | 3 | `backup 1, email 0, report 0` | `report 0` | succeeds |
+    | 4 | `backup 1, email 0` | `email 0` | succeeds |
+    | 5 | `backup 1` | `backup 1` | fails. `backup 0` goes to the front |
+    | 6 | `backup 0` | `backup 0` | succeeds |
+    | 7 | empty | `None` | the loop ends |
+
+    There are three elements, but the loop goes round six times, because what the body puts in, the condition takes out on a later turn.
+
+    The pattern `Some((name, failures_left))` does two things at once. The outer `Some(..)` checks "is there a value", and the inner `(name, failures_left)` takes the tuple apart. That is why there are two pairs of parentheses.
+
+    **This loop cannot be written with `for`.** `for job in &jobs` keeps `jobs` borrowed until the loop ends, so calling `jobs.insert(..)` in the body is `E0502`. A `while let` uses `jobs` only at the moment the condition is computed and lets go of it for the body, so the body can change `jobs`.
+
+    | | `for job in &jobs` | `while let Some(job) = jobs.pop()` |
+    |---|---|---|
+    | Number of turns | fixed at the start | decided by the body |
+    | Changing `jobs` in the body | `E0502` | allowed |
+    | `jobs` afterwards | unchanged | empty |
+
+    The price is that a `while let` comes with no promise that it ends. This code ends because `failures_left` goes down by one on every re-insert. Had line 8 put `failures_left` back unchanged, it would loop forever. When you meet a `while let` in review, check "does what the body puts in shrink compared with what is taken out?"

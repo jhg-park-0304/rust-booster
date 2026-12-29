@@ -1,0 +1,114 @@
+id: places-trace-for-and-closure-patterns
+kind: trace
+title:
+  ko: for와 closure의 parameter에 쓴 pattern
+  en: Patterns after for and in closure parameters
+prompt:
+  ko: |-
+    주문 목록은 `(이름, 수량, 단가)` tuple의 `Vec`입니다. `for`와 closure 세 개가 각각 다른 모양의 pattern으로 같은 tuple을 풉니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    The order list is a `Vec` of `(name, quantity, unit price)` tuples. A `for` and three closures take the same tuple apart, each with a pattern of a different shape. Write this program's output.
+code: |
+  fn main() {
+      let orders = vec![("tea", 3, 250), ("cake", 1, 900), ("jam", 2, 400)];
+
+      for (i, (name, qty, price)) in orders.iter().enumerate() {
+          println!("{}: {name} x{qty} = {}", i + 1, qty * price);
+      }
+
+      let big: Vec<&str> = orders
+          .iter()
+          .filter(|&&(_, qty, price)| qty * price >= 800)
+          .map(|&(name, _, _)| name)
+          .collect();
+      println!("{big:?}");
+
+      let total: u32 = orders.iter().map(|(_, qty, price)| qty * price).sum();
+      println!("total {total}");
+  }
+expect:
+  stdout: |
+    1: tea x3 = 750
+    2: cake x1 = 900
+    3: jam x2 = 800
+    ["cake", "jam"]
+    total 2450
+explain:
+  ko: |-
+    ```text
+    1: tea x3 = 750
+    2: cake x1 = 900
+    3: jam x2 = 800
+    ["cake", "jam"]
+    total 2450
+    ```
+
+    계산은 단순합니다. 볼 것은 네 자리의 pattern이 **각자 받는 값의 타입에 맞춰** 다르게 생겼다는 점입니다.
+
+    | 줄 | pattern | 그 자리에 오는 값의 타입 |
+    |---|---|---|
+    | 4 | `(i, (name, qty, price))` | `(usize, &(&str, u32, u32))` |
+    | 10 | `&&(_, qty, price)` | `&&(&str, u32, u32)` |
+    | 11 | `&(name, _, _)` | `&(&str, u32, u32)` |
+    | 15 | `(_, qty, price)` | `&(&str, u32, u32)` |
+
+    **4번 줄.** `enumerate()`는 `(index, item)`을 냅니다. `item`이 다시 tuple이므로 괄호가 두 겹입니다. `item`은 `orders.iter()`가 낸 reference인데 안쪽 pattern에 `&`가 없으므로, `name`, `qty`, `price`는 reference로 묶입니다. `qty * price`는 `&u32`끼리의 곱이고 표준 라이브러리가 그 연산을 제공합니다.
+
+    **10번 줄.** `filter`는 원소의 reference를 closure에 넘깁니다. `iter()`가 이미 `&(..)`를 내므로 closure가 받는 것은 `&&(..)`입니다. pattern의 `&&`가 두 겹을 모두 벗기고, `qty`와 `price`는 `u32`가 됩니다. 원소가 `Copy`라서 꺼낼 수 있습니다. `_`는 이름을 붙이지 않고 그 자리를 건너뜁니다.
+
+    **11번 줄.** `map`은 `iter()`가 낸 `&(..)`를 그대로 받습니다. `&` 하나를 벗기면 `name`은 `&str`입니다. 그래서 `collect`의 결과가 `Vec<&str>`입니다. `&`를 빼고 `|(name, _, _)|`라고 썼다면 `name`은 `&&str`이 되고 8번 줄의 타입과 맞지 않습니다.
+
+    **15번 줄.** 같은 `&(..)`를 받지만 `&` 없이 썼습니다. `qty`와 `price`는 `&u32`로 묶이고, 4번 줄과 같은 이유로 곱셈이 됩니다.
+
+    `filter`는 `qty * price >= 800`인 것을 남깁니다. `tea`는 750이라 빠지고, `cake`(900)와 `jam`(800)이 남습니다. 800은 `>=`라서 포함됩니다. 합은 750 + 900 + 800 = 2450입니다.
+
+    parameter 자리의 pattern을 읽는 방법은 하나입니다. **그 자리에 오는 값의 타입을 먼저 적고, pattern을 그 위에 겹쳐 봅니다.** `&`와 괄호가 하나씩 대응하고, 남는 부분이 이름의 타입입니다.
+
+    ```text
+    값:      & & ( &str , u32 , u32   )
+    pattern: & & ( _    , qty , price )      qty: u32, price: u32
+
+    값:      &   ( &str , u32 , u32   )
+    pattern:     ( _    , qty , price )      qty: &u32, price: &u32
+    ```
+
+    pattern에 `&`가 모자라면 이름이 reference로 묶이고, 타입에 없는 `&`를 더 쓰면 `E0308`입니다.
+  en: |-
+    ```text
+    1: tea x3 = 750
+    2: cake x1 = 900
+    3: jam x2 = 800
+    ["cake", "jam"]
+    total 2450
+    ```
+
+    The arithmetic is simple. What to look at is that the patterns in the four places look different, **each one fitted to the type of the value it receives**.
+
+    | Line | Pattern | Type of the value arriving there |
+    |---|---|---|
+    | 4 | `(i, (name, qty, price))` | `(usize, &(&str, u32, u32))` |
+    | 10 | `&&(_, qty, price)` | `&&(&str, u32, u32)` |
+    | 11 | `&(name, _, _)` | `&(&str, u32, u32)` |
+    | 15 | `(_, qty, price)` | `&(&str, u32, u32)` |
+
+    **Line 4.** `enumerate()` yields `(index, item)`. `item` is a tuple again, hence two pairs of parentheses. `item` is a reference produced by `orders.iter()`, and the inner pattern has no `&`, so `name`, `qty` and `price` are bound as references. `qty * price` multiplies two `&u32`, and the standard library provides that operation.
+
+    **Line 10.** `filter` hands the closure a reference to the item. `iter()` already yields `&(..)`, so what the closure receives is `&&(..)`. The `&&` in the pattern takes both layers off, and `qty` and `price` are `u32`. The elements are `Copy`, so they can be taken out. A `_` skips its place without giving it a name.
+
+    **Line 11.** `map` receives the `&(..)` from `iter()` as it is. With one `&` taken off, `name` is a `&str`. That is why `collect` produces a `Vec<&str>`. Written without the `&`, as `|(name, _, _)|`, `name` would be a `&&str` and would not fit the type on line 8.
+
+    **Line 15.** It receives the same `&(..)` but is written without a `&`. `qty` and `price` are bound as `&u32`, and the multiplication works for the same reason as on line 4.
+
+    `filter` keeps the items with `qty * price >= 800`. `tea` is 750 and is dropped; `cake` (900) and `jam` (800) stay. 800 is included because of the `>=`. The sum is 750 + 900 + 800 = 2450.
+
+    There is one way to read a pattern in a parameter. **Write down the type of the value that arrives there, then lay the pattern over it.** Each `&` and each parenthesis pairs up, and what is left over is the type of the name.
+
+    ```text
+    value:   & & ( &str , u32 , u32   )
+    pattern: & & ( _    , qty , price )      qty: u32, price: u32
+
+    value:   &   ( &str , u32 , u32   )
+    pattern:     ( _    , qty , price )      qty: &u32, price: &u32
+    ```
+
+    With a `&` missing from the pattern, the names are bound as references, and one `&` more than the type has is `E0308`.

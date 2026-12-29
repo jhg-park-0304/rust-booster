@@ -1,0 +1,166 @@
+id: ignore-fix-check-the-note-without-taking-it
+kind: fix
+title:
+  ko: 메모를 가져가지 않고 확인하기
+  en: Checking the note without taking it
+prompt:
+  ko: |-
+    14번 줄은 주문에 메모가 있는지만 확인하려 합니다. 그런데 18번 줄에서 컴파일되지 않습니다. 메모를 복사하지 않고 고치세요.
+
+    기대하는 출력:
+
+    ```text
+    order has a note
+    #7 with 2 items, note: Some("leave at the door")
+    ```
+  en: |-
+    Line 14 only means to check whether the order has a note. Yet the program fails to compile on line 18. Fix it without copying the note.
+
+    Expected output:
+
+    ```text
+    order has a note
+    #7 with 2 items, note: Some("leave at the door")
+    ```
+code: |
+  struct Order {
+      id: u32,
+      note: Option<String>,
+      items: Vec<String>,
+  }
+
+  fn main() {
+      let order = Order {
+          id: 7,
+          note: Some(String::from("leave at the door")),
+          items: vec![String::from("tea"), String::from("jam")],
+      };
+
+      if let Order { note: Some(_note), .. } = order {
+          println!("order has a note");
+      }
+
+      println!("#{} with {} items, note: {:?}", order.id, order.items.len(), order.note);
+  }
+starter:
+  error: E0382
+expect:
+  stdout: |
+    order has a note
+    #7 with 2 items, note: Some("leave at the door")
+solution: |
+  struct Order {
+      id: u32,
+      note: Option<String>,
+      items: Vec<String>,
+  }
+
+  fn main() {
+      let order = Order {
+          id: 7,
+          note: Some(String::from("leave at the door")),
+          items: vec![String::from("tea"), String::from("jam")],
+      };
+
+      if let Order { note: Some(_), .. } = order {
+          println!("order has a note");
+      }
+
+      println!("#{} with {} items, note: {:?}", order.id, order.items.len(), order.note);
+  }
+forbid:
+  - pattern: '\.clone\(\)|\.cloned\(\)|\.to_owned\(\)|\.to_string\(\)'
+    message:
+      ko: "메모를 복사하지 않고 고치세요. 확인만 하는 데에는 값이 필요하지 않습니다."
+      en: "Fix it without copying the note. Checking does not need the value."
+explain:
+  ko: |-
+    ```text
+    error[E0382]: borrow of partially moved value: `order.note`
+      --> src/main.rs:18:76
+       |
+    14 |     if let Order { note: Some(_note), .. } = order {
+       |                               ----- value partially moved here
+    ...
+    18 |     println!("#{} with {} items, note: {:?}", order.id, order.items.len(), order.note);
+       |                                                                            ^^^^^^^^^^ value borrowed here after partial move
+    ```
+
+    14번 줄의 pattern을 안쪽부터 읽으면 이렇습니다.
+
+    | 부분 | 하는 일 |
+    |---|---|
+    | `..` | `id`와 `items`는 건드리지 않는다 |
+    | `note: Some(...)` | `note`가 `Some`인지 본다 |
+    | `_note` | `Some` 안의 `String`을 `_note`라는 변수로 **옮긴다** |
+
+    `_note`는 이름이 `_`로 시작할 뿐 보통의 변수입니다. `String`은 `order.note` 안에서 `_note`로 옮겨졌다가 16번 줄의 `}`에서 drop됩니다. 18번 줄의 `order.id`와 `order.items`는 `..`가 건드리지 않았으므로 문제가 없고, `order.note`만 쓸 수 없습니다. 에러가 `order`가 아니라 `order.note`를 짚는 이유입니다.
+
+    고침은 `_note`를 `_`로 바꾸는 것입니다.
+
+    ```rust
+    if let Order { note: Some(_), .. } = order {
+        println!("order has a note");
+    }
+    ```
+
+    `_`는 묶지 않으므로 옮기지 않습니다. `order`는 14번 줄을 지나도 통째로 그대로입니다.
+
+    컴파일되는 다른 고침들과 비교하면 이렇습니다.
+
+    | 고침 | 컴파일 | 평가 |
+    |---|---|---|
+    | `Some(_)` | 된다 | 의도("있는지만 본다")가 pattern에 그대로 적힌다 |
+    | `if order.note.is_some()` | 된다 | 이 경우에는 가장 짧다. pattern이 필요 없는 확인이다 |
+    | `= &order` | 된다 | `_note`가 `&String`이 된다. 쓰지 않을 이름이 남는다 |
+    | `Some(ref _note)` (rustc의 help) | 된다 | 위와 같다. 쓰지 않을 이름이 남는다 |
+    | `order.note.clone()`을 match | 된다 | 확인하려고 문자열을 복사한다 |
+
+    rustc의 help는 "이 binding을 빌려라"입니다. rustc는 `_note`를 쓰려는 것인지 알 수 없으므로 binding을 유지하는 고침을 제안합니다. 쓰지 않는다는 것을 아는 사람은 binding 자체를 없앱니다.
+
+    리뷰에서 기억할 것은 하나입니다. pattern 안의 `_name`은 "무시"가 아니라 **받아 두고 읽지 않는다**는 뜻입니다. 값을 받으면 원래 자리에서는 사라집니다. 그 값이 `Copy`가 아니고 원래 변수를 뒤에서 쓴다면 이 에러가 납니다. 뒤에서 쓰지 않는다면 에러도 경고도 없이, 필요 없는 move가 일어난 채로 지나갑니다.
+  en: |-
+    ```text
+    error[E0382]: borrow of partially moved value: `order.note`
+      --> src/main.rs:18:76
+       |
+    14 |     if let Order { note: Some(_note), .. } = order {
+       |                               ----- value partially moved here
+    ...
+    18 |     println!("#{} with {} items, note: {:?}", order.id, order.items.len(), order.note);
+       |                                                                            ^^^^^^^^^^ value borrowed here after partial move
+    ```
+
+    Reading the pattern on line 14 from the inside:
+
+    | Part | What it does |
+    |---|---|
+    | `..` | leaves `id` and `items` alone |
+    | `note: Some(...)` | looks at whether `note` is a `Some` |
+    | `_note` | **moves** the `String` inside the `Some` into a variable called `_note` |
+
+    `_note` is an ordinary variable whose name happens to start with `_`. The `String` is moved out of `order.note` into `_note` and dropped at the `}` on line 16. On line 18, `order.id` and `order.items` are fine because the `..` did not touch them, and only `order.note` is unusable. That is why the error names `order.note` and not `order`.
+
+    The fix is to change `_note` to `_`.
+
+    ```rust
+    if let Order { note: Some(_), .. } = order {
+        println!("order has a note");
+    }
+    ```
+
+    A `_` does not bind, so it does not move. `order` is whole after line 14.
+
+    Compared with the other fixes that compile:
+
+    | Fix | Compiles | Verdict |
+    |---|---|---|
+    | `Some(_)` | yes | the intent ("only look whether it is there") is written in the pattern |
+    | `if order.note.is_some()` | yes | the shortest here. A check that needs no pattern |
+    | `= &order` | yes | `_note` becomes a `&String`. A name nobody uses is left |
+    | `Some(ref _note)` (rustc's help) | yes | the same. A name nobody uses is left |
+    | matching on `order.note.clone()` | yes | copies a string in order to check it |
+
+    rustc's help is "borrow this binding". rustc cannot know whether `_note` is meant to be used, so it suggests a fix that keeps the binding. Someone who knows it is not used removes the binding itself.
+
+    One thing to remember in review: a `_name` in a pattern is not "ignore" but **"receive and never read"**. Receiving the value takes it from where it was. If the value is not `Copy` and the original variable is used later, this error follows. If it is not used later, there is neither an error nor a warning, and an unneeded move goes by.

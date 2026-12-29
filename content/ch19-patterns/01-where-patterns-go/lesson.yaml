@@ -1,0 +1,17 @@
+id: ch19-where-patterns-go
+title:
+  ko: pattern이 쓰이는 자리
+  en: The places a pattern is used
+book:
+  section: "19.1"
+  url: https://doc.rust-lang.org/book/ch19-01-all-the-places-for-patterns.html
+probes:
+  - places-probe-tuple-of-three
+problems:
+  - places-trace-if-let-else-if-chain
+  - places-trace-if-let-skips-a-variant
+  - places-compile-let-chain
+  - places-trace-while-let-pop
+  - places-trace-for-and-closure-patterns
+  - places-compile-enumerate-shape
+  - places-fix-move-out-of-borrowed-tuple

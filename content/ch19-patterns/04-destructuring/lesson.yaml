@@ -1,0 +1,16 @@
+id: ch19-destructuring
+title:
+  ko: "destructuring: 값을 쪼개 이름 붙이기"
+  en: "Destructuring: taking values apart"
+book:
+  section: "19.3"
+  url: https://doc.rust-lang.org/book/ch19-03-pattern-syntax.html#destructuring-to-break-apart-values
+probes:
+  - destr-probe-point-on-an-axis
+problems:
+  - destr-trace-nested-commands
+  - destr-compile-partly-moved-ticket
+  - destr-trace-pattern-on-a-mut-reference
+  - destr-compile-take-title-from-a-reference
+  - destr-compile-mut-in-a-borrowing-pattern
+  - destr-fix-match-on-the-reference

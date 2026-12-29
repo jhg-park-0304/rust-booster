@@ -1,0 +1,144 @@
+id: ignore-compile-pattern-misses-a-new-field
+kind: compile
+title:
+  ko: 새 field를 모르는 pattern
+  en: A pattern that does not know the new field
+prompt:
+  ko: |-
+    `same`은 두 설정이 같은지 비교합니다. 원래 `Settings`의 field는 셋이었고, 이번 변경에서 5번 줄의 `font_size`가 추가되었습니다. `same`은 건드리지 않았습니다. 이 코드는 컴파일될까요? 안 된다면 rustc가 가리키는 줄을 고르세요.
+  en: |-
+    `same` compares two settings for equality. `Settings` used to have three fields, and this change added `font_size` on line 5. `same` was not touched. Does this code compile? If not, pick the line rustc points at.
+code: |
+  struct Settings {
+      volume: u32,
+      muted: bool,
+      theme: String,
+      font_size: u32,
+  }
+
+  fn same(a: &Settings, b: &Settings) -> bool {
+      let Settings { volume, muted, theme } = a;
+      *volume == b.volume && *muted == b.muted && *theme == b.theme
+  }
+
+  fn main() {
+      let saved = Settings { volume: 7, muted: false, theme: String::from("dark"), font_size: 14 };
+      let edited = Settings { volume: 7, muted: false, theme: String::from("dark"), font_size: 18 };
+
+      if same(&saved, &edited) {
+          println!("nothing to save");
+      } else {
+          println!("saving, font size {}", edited.font_size);
+      }
+  }
+expect:
+  compiles: false
+  error: E0027
+  line: 9
+explain:
+  ko: |-
+    컴파일되지 않습니다. 9번 줄에서 `E0027`입니다.
+
+    ```text
+    error[E0027]: pattern does not mention field `font_size`
+     --> src/main.rs:9:9
+      |
+    9 |     let Settings { volume, muted, theme } = a;
+      |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ missing field `font_size`
+      |
+    help: include the missing field in the pattern
+      |
+    9 |     let Settings { volume, muted, theme, font_size } = a;
+      |                                        +++++++++++
+    help: if you don't care about this missing field, you can explicitly ignore it
+      |
+    9 |     let Settings { volume, muted, theme, font_size: _ } = a;
+      |                                        ++++++++++++++
+    help: or always ignore missing fields here
+      |
+    9 |     let Settings { volume, muted, theme, .. } = a;
+      |                                        ++++
+    ```
+
+    struct pattern은 **모든 field를 언급해야** 합니다. 이름을 적든, `field: _`로 건너뛰든, `..`로 한꺼번에 건너뛰든 셋 중 하나는 해야 합니다. 아무 말 없이 빠뜨리는 것은 허용되지 않습니다.
+
+    이 에러는 **바꾸지 않은 함수**에서 났습니다. 그리고 그것이 쓸모입니다. `same`이 `font_size`를 비교하지 않으면 글자 크기만 바꾼 설정은 "같다"고 판정되어 저장되지 않습니다. rustc는 field를 추가한 사람을 그 field를 고려해야 하는 자리로 데려갑니다.
+
+    help 세 줄은 서로 다른 결정입니다.
+
+    | 고침 | 뜻 | 다음에 field가 또 추가되면 |
+    |---|---|---|
+    | `font_size`를 적고 비교에 넣는다 | 이 field도 비교한다 | 다시 `E0027`. 또 묻는다 |
+    | `font_size: _` | 이 field는 일부러 비교하지 않는다 | 다시 `E0027`. 또 묻는다 |
+    | `..` | 적지 않은 field는 앞으로도 전부 무시한다 | 조용히 컴파일된다 |
+
+    여기서 맞는 고침은 첫째입니다. `same`은 "모든 field가 같은가"를 답하는 함수이기 때문입니다.
+
+    ```rust
+    let Settings { volume, muted, theme, font_size } = a;
+    *volume == b.volume && *muted == b.muted && *theme == b.theme && *font_size == b.font_size
+    ```
+
+    이렇게 고치면 `saving, font size 18`이 찍힙니다. 셋째 help대로 `..`를 붙여도 컴파일은 되지만 `nothing to save`가 찍힙니다. 에러를 없애는 가장 짧은 고침이 버그를 그대로 통과시킵니다.
+
+    `..`가 나쁜 것은 아닙니다. field 두어 개만 읽는 함수라면 `..`가 맞고, 새 field마다 그 함수를 고치게 만드는 쪽이 오히려 소음입니다. 기준은 함수가 하는 일입니다.
+
+    | 함수가 하는 일 | pattern |
+    |---|---|
+    | 몇 field만 읽는다 (제목만 찍기, id만 꺼내기) | `..`를 쓴다 |
+    | 모든 field를 고려해야 한다 (비교, 복사, 저장, 검증) | 모든 field를 적는다 |
+
+    9번 줄을 pattern 없이 `a.volume == b.volume && ...`처럼 field 접근으로만 썼다면 `font_size`가 추가되어도 아무 에러가 없습니다. `..`를 쓴 것과 같은 상태입니다. 모든 field를 고려해야 하는 함수에서 일부러 destructuring을 쓰는 이유가 이것입니다. 이 함수 하나라면 `#[derive(PartialEq)]`가 더 간단하지만, 직접 쓴 저장이나 검증 코드에는 derive가 없으므로 같은 방법을 씁니다.
+  en: |-
+    It does not compile: `E0027` on line 9.
+
+    ```text
+    error[E0027]: pattern does not mention field `font_size`
+     --> src/main.rs:9:9
+      |
+    9 |     let Settings { volume, muted, theme } = a;
+      |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ missing field `font_size`
+      |
+    help: include the missing field in the pattern
+      |
+    9 |     let Settings { volume, muted, theme, font_size } = a;
+      |                                        +++++++++++
+    help: if you don't care about this missing field, you can explicitly ignore it
+      |
+    9 |     let Settings { volume, muted, theme, font_size: _ } = a;
+      |                                        ++++++++++++++
+    help: or always ignore missing fields here
+      |
+    9 |     let Settings { volume, muted, theme, .. } = a;
+      |                                        ++++
+    ```
+
+    A struct pattern **has to mention every field**. Write its name, skip it with `field: _`, or skip the lot with `..`: one of the three is required. Leaving a field out without a word is not allowed.
+
+    This error came up in **a function nobody changed**, and that is its use. If `same` does not compare `font_size`, a setting where only the font size changed is judged "the same" and never saved. rustc takes the person who added the field to the place where that field has to be considered.
+
+    The three helps are three different decisions.
+
+    | Fix | Meaning | When another field is added later |
+    |---|---|---|
+    | write `font_size` and add it to the comparison | this field is compared too | `E0027` again. It asks again |
+    | `font_size: _` | this field is deliberately not compared | `E0027` again. It asks again |
+    | `..` | fields not written are ignored from now on, all of them | compiles quietly |
+
+    The right fix here is the first, because `same` is a function that answers "are all the fields equal".
+
+    ```rust
+    let Settings { volume, muted, theme, font_size } = a;
+    *volume == b.volume && *muted == b.muted && *theme == b.theme && *font_size == b.font_size
+    ```
+
+    With this fix the program prints `saving, font size 18`. Adding `..` as the third help says compiles too, and prints `nothing to save`. The shortest way to make the error go away lets the bug straight through.
+
+    `..` is not bad in itself. For a function that reads a couple of fields `..` is right, and making every new field touch that function would be the noise. What decides is the job of the function.
+
+    | What the function does | Pattern |
+    |---|---|
+    | reads a few fields (print the title, take out the id) | use `..` |
+    | has to consider every field (compare, copy, save, validate) | write every field |
+
+    Had line 9 been written with field access alone, `a.volume == b.volume && ...` and no pattern, adding `font_size` would give no error at all. That is the same state as using `..`. This is the reason for destructuring on purpose in a function that must consider every field. For this one function `#[derive(PartialEq)]` is simpler, but hand-written saving or validating code has no derive, so the same method is used there.

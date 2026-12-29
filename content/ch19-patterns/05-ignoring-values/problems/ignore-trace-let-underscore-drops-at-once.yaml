@@ -1,0 +1,142 @@
+id: ignore-trace-let-underscore-drops-at-once
+kind: trace
+title:
+  ko: "let _ 와 let _name, 값이 사라지는 때"
+  en: "let _ and let _name: when the value goes away"
+prompt:
+  ko: |-
+    `begin`은 단계의 시작을 찍고 `Step`을 돌려줍니다. `Step`은 drop될 때 그 단계의 끝을 찍습니다. `main`은 네 단계를 시작하면서 결과를 서로 다른 pattern으로 받습니다. 이 프로그램의 출력을 쓰세요.
+  en: |-
+    `begin` prints the start of a step and returns a `Step`. A `Step` prints the end of its step when it is dropped. `main` starts four steps and receives the results with different patterns. Write this program's output.
+code: |
+  struct Step(&'static str);
+
+  impl Drop for Step {
+      fn drop(&mut self) {
+          println!("end {}", self.0);
+      }
+  }
+
+  fn begin(name: &'static str) -> Step {
+      println!("begin {name}");
+      Step(name)
+  }
+
+  fn main() {
+      let _load = begin("load");
+      let _ = begin("parse");
+      println!("working");
+      let (_, _save) = (begin("check"), begin("save"));
+      println!("done");
+  }
+expect:
+  stdout: |
+    begin load
+    begin parse
+    end parse
+    working
+    begin check
+    begin save
+    end check
+    done
+    end save
+    end load
+explain:
+  ko: |-
+    ```text
+    begin load
+    begin parse
+    end parse
+    working
+    begin check
+    begin save
+    end check
+    done
+    end save
+    end load
+    ```
+
+    값은 주인이 사라질 때 drop됩니다. 이름에 묶인 값은 그 이름의 scope가 끝날 때까지 살고, 어떤 이름에도 묶이지 않은 값은 그것을 만든 **문장이 끝날 때** 사라집니다.
+
+    | 줄 | pattern | 값의 주인 | drop되는 때 |
+    |---|---|---|---|
+    | 15 | `_load` | 변수 `_load` | `main`의 끝 |
+    | 16 | `_` | 없다 | 16번 줄이 끝날 때 |
+    | 18 | `(_, _save)`의 `_` | 없다 | 18번 줄이 끝날 때 |
+    | 18 | `(_, _save)`의 `_save` | 변수 `_save` | `main`의 끝 |
+
+    **16번 줄.** `let _ = begin("parse");`는 `begin`을 부르고(`begin parse`), 돌아온 `Step`을 아무 데도 묶지 않습니다. 문장이 끝나면서 바로 drop되어 `end parse`가 `working`보다 **먼저** 찍힙니다. "parse 단계 안에서 working을 한다"는 뜻으로 썼다면 틀린 코드입니다.
+
+    **18번 줄.** 오른쪽 tuple은 왼쪽 원소부터 만들어지므로 `begin check`, `begin save` 순서입니다. `_save`는 둘째 `Step`을 옮겨 받고, 첫째 `Step`은 `_`가 묶지 않아 임시 tuple에 남습니다. 문장이 끝나면서 임시 tuple과 함께 drop되어 `end check`가 `done`보다 먼저 찍힙니다.
+
+    **`main`의 끝.** 남은 변수는 선언의 반대 순서로 drop됩니다. `_save`가 먼저, `_load`가 나중입니다.
+
+    15번 줄과 16번 줄은 한 글자 차이입니다. 그 차이가 "끝날 때까지 잡고 있다"와 "바로 놓는다"를 가릅니다. 실제 코드에서 `Step`의 자리에 오는 것은 이런 값들입니다.
+
+    | 값 | `let _guard = ...` | `let _ = ...` |
+    |---|---|---|
+    | `Mutex`의 lock guard | scope 끝까지 잠근다 | 바로 푼다. 그 아래는 lock 없이 실행된다 |
+    | 시간을 재는 guard | scope 전체를 잰다 | 0에 가까운 시간을 잰다 |
+    | 임시 디렉터리 handle | scope 끝에서 지운다 | 바로 지운다 |
+
+    `Mutex`의 경우는 워낙 흔한 실수라서 rustc가 기본 설정에서 에러로 막습니다.
+
+    ```text
+    error: non-binding let on a synchronization lock
+      |
+    6 |     let _ = counter.lock().unwrap();
+      |         ^ this lock is not assigned to a binding and is immediately dropped
+      |
+      = note: `#[deny(let_underscore_lock)]` (part of `#[deny(let_underscore)]`) on by default
+    ```
+
+    다른 타입에는 이런 보호가 없습니다. 이 프로그램도 경고 없이 컴파일됩니다. 리뷰에서 `let _ =`를 보면 오른쪽 값의 `Drop`이 무엇을 하는지 확인합니다. 바로 버리는 것이 의도라면 `drop(begin("parse"));`라고 쓰는 편이 읽는 사람에게 분명합니다.
+  en: |-
+    ```text
+    begin load
+    begin parse
+    end parse
+    working
+    begin check
+    begin save
+    end check
+    done
+    end save
+    end load
+    ```
+
+    A value is dropped when its owner goes away. A value bound to a name lives until the scope of that name ends, and a value bound to no name at all is gone **when the statement that made it ends**.
+
+    | Line | Pattern | Owner of the value | When it is dropped |
+    |---|---|---|---|
+    | 15 | `_load` | the variable `_load` | the end of `main` |
+    | 16 | `_` | none | when line 16 ends |
+    | 18 | the `_` of `(_, _save)` | none | when line 18 ends |
+    | 18 | the `_save` of `(_, _save)` | the variable `_save` | the end of `main` |
+
+    **Line 16.** `let _ = begin("parse");` calls `begin` (`begin parse`) and binds the returned `Step` to nothing. It is dropped as the statement ends, so `end parse` is printed **before** `working`. If the meaning was "do the working inside the parse step", this code is wrong.
+
+    **Line 18.** The tuple on the right is built from its left element, so the order is `begin check`, `begin save`. `_save` takes the second `Step`, and the first, which the `_` does not bind, stays in the temporary tuple. It is dropped with the temporary tuple as the statement ends, so `end check` is printed before `done`.
+
+    **The end of `main`.** The remaining variables are dropped in the reverse order of their declarations: `_save` first, `_load` last.
+
+    Lines 15 and 16 differ by one character. That character separates "held until the end" from "let go at once". In real code, the values that stand where `Step` stands are these.
+
+    | Value | `let _guard = ...` | `let _ = ...` |
+    |---|---|---|
+    | The lock guard of a `Mutex` | locked to the end of the scope | unlocked at once. What follows runs without the lock |
+    | A guard that measures time | measures the whole scope | measures a time close to zero |
+    | A handle to a temporary directory | deleted at the end of the scope | deleted at once |
+
+    The `Mutex` case is so common a mistake that rustc stops it with an error by default.
+
+    ```text
+    error: non-binding let on a synchronization lock
+      |
+    6 |     let _ = counter.lock().unwrap();
+      |         ^ this lock is not assigned to a binding and is immediately dropped
+      |
+      = note: `#[deny(let_underscore_lock)]` (part of `#[deny(let_underscore)]`) on by default
+    ```
+
+    Other types have no such protection. This program compiles without a warning too. When a `let _ =` comes up in review, check what the `Drop` of the value on the right does. If throwing it away at once is intended, writing `drop(begin("parse"));` is plainer to the reader.

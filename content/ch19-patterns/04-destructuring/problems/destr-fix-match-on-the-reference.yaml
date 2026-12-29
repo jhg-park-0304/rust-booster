@@ -1,0 +1,196 @@
+id: destr-fix-match-on-the-reference
+kind: fix
+title:
+  ko: 빌린 enum을 match로 풀기
+  en: Taking a borrowed enum apart with match
+prompt:
+  ko: |-
+    `describe`는 `&Item`을 받아 설명 한 줄을 만듭니다. 7번 줄의 `match` 때문에 컴파일되지 않습니다. 제목을 복사하지 않고 고치세요. `describe`의 signature는 그대로 둡니다.
+
+    기대하는 출력:
+
+    ```text
+    Dune (612 pages)
+    Solaris (167 min)
+    2 items
+    ```
+  en: |-
+    `describe` takes a `&Item` and builds one line of description. It does not compile because of the `match` on line 7. Fix it without copying the title. Leave the signature of `describe` as it is.
+
+    Expected output:
+
+    ```text
+    Dune (612 pages)
+    Solaris (167 min)
+    2 items
+    ```
+code: |
+  enum Item {
+      Book { title: String, pages: u32 },
+      Film { title: String, minutes: u32 },
+  }
+
+  fn describe(item: &Item) -> String {
+      match *item {
+          Item::Book { title, pages } => format!("{title} ({pages} pages)"),
+          Item::Film { title, minutes } => format!("{title} ({minutes} min)"),
+      }
+  }
+
+  fn main() {
+      let shelf = vec![
+          Item::Book { title: String::from("Dune"), pages: 612 },
+          Item::Film { title: String::from("Solaris"), minutes: 167 },
+      ];
+
+      for item in &shelf {
+          println!("{}", describe(item));
+      }
+      println!("{} items", shelf.len());
+  }
+starter:
+  error: E0507
+expect:
+  stdout: |
+    Dune (612 pages)
+    Solaris (167 min)
+    2 items
+solution: |
+  enum Item {
+      Book { title: String, pages: u32 },
+      Film { title: String, minutes: u32 },
+  }
+
+  fn describe(item: &Item) -> String {
+      match item {
+          Item::Book { title, pages } => format!("{title} ({pages} pages)"),
+          Item::Film { title, minutes } => format!("{title} ({minutes} min)"),
+      }
+  }
+
+  fn main() {
+      let shelf = vec![
+          Item::Book { title: String::from("Dune"), pages: 612 },
+          Item::Film { title: String::from("Solaris"), minutes: 167 },
+      ];
+
+      for item in &shelf {
+          println!("{}", describe(item));
+      }
+      println!("{} items", shelf.len());
+  }
+require:
+  - pattern: 'fn\s+describe\s*\(\s*item\s*:\s*&\s*Item\s*\)\s*->\s*String'
+    message:
+      ko: "`describe`는 `&Item`을 받고 `String`을 돌려주는 그대로 둡니다."
+      en: "Keep `describe` taking a `&Item` and returning a `String`."
+forbid:
+  - pattern: '\.clone\(\)|\.cloned\(\)|\.to_owned\(\)|\.to_string\(\)'
+    message:
+      ko: "제목을 복사하지 않습니다. pattern이 제목을 빌려 묶게 하세요."
+      en: "Do not copy the title. Let the pattern bind the title by borrowing."
+explain:
+  ko: |-
+    ```text
+    error[E0507]: cannot move out of `item.title` as enum variant `Book` which is behind a shared reference
+     --> src/main.rs:7:11
+      |
+    7 |     match *item {
+      |           ^^^^^
+    8 |         Item::Book { title, pages } => format!("{title} ({pages} pages)"),
+      |                      ----- data moved here
+    9 |         Item::Film { title, minutes } => format!("{title} ({minutes} min)"),
+      |                      ----- ...and here
+      |
+      = note: move occurs because these variables have types that don't implement the `Copy` trait
+    help: consider removing the dereference here
+      |
+    7 -     match *item {
+    7 +     match item {
+    ```
+
+    `match *item`은 `Item` 값을 pattern에 맞춥니다. 값을 맞추면 `title`은 `String`을 옮겨 받으려 하는데, `item`은 빌린 것이라 옮길 수 없습니다. rustc는 두 arm의 `title`을 모두 가리킵니다. `pages`와 `minutes`는 `u32`라 복사되므로 문제가 없습니다.
+
+    `*`를 빼면 됩니다.
+
+    ```rust
+    match item {
+        Item::Book { title, pages } => format!("{title} ({pages} pages)"),
+        Item::Film { title, minutes } => format!("{title} ({minutes} min)"),
+    }
+    ```
+
+    `item`은 `&Item`이고 pattern에는 `&`가 없으므로, Rust가 reference를 따라 들어가 이름들을 reference로 묶습니다. `title`은 `&String`, `pages`는 `&u32`입니다. `format!`은 reference도 그대로 찍으므로 arm은 한 글자도 바뀌지 않습니다.
+
+    되는 고침은 하나 더 있습니다.
+
+    ```rust
+    match *item {
+        Item::Book { ref title, pages } => ...,
+        Item::Film { ref title, minutes } => ...,
+    }
+    ```
+
+    값을 맞추면서 `title`만 `ref`로 빌리는 모양입니다. 예전 Rust에서는 이렇게 써야 했고, 지금도 컴파일됩니다. `match item`이 같은 일을 더 짧게 합니다.
+
+    통과하지 못하는 고침은 이런 것들입니다.
+
+    | 고침 | 결과 |
+    |---|---|
+    | `describe(item: Item)`으로 바꾼다 | `for item in &shelf`와 타입이 맞지 않는다. `shelf`를 옮기면 22번 줄의 `shelf.len()`이 안 된다 |
+    | `title.clone()`으로 복사한다 | `E0507`은 그대로다. 옮기려는 자리는 pattern이지 `format!`이 아니다 |
+    | `match item.clone()` | `Item`이 `Clone`이 아니다. 구현해도 찍으려고 전체를 복사하게 된다 |
+
+    기억할 모양은 이것입니다. **함수가 `&T`를 받았으면 `match`도 그 reference를 그대로 받는다.** `match self`, `match item`, `match &self.state`처럼 씁니다. `match *x`가 필요한 경우는 `x`가 가리키는 값이 `Copy`이거나, 꺼내는 이름이 모두 `Copy`일 때뿐입니다.
+  en: |-
+    ```text
+    error[E0507]: cannot move out of `item.title` as enum variant `Book` which is behind a shared reference
+     --> src/main.rs:7:11
+      |
+    7 |     match *item {
+      |           ^^^^^
+    8 |         Item::Book { title, pages } => format!("{title} ({pages} pages)"),
+      |                      ----- data moved here
+    9 |         Item::Film { title, minutes } => format!("{title} ({minutes} min)"),
+      |                      ----- ...and here
+      |
+      = note: move occurs because these variables have types that don't implement the `Copy` trait
+    help: consider removing the dereference here
+      |
+    7 -     match *item {
+    7 +     match item {
+    ```
+
+    `match *item` puts an `Item` value against the patterns. Matching a value makes `title` try to take the `String`, and `item` is borrowed, so nothing can be moved. rustc points at the `title` of both arms. `pages` and `minutes` are `u32` and are copied, so they are no problem.
+
+    Remove the `*`.
+
+    ```rust
+    match item {
+        Item::Book { title, pages } => format!("{title} ({pages} pages)"),
+        Item::Film { title, minutes } => format!("{title} ({minutes} min)"),
+    }
+    ```
+
+    `item` is a `&Item` and the patterns have no `&`, so Rust follows the reference and binds the names as references. `title` is a `&String` and `pages` a `&u32`. `format!` prints references just the same, so the arms do not change by a single character.
+
+    One more fix works.
+
+    ```rust
+    match *item {
+        Item::Book { ref title, pages } => ...,
+        Item::Film { ref title, minutes } => ...,
+    }
+    ```
+
+    This matches a value and borrows `title` alone with `ref`. Older Rust required it, and it still compiles. `match item` does the same job in less.
+
+    These fixes do not pass.
+
+    | Fix | Result |
+    |---|---|
+    | Change it to `describe(item: Item)` | the type no longer fits `for item in &shelf`. Moving `shelf` breaks `shelf.len()` on line 22 |
+    | Copy with `title.clone()` | `E0507` is still there. The move is attempted in the pattern, not in `format!` |
+    | `match item.clone()` | `Item` is not `Clone`. Implementing it would copy the whole thing just to print |
+
+    The shape to remember: **when a function received a `&T`, its `match` takes that reference as it is.** Write `match self`, `match item`, `match &self.state`. A `match *x` is needed only when the value `x` points at is `Copy`, or every name taken out is `Copy`.

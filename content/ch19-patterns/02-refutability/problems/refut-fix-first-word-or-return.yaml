@@ -1,0 +1,168 @@
+id: refut-fix-first-word-or-return
+kind: fix
+title:
+  ko: 첫 단어가 없을 수 있는 명령 줄
+  en: A command line that may have no first word
+prompt:
+  ko: |-
+    `run`은 한 줄을 받아 첫 단어를 명령으로, 나머지를 인자로 찍습니다. 3번 줄 때문에 컴파일되지 않습니다. 빈 줄(공백뿐인 줄)이면 `(empty line)`을 찍고 돌아가도록 고치세요. panic하면 안 됩니다.
+
+    기대하는 출력:
+
+    ```text
+    add ["milk", "2"]
+    (empty line)
+    list []
+    ```
+  en: |-
+    `run` takes a line and prints its first word as the command and the rest as arguments. It does not compile because of line 3. Fix it so that an empty line (one with only whitespace) prints `(empty line)` and returns. It must not panic.
+
+    Expected output:
+
+    ```text
+    add ["milk", "2"]
+    (empty line)
+    list []
+    ```
+code: |
+  fn run(line: &str) {
+      let mut words = line.split_whitespace();
+      let Some(command) = words.next();
+      let args: Vec<&str> = words.collect();
+      println!("{command} {args:?}");
+  }
+
+  fn main() {
+      run("add milk 2");
+      run("   ");
+      run("list");
+  }
+starter:
+  error: E0005
+expect:
+  stdout: |
+    add ["milk", "2"]
+    (empty line)
+    list []
+solution: |
+  fn run(line: &str) {
+      let mut words = line.split_whitespace();
+      let Some(command) = words.next() else {
+          println!("(empty line)");
+          return;
+      };
+      let args: Vec<&str> = words.collect();
+      println!("{command} {args:?}");
+  }
+
+  fn main() {
+      run("add milk 2");
+      run("   ");
+      run("list");
+  }
+forbid:
+  - pattern: '\.unwrap\(\)|\.expect\('
+    message:
+      ko: "`unwrap`이나 `expect`는 빈 줄에서 panic합니다. 맞지 않는 경우에 할 일을 적으세요."
+      en: "`unwrap` and `expect` panic on the empty line. Write down what to do in the case that does not match."
+explain:
+  ko: |-
+    ```text
+    error[E0005]: refutable pattern in local binding
+     --> src/main.rs:3:9
+      |
+    3 |     let Some(command) = words.next();
+      |         ^^^^^^^^^^^^^ pattern `None` not covered
+      |
+      = note: the matched value is of type `Option<&str>`
+    help: you might want to use `let...else` to handle the variant that isn't matched
+      |
+    3 |     let Some(command) = words.next() else { todo!() };
+      |                                      ++++++++++++++++
+    ```
+
+    `words.next()`는 `Option<&str>`을 돌려줍니다. 단어가 하나도 없으면 `None`이고, `"   "`이 바로 그 경우입니다. `let`은 refutable pattern을 받지 않으므로, `None`일 때 할 일을 적어야 합니다.
+
+    ```rust
+    let Some(command) = words.next() else {
+        println!("(empty line)");
+        return;
+    };
+    let args: Vec<&str> = words.collect();
+    println!("{command} {args:?}");
+    ```
+
+    rustc의 help가 넣어 준 `todo!()`를 실제로 할 일로 바꾼 것입니다. `else`는 `return`으로 떠나고, `command`는 그 아래에서 계속 보입니다. 4번 줄부터의 본론은 한 글자도 바뀌지 않습니다.
+
+    `if let`이나 `match`로도 됩니다.
+
+    ```rust
+    match words.next() {
+        Some(command) => {
+            let args: Vec<&str> = words.collect();
+            println!("{command} {args:?}");
+        }
+        None => println!("(empty line)"),
+    }
+    ```
+
+    동작은 같고, 본론이 한 단계 안으로 들어갑니다. 확인할 것이 이것 하나라면 차이가 작습니다. 뒤이어 "인자가 숫자인가", "그 이름이 목록에 있는가"를 계속 확인해야 한다면 `let ... else`를 나란히 쓰는 쪽이 평평하게 유지됩니다.
+
+    통과하지 못하는 고침도 있습니다.
+
+    | 고침 | 결과 |
+    |---|---|
+    | `words.next().unwrap()` | 컴파일된다. 둘째 줄에서 panic한다: called `Option::unwrap()` on a `None` value |
+    | `words.next().unwrap_or("(empty line)")` | panic하지 않는다. 하지만 `(empty line) []`을 찍는다. 빈 줄을 명령처럼 다룬 것이다 |
+
+    `E0005`는 "이 값은 없을 수 있다"는 타입의 말을 `let`이 무시하지 못하게 하는 에러입니다. 고친다는 것은 에러를 없애는 것이 아니라, 없을 때의 동작을 정하는 것입니다.
+  en: |-
+    ```text
+    error[E0005]: refutable pattern in local binding
+     --> src/main.rs:3:9
+      |
+    3 |     let Some(command) = words.next();
+      |         ^^^^^^^^^^^^^ pattern `None` not covered
+      |
+      = note: the matched value is of type `Option<&str>`
+    help: you might want to use `let...else` to handle the variant that isn't matched
+      |
+    3 |     let Some(command) = words.next() else { todo!() };
+      |                                      ++++++++++++++++
+    ```
+
+    `words.next()` returns an `Option<&str>`. With no word at all it is `None`, and `"   "` is exactly that case. A `let` does not accept a refutable pattern, so what to do for a `None` has to be written.
+
+    ```rust
+    let Some(command) = words.next() else {
+        println!("(empty line)");
+        return;
+    };
+    let args: Vec<&str> = words.collect();
+    println!("{command} {args:?}");
+    ```
+
+    This is the `todo!()` from rustc's help replaced with the real work. The `else` leaves with `return`, and `command` stays visible below. The main work from line 4 on does not change by a single character.
+
+    `if let` or `match` works too.
+
+    ```rust
+    match words.next() {
+        Some(command) => {
+            let args: Vec<&str> = words.collect();
+            println!("{command} {args:?}");
+        }
+        None => println!("(empty line)"),
+    }
+    ```
+
+    The behaviour is the same, and the main work moves one level in. With this one thing to check, the difference is small. When more checks follow ("is the argument a number", "is that name in the list"), a row of `let ... else` keeps the code flat.
+
+    Some fixes do not pass.
+
+    | Fix | Result |
+    |---|---|
+    | `words.next().unwrap()` | compiles. Panics on the second line: called `Option::unwrap()` on a `None` value |
+    | `words.next().unwrap_or("(empty line)")` | does not panic. But it prints `(empty line) []`: the empty line was treated as a command |
+
+    `E0005` is the error that stops a `let` from ignoring what the type says: "this value may be absent". Fixing it does not mean making the error go away. It means deciding what happens when the value is absent.
