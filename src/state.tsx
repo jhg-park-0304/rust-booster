@@ -21,6 +21,9 @@ interface AppState {
   setSettingsOpen: (open: boolean) => void;
   tutorOpen: boolean;
   setTutorOpen: (open: boolean) => void;
+  /** Tutor panel width in pixels, or null for the default width. */
+  tutorWidth: number | null;
+  setTutorWidth: (width: number | null) => void;
   /** Tutor conversations, one per screen, kept while the page stays open. */
   thread: (key: string) => TutorMessage[];
   setThread: (key: string, messages: TutorMessage[]) => void;
@@ -36,9 +39,10 @@ function stored(key: string): string | null {
   }
 }
 
-function store(key: string, value: string): void {
+function store(key: string, value: string | null): void {
   try {
-    localStorage.setItem(key, value);
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
   } catch {
     // Private windows may refuse storage; the setting then lasts for this visit.
   }
@@ -67,6 +71,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (window.matchMedia('(max-width: 1100px)').matches) return false;
     return stored('rb.tutor') !== 'closed';
   });
+  const [tutorWidth, setTutorWidthState] = useState(() => {
+    const saved = Number(stored('rb.tutorWidth'));
+    return saved > 0 ? saved : null;
+  });
   const threads = useRef(new Map<string, TutorMessage[]>());
   const [, bump] = useState(0);
 
@@ -76,19 +84,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setTheme = useCallback((next: ThemeChoice) => {
-    if (next === 'system') {
-      try {
-        localStorage.removeItem('rb.theme');
-      } catch {
-        // see store()
-      }
-    } else store('rb.theme', next);
+    store('rb.theme', next === 'system' ? null : next);
     setThemeState(next);
   }, []);
 
   const setTutorOpen = useCallback((open: boolean) => {
     store('rb.tutor', open ? 'open' : 'closed');
     setTutorOpenState(open);
+  }, []);
+
+  const setTutorWidth = useCallback((width: number | null) => {
+    store('rb.tutorWidth', width === null ? null : String(width));
+    setTutorWidthState(width);
   }, []);
 
   useEffect(() => {
@@ -151,6 +158,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setSettingsOpen,
     tutorOpen,
     setTutorOpen,
+    tutorWidth,
+    setTutorWidth,
     thread,
     setThread,
   };

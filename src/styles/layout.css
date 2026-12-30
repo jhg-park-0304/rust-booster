@@ -256,8 +256,9 @@
   min-height: 0;
 }
 
+/* However wide the tutor was dragged, the lesson keeps a readable column. */
 .workspace[data-tutor='open'] {
-  grid-template-columns: minmax(0, 1fr) var(--tutor-w);
+  grid-template-columns: minmax(0, 1fr) min(var(--tutor-w), max(var(--tutor-min), 100% - 480px));
 }
 
 .workspace > .page {
@@ -294,11 +295,40 @@
 /* ---------- Tutor panel ---------- */
 
 .tutor {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
   background: var(--surface);
   border-left: 1px solid var(--border);
+}
+
+/* The grip lies over the panel's left border; the line shows on hover, focus and drag. */
+.tutor-resizer {
+  position: absolute;
+  inset: 0 auto 0 -5px;
+  z-index: 1;
+  width: 10px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.tutor-resizer::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 4px;
+  width: 2px;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+
+.tutor-resizer:focus-visible {
+  outline: none;
+}
+
+.tutor-resizer:focus-visible::after,
+.tutor-resizer[data-dragging]::after {
+  background: var(--accent);
 }
 
 .tutor-head {
@@ -484,6 +514,10 @@
   .llm-chip:hover,
   .suggestion:hover {
     border-color: var(--border-strong);
+  }
+
+  .tutor-resizer:hover::after {
+    background: var(--accent);
   }
 
   .send:not(:disabled):hover {

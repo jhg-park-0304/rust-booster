@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, BookOpen, MessageSquareText } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link, Navigate, NavLink, useNavigate, useParams } from 'react-router-dom';
 import type { LessonView, ProblemStep, Status } from '../../shared/types.ts';
 import { api } from '../api.ts';
@@ -51,8 +51,11 @@ function markOf(step: ProblemStep): Status | 'pending' | undefined {
 export function LessonPage() {
   const { lessonId = '', stepId } = useParams();
   const navigate = useNavigate();
-  const { t, locale, refreshCurriculum, tutorOpen, setTutorOpen } = useApp();
-  const [lesson, setLesson] = useState<LessonView | null>(null);
+  const { t, locale, refreshCurriculum, tutorOpen, setTutorOpen, tutorWidth } = useApp();
+  const [loaded, setLoaded] = useState<LessonView | null>(null);
+  // Right after moving to another lesson the previous one is still loaded.
+  // Using it would send the learner back to it.
+  const lesson = loaded?.id === lessonId ? loaded : null;
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const top = useRef<HTMLDivElement>(null);
@@ -60,10 +63,9 @@ export function LessonPage() {
   useEffect(() => {
     let live = true;
     setError(null);
-    setLesson((current) => (current?.id === lessonId ? current : null));
     api
       .lesson(lessonId, locale)
-      .then((next) => live && setLesson(next))
+      .then((next) => live && setLoaded(next))
       .catch((err: Error) => live && setError(err.message));
     return () => {
       live = false;
@@ -93,7 +95,12 @@ export function LessonPage() {
 
   const update = (nextStep: ProblemStep) => {
     const swap = (list: ProblemStep[]) => list.map((s) => (s.problem.id === nextStep.problem.id ? nextStep : s));
-    setLesson({ ...lesson, probes: swap(lesson.probes), problems: swap(lesson.problems) });
+    // An answer can arrive after the learner has moved on to another lesson.
+    setLoaded((current) =>
+      current?.id === lesson.id
+        ? { ...current, probes: swap(current.probes), problems: swap(current.problems) }
+        : current,
+    );
     void refreshCurriculum();
   };
 
@@ -108,7 +115,11 @@ export function LessonPage() {
     step.type === 'problem' && (step.data.problem.kind === 'locate' || 'files' in step.data.problem && !!step.data.problem.files);
 
   return (
-    <div className="workspace" data-tutor={tutorOpen ? 'open' : 'closed'}>
+    <div
+      className="workspace"
+      data-tutor={tutorOpen ? 'open' : 'closed'}
+      style={tutorWidth === null ? undefined : ({ '--tutor-w': `${tutorWidth}px` } as CSSProperties)}
+    >
       <main className="page lesson" data-wide={wide ? '' : undefined}>
         <div ref={top} />
         <header className="lesson-head">

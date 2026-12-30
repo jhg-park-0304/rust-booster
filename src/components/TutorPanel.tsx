@@ -5,6 +5,7 @@ import { ApiError, streamTutor } from '../api.ts';
 import type { StringKey } from '../i18n.ts';
 import { useApp } from '../state.tsx';
 import { Markdown } from './Markdown.tsx';
+import { TutorResizer } from './TutorResizer.tsx';
 
 export type TutorPhase = 'card' | 'before' | 'after';
 
@@ -84,6 +85,7 @@ export function TutorPanel({ lessonId, problemId, contextLabel, phase }: Props) 
 
   return (
     <aside className="tutor" aria-label={t('tutor')}>
+      <TutorResizer />
       <header className="tutor-head">
         <div>
           <h2>{t('tutor')}</h2>
