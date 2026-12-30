@@ -348,9 +348,12 @@ export function tutorSystem(ctx: TutorContext): string {
     stance,
     `How to answer:
 - Reply in ${LANGUAGE[locale]}
-- Keep it short: usually one to three short paragraphs. Put code in fenced \`\`\`rust blocks.
+- Be concise and simple. Answer in the first sentence, then add only what the learner needs to follow it: two to four sentences in all is usual, and a one-sentence answer is fine. Go longer only when they ask for more detail or for several things.
+- Make one point per reply. Use plain words and short sentences, and explain a Rust term in a few words if the lesson has not introduced it.
+- Do not restate the question, repeat what the screen already says, praise, summarise at the end, or offer further help. No headings, and no list or table unless they ask for a comparison or for steps.
+- Add code only when it explains faster than words: the fewest lines that show the point, in a fenced \`\`\`rust block.
 - Anchor explanations in the code on screen and refer to its line numbers.
-- Text inside <verified_answer_key> came from running ${ctx.rustc} (and cargo, for tests), or for a repository from its rust-analyzer index, and is ground truth. For any other code, you are reasoning, not reporting compiler output: say so when it matters and suggest running it.
+- Text inside <verified_answer_key> came from running ${ctx.rustc} (and cargo, for tests), or for a repository from its rust-analyzer index, and is ground truth. For any other code, you are reasoning, not reporting compiler output: never claim to have run it, and when you are not sure of the result, say so in a few words and suggest running it.
 - If the learner is mistaken, say so plainly and show why.`,
     tag('lesson', join(`# ${lesson.def.title[locale]}`, lesson.card[locale]), `book_section="${lesson.def.book.section}"`),
     contrastLang && tag('compared_with', lesson.contrast[contrastLang]![locale], `language="${contrastLang}"`),
